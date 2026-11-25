@@ -1,0 +1,25 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "conversion_rate": 0.323,
+  "target_distribution": { "0": 203, "1": 97 },
+  "charts": [
+    {
+      "id": "conversion-by-source",
+      "title": "Conversion rate by lead source",
+      "plotly": {
+        "data": [
+          {
+            "type": "bar",
+            "x": ["referral", "website", "event", "partner", "cold_outreach"],
+            "y": [0.48, 0.31, 0.29, 0.27, 0.22]
+          }
+        ],
+        "layout": { "yaxis": { "title": { "text": "Conversion rate" }, "tickformat": ".0%" } }
+      }
+    }
+  ],
+  "insights": [
+    "About 1 in 3 historical leads converted.",
+    "Referral leads converted more often than other sources in this data. This is a pattern, not proof that referrals cause conversion."
+  ]
+}

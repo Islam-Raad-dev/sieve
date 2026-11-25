@@ -1,0 +1,13 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "model_name": "xgboost",
+  "method": "shap",
+  "features": [
+    { "feature": "emails_opened", "mean_abs_contribution": 0.42 },
+    { "feature": "pages_visited", "mean_abs_contribution": 0.31 },
+    { "feature": "lead_source", "mean_abs_contribution": 0.18 },
+    { "feature": "days_since_first_touch", "mean_abs_contribution": 0.09 }
+  ],
+  "plot": null,
+  "disclaimer": "These numbers describe how the model uses each feature. They do not show cause and effect."
+}

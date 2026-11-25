@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Vite "mock" mode settings (no secrets): npm run dev:mock
+!frontend/.env.mock
 backend/.env
 
 # Session storage (uploaded datasets live here)

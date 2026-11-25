@@ -1,0 +1,39 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "can_continue": true,
+  "findings": [
+    {
+      "id": "leak-deal_stage",
+      "severity": "WARNING",
+      "code": "SUSPECTED_LEAKAGE",
+      "title": "deal_stage may not be known before the first call",
+      "message": "This column looks like it is filled in after the outcome. Using it would make results look better than they really are.",
+      "column": "deal_stage",
+      "details": {}
+    },
+    {
+      "id": "pii-notes",
+      "severity": "WARNING",
+      "code": "LIKELY_PII",
+      "title": "notes may contain personal information",
+      "message": "Free-text notes are excluded from the model by default and never sent to the chat assistant.",
+      "column": "notes",
+      "details": {}
+    },
+    {
+      "id": "missing-pages_visited",
+      "severity": "INFO",
+      "code": "MISSING_VALUES",
+      "title": "pages_visited has 5% missing values",
+      "message": "Missing values will be filled in using the training data only.",
+      "column": "pages_visited",
+      "details": { "missing_fraction": 0.053 }
+    }
+  ],
+  "thresholds": {
+    "min_rows": 100,
+    "min_minority_class_count": 20,
+    "missing_fraction_warning": 0.3,
+    "missing_fraction_blocker": 0.95
+  }
+}

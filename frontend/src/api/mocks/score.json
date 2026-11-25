@@ -1,0 +1,19 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "model_name": "xgboost",
+  "model_version": "run_xgb_001",
+  "score_kind": "relative_score",
+  "scored_count": 4,
+  "leads": [
+    {
+      "rank": 1,
+      "row_index": 2,
+      "score": 0.91,
+      "top_factors": ["many emails opened", "referral source"]
+    },
+    { "rank": 2, "row_index": 0, "score": 0.74, "top_factors": ["many pages visited"] },
+    { "rank": 3, "row_index": 3, "score": 0.41, "top_factors": ["recent first touch"] },
+    { "rank": 4, "row_index": 1, "score": 0.12, "top_factors": ["few interactions"] }
+  ],
+  "warnings": []
+}

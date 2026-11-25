@@ -1,0 +1,70 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "primary_metric": "pr_auc",
+  "k": 30,
+  "models": [
+    {
+      "model_name": "logistic_regression",
+      "status": "ok",
+      "reason": null,
+      "validation_metrics": {
+        "precision": 0.52,
+        "recall": 0.61,
+        "f1": 0.56,
+        "roc_auc": 0.74,
+        "pr_auc": 0.55,
+        "precision_at_k": 0.6,
+        "brier": 0.19
+      },
+      "test_metrics": null,
+      "training_time_s": 0.4,
+      "inference_time_s": 0.01,
+      "calibrated": true,
+      "limitations": []
+    },
+    {
+      "model_name": "xgboost",
+      "status": "ok",
+      "reason": null,
+      "validation_metrics": {
+        "precision": 0.55,
+        "recall": 0.58,
+        "f1": 0.56,
+        "roc_auc": 0.76,
+        "pr_auc": 0.57,
+        "precision_at_k": 0.63,
+        "brier": 0.2
+      },
+      "test_metrics": null,
+      "training_time_s": 2.1,
+      "inference_time_s": 0.02,
+      "calibrated": false,
+      "limitations": ["Scores are shown as a ranking, not as probabilities."]
+    },
+    {
+      "model_name": "tabpfn",
+      "status": "skipped",
+      "reason": "TabPFN is not installed (optional).",
+      "validation_metrics": null,
+      "test_metrics": null,
+      "training_time_s": null,
+      "inference_time_s": null,
+      "calibrated": false,
+      "limitations": []
+    }
+  ],
+  "baselines": [
+    {
+      "name": "random_ranking",
+      "validation_metrics": { "pr_auc": 0.32, "precision_at_k": 0.3 },
+      "test_metrics": null
+    },
+    {
+      "name": "prior_rate",
+      "validation_metrics": { "pr_auc": 0.32, "precision_at_k": 0.32 },
+      "test_metrics": null
+    }
+  ],
+  "selected_model": "xgboost",
+  "selection_basis": "validation"
+}

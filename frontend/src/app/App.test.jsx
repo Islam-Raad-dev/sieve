@@ -1,0 +1,55 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+import { mockSession } from '../test/mockApi.js';
+import App from './App.jsx';
+import { SessionProvider } from './SessionContext.jsx';
+
+vi.mock('../api/client.js', async () => {
+  const { makeMockApi } = await import('../test/mockApi.js');
+  return { api: makeMockApi(), streamChat: vi.fn(), USE_MOCKS: true };
+});
+// Plotly does not run in jsdom; charts are covered by manual checks.
+vi.mock('../components/PlotlyChart.jsx', () => ({ PlotlyChart: () => null }));
+
+const PAGES = [
+  ['/', 'Sieve dashboard', null],
+  ['/upload', 'Upload historical leads', 'Rows'],
+  ['/setup', 'Set up the prediction', 'Save setup'],
+  ['/quality', 'Data quality check', /deal_stage may not be known/],
+  ['/explore', 'Explore conversion patterns', /historical leads converted/],
+  ['/models', 'Models', 'baseline: random_ranking'],
+  ['/explain', 'Why the model ranks leads this way', /do not show cause and effect/],
+  ['/score', 'Rank new leads', 'Upload new leads to rank them.'],
+  ['/export', 'Export report', 'Download report'],
+];
+
+function renderAt(path) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <SessionProvider initialSessionId={mockSession.session_id}>
+        <App />
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe('App in mock mode', () => {
+  it.each(PAGES)('renders %s', async (path, heading, content) => {
+    renderAt(path);
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    if (content) expect(await screen.findByText(content)).toBeInTheDocument();
+    expect(screen.getByText('Mock data')).toBeInTheDocument();
+  });
+
+  it('shows an empty state when no dataset is loaded', async () => {
+    render(
+      <MemoryRouter initialEntries={['/quality']}>
+        <SessionProvider initialSessionId={null}>
+          <App />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('No dataset yet')).toBeInTheDocument();
+  });
+});
