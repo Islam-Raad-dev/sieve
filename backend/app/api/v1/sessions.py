@@ -1,0 +1,93 @@
+"""Session endpoints (A1/A6): upload a CSV, get the inspection, delete the session."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, UploadFile, status
+
+from app.core.logging import get_logger
+from app.core.state import AppState, get_state
+from app.data.upload import parse_csv, validate_filename, validate_size
+from app.schemas.common import ERROR_RESPONSES
+from app.schemas.session import DatasetInspection, SessionDeleted, SessionResponse
+
+router = APIRouter(prefix="/sessions", tags=["sessions"])
+log = get_logger("api.sessions")
+CHUNK = 1024 * 1024
+
+
+def storage_note(state: AppState) -> str:
+    hours = state.thresholds.session_expiry_hours
+    return (
+        "Your file is stored only on this computer's Sieve backend, never sent to the chat "
+        f"assistant. It is kept for up to {hours:g} hours or until you delete the session."
+    )
+
+
+async def _read_limited(upload: UploadFile, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await upload.read(CHUNK):
+        total += len(chunk)
+        validate_size(total, max_bytes)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _session_response(state: AppState, session_id: str) -> SessionResponse:
+    meta = state.store.load(session_id)
+    inspection = state.registry.dispatch(
+        "inspect_dataset", {"session_id": session_id}, state.tool_context
+    )
+    assert isinstance(inspection, DatasetInspection)
+    return SessionResponse(
+        session_id=meta.session_id,
+        created_at=meta.created_at,
+        expires_at=meta.expires_at,
+        storage_note=storage_note(state),
+        inspection=inspection,
+    )
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SessionResponse,
+    responses={**ERROR_RESPONSES, 413: ERROR_RESPONSES[400], 415: ERROR_RESPONSES[400]},
+    summary="Upload a CSV and create a session",
+)
+async def create_session(
+    file: Annotated[UploadFile, File(description="Historical leads CSV (UTF-8).")],
+    state: Annotated[AppState, Depends(get_state)],
+) -> SessionResponse:
+    validate_filename(file.filename)
+    data = await _read_limited(file, state.thresholds.max_upload_bytes)
+    parse_csv(data)  # reject empty/malformed files before anything is stored
+    meta = state.store.create(data)
+    log.info("Created session %s (%d bytes)", meta.session_id, len(data))
+    return _session_response(state, meta.session_id)
+
+
+@router.get(
+    "/{session_id}",
+    response_model=SessionResponse,
+    responses=ERROR_RESPONSES,
+    summary="Get a session and its dataset inspection",
+)
+def get_session(session_id: str, state: Annotated[AppState, Depends(get_state)]) -> SessionResponse:
+    return _session_response(state, session_id)
+
+
+@router.delete(
+    "/{session_id}",
+    response_model=SessionDeleted,
+    responses=ERROR_RESPONSES,
+    summary="Delete a session and all of its data",
+)
+def delete_session(
+    session_id: str, state: Annotated[AppState, Depends(get_state)]
+) -> SessionDeleted:
+    state.store.delete(session_id)
+    log.info("Deleted session %s", session_id)
+    return SessionDeleted(session_id=session_id)
