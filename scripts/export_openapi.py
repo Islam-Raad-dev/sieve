@@ -32,9 +32,7 @@ def main() -> None:
 
     spec = create_app().openapi()
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(
-        json.dumps(spec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    OUT.write_text(json.dumps(spec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Wrote {OUT.relative_to(REPO)} ({len(spec.get('paths', {}))} paths)")
 
 
