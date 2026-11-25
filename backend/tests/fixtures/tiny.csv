@@ -1,0 +1,13 @@
+lead_id,account_id,created_at,industry,company_size,lead_source,country,pages_visited,emails_opened,days_since_first_touch,converted
+lead_00000,acct_0000,2025-01-01,finance,201-1000,referral,JO,9,0,90,0
+lead_00001,acct_0001,2025-02-02,finance,11-50,event,JO,15,6,67,0
+lead_00002,acct_0002,2025-03-03,education,51-200,cold_outreach,EG,21,3,107,1
+lead_00003,acct_0003,2025-04-04,finance,11-50,referral,SA,1,11,35,1
+lead_00004,acct_0004,2025-05-05,finance,201-1000,event,LB,11,1,18,0
+lead_00005,acct_0005,2025-06-06,finance,1-10,cold_outreach,EG,17,2,21,0
+lead_00006,acct_0006,2025-07-07,finance,11-50,referral,AE,5,2,113,1
+lead_00007,acct_0007,2025-08-08,education,51-200,partner,SA,14,12,5,0
+lead_00008,acct_0008,2025-09-09,healthcare,11-50,referral,EG,,5,43,0
+lead_00009,acct_0009,2025-10-10,retail,201-1000,referral,AE,29,4,36,1
+lead_00010,acct_0010,2025-11-11,finance,201-1000,cold_outreach,EG,1,1,26,1
+lead_00011,acct_0011,2025-12-12,software,201-1000,referral,LB,29,10,117,1

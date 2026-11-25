@@ -1,0 +1,143 @@
+"""API tests through FastAPI's TestClient (needs fastapi + httpx from requirements-dev.txt)."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config.thresholds import get_thresholds
+from app.main import create_app
+
+STUB_CALLS = [
+    (
+        "put",
+        "/config",
+        {"json": {"target_column": "converted", "prediction_moment": "before call"}},
+    ),
+    ("get", "/quality", {}),
+    ("get", "/eda", {}),
+    ("post", "/train", {"json": {}}),
+    ("get", "/models", {}),
+    ("get", "/explain/global", {}),
+    ("post", "/explain/local", {"json": {"row_index": 0}}),
+    ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
+    ("get", "/export", {}),
+]
+
+
+@pytest.fixture
+def client(settings):
+    with TestClient(create_app(settings, get_thresholds())) as c:
+        yield c
+
+
+@pytest.fixture
+def session_id(client, fixture_bytes):
+    files = {"file": ("clean_leads.csv", fixture_bytes("clean_leads.csv"), "text/csv")}
+    res = client.post("/api/v1/sessions", files=files)
+    assert res.status_code == 201, res.text
+    return res.json()["session_id"]
+
+
+def assert_error(res, status, code=None):
+    assert res.status_code == status, res.text
+    body = res.json()
+    assert set(body) == {"error"}
+    assert set(body["error"]) == {"code", "message"}
+    if code:
+        assert body["error"]["code"] == code
+
+
+def test_health_works_without_llm_or_tabpfn(client):
+    res = client.get("/api/v1/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["llm"]["available"] is False
+    assert body["llm"]["reason"]
+
+
+def test_upload_clean_returns_inspection(client, fixture_bytes):
+    files = {"file": ("clean_leads.csv", fixture_bytes("clean_leads.csv"), "text/csv")}
+    res = client.post("/api/v1/sessions", files=files)
+    assert res.status_code == 201
+    body = res.json()
+    assert body["inspection"]["rows"] == 300
+    assert "stored only on this computer" in body["storage_note"]
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "status", "code"),
+    [
+        ("empty.csv", None, 400, "EMPTY_FILE"),
+        ("malformed.csv", None, 400, "MALFORMED_CSV"),
+        ("leads.xlsx", b"PK\x03\x04", 415, "UNSUPPORTED_FILE_TYPE"),
+        ("notes.txt", b"hello", 415, "UNSUPPORTED_FILE_TYPE"),
+    ],
+)
+def test_bad_uploads_use_error_format(client, fixture_bytes, name, content, status, code):
+    data = content if content is not None else fixture_bytes(name)
+    res = client.post("/api/v1/sessions", files={"file": (name, data, "text/csv")})
+    assert_error(res, status, code)
+
+
+def test_oversized_upload(settings, fixture_bytes):
+    tiny_limit = get_thresholds().model_copy(update={"max_upload_mb": 0.001})
+    with TestClient(create_app(settings, tiny_limit)) as c:
+        files = {"file": ("clean_leads.csv", fixture_bytes("clean_leads.csv"), "text/csv")}
+        assert_error(c.post("/api/v1/sessions", files=files), 413, "FILE_TOO_LARGE")
+
+
+def test_get_and_delete_session(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}")
+    assert res.status_code == 200
+    assert res.json()["inspection"]["columns"] == 11
+    assert client.delete(f"/api/v1/sessions/{session_id}").json()["deleted"] is True
+    assert_error(client.get(f"/api/v1/sessions/{session_id}"), 404, "SESSION_NOT_FOUND")
+
+
+@pytest.mark.parametrize("bad", ["..x", "abc", "0" * 31, "..%5Cx", "A" * 32])
+def test_bad_session_ids_rejected(client, bad):
+    assert_error(client.get(f"/api/v1/sessions/{bad}"), 400, "INVALID_SESSION_ID")
+
+
+def test_traversal_path_never_reaches_storage(client):
+    res = client.get("/api/v1/sessions/..%2Fx")
+    assert res.status_code in (400, 404)
+    assert set(res.json()) == {"error"}
+
+
+@pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
+def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
+    res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
+    assert_error(res, 501, "NOT_IMPLEMENTED")
+
+
+def test_job_status_endpoint(client, session_id):
+    state = client.app.state.sieve
+    record = state.jobs.submit(session_id, "demo_noop", {"echo": 1})
+    state.jobs.wait(record.job_id, timeout=5)
+    res = client.get(f"/api/v1/sessions/{session_id}/jobs/{record.job_id}")
+    assert res.status_code == 200
+    assert res.json()["status"] == "SUCCEEDED"
+    assert_error(client.get(f"/api/v1/sessions/{session_id}/jobs/{'0' * 32}"), 404, "JOB_NOT_FOUND")
+
+
+def test_chat_streams_unavailable_state(client, session_id):
+    res = client.post(f"/api/v1/sessions/{session_id}/chat", json={"message": "hello"})
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("text/event-stream")
+    assert "event: status" in res.text
+    assert '"llm_available": false' in res.text
+    assert "event: done" in res.text
+
+
+def test_validation_errors_do_not_echo_values(client, session_id):
+    secret = "<script>alert(1)</script>"
+    res = client.post(f"/api/v1/sessions/{session_id}/explain/local", json={"row_index": secret})
+    assert_error(res, 422, "VALIDATION_ERROR")
+    assert secret not in res.text
+
+
+def test_unknown_route_uses_error_format(client):
+    assert_error(client.get("/api/v1/nope"), 404, "NOT_FOUND")

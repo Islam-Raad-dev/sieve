@@ -1,0 +1,4 @@
+lead_id,industry,converted
+lead_1,software,1
+lead_2,retail,0,extra,fields
+lead_3,finance,1
