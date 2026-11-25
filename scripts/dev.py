@@ -46,11 +46,8 @@ def main() -> None:
             )
         frontend_cmd = [npm(), "run", "dev:mock" if args.mock else "dev"]
         procs.append(subprocess.Popen(frontend_cmd, cwd=FRONTEND))
-        print(
-            "\nBackend:  http://localhost:%d/api/v1/health" % args.port
-            if not args.mock
-            else ""
-        )
+        if not args.mock:
+            print(f"\nBackend:  http://localhost:{args.port}/api/v1/health")
         print("Frontend: http://localhost:5173  (Ctrl+C to stop)\n", flush=True)
         while all(p.poll() is None for p in procs):
             time.sleep(0.5)
