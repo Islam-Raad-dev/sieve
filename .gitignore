@@ -7,11 +7,12 @@
 backend/.env
 
 # Session storage (uploaded datasets live here)
-storage/
+/storage/
 backend/storage/
 
-# Datasets downloaded by scripts (only small synthetic fixtures are committed)
-data/
+# Datasets downloaded by scripts (only small synthetic fixtures are committed).
+# Root-anchored: backend/app/data/ is source code and must stay tracked.
+/data/
 *.parquet
 
 # Python
