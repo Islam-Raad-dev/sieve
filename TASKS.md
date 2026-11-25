@@ -1,0 +1,95 @@
+# TASKS.md: single source of truth for task status
+
+Statuses: `NOT_STARTED, IN_PROGRESS, BLOCKED, NEEDS_REVIEW, COMPLETED, CANCELLED`.
+Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
+Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
+
+## Status Summary
+- M0 foundation is built on branch `bootstrap` but only partly verified: package installs were
+  blocked in the bootstrap environment, so API tests, the OpenAPI export, and all frontend
+  tooling (lint, tests, build) have NOT been run. **T-010 must run first.**
+- Verified: 52 backend unit tests pass, 6 xfail (stub contracts); `ruff check` passes; Prettier
+  check passes; the frontend bundles with esbuild (syntax and import check).
+- Owners and reviewers: all `UNASSIGNED`.
+
+## Current Milestone
+`[PROPOSED]` milestones:
+| Milestone | Content | Target |
+|---|---|---|
+| M0 | Foundation (this bootstrap) | 2026-11-25 |
+| M1 | Walking skeleton: upload → quality → Logistic Regression → ranked leads → one chat tool call | 2026-12-02 |
+| M2 | Full ML + explainability | 2026-12-09 |
+| M3 | Agent + dashboard | 2026-12-13 |
+| M4 | Freeze, report, slides, demo | 2026-12-16 |
+
+Current: **M0**, closing with T-010.
+
+## Tasks
+| ID | Task | Area | Status | Priority | Depends on | Requirement IDs | Points | Owner | Reviewer | Acceptance criteria | Verification |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| T-001 | Repo layout, docs, backlog | A6 | COMPLETED | MUST | none | all | 3 | UNASSIGNED | UNASSIGNED | Docs exist and match the repo | Read-through on 2026-11-25 |
+| T-002 | Backend foundation: settings, thresholds, error format, logging, app factory, CORS | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-006, NFR-007, NFR-012 | 3 | UNASSIGNED | UNASSIGNED | Every error uses the standard format; no key in logs/responses | `test_config.py` passed; `test_api.py` NOT RUN (FastAPI not installable) |
+| T-003 | Session store on disk | A6 | COMPLETED | MUST | T-002 | FR-022, NFR-005 | 3 | UNASSIGNED | UNASSIGNED | Random IDs, traversal blocked, atomic writes, schema_version, clear corrupt/missing/expired errors | `pytest tests/test_session_store.py`: 20 passed |
+| T-004 | Background job manager | A6 | COMPLETED | MUST | T-003 | FR-023 | 3 | UNASSIGNED | UNASSIGNED | Demo job runs; failures safe; restart → INTERRUPTED | `pytest tests/test_jobs.py`: 4 passed |
+| T-005 | Tool registry + `inspect_dataset`, `get_job_status`; other tools as stubs | A5 | COMPLETED | MUST | T-003 | NFR-001 | 3 | UNASSIGNED | UNASSIGNED | Allowlist; invalid calls rejected; stubs → NOT_IMPLEMENTED with task ID | `pytest tests/test_tool_registry.py`: 9 passed |
+| T-006 | Upload, get, delete session endpoints + 501 stubs + SSE chat stub | A1 | NEEDS_REVIEW | MUST | T-002..T-005 | FR-001, FR-002, AC-001..AC-003 | 3 | UNASSIGNED | UNASSIGNED | Success criteria 5 and 7 of BOOTSTRAP_PROMPT | Parsing tests passed; endpoint tests in `test_api.py` NOT RUN |
+| T-007 | Frontend shell, routes, API client + mock mode, shared state components, chat panel | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-004, NFR-011, AC-009 | 5 | UNASSIGNED | UNASSIGNED | Every page reachable in mock mode; LLM-unavailable state shown | esbuild bundle OK; Prettier OK; `npm run lint/test/build` NOT RUN |
+| T-008 | Upload page + inspection view + delete action | A1 | NEEDS_REVIEW | MUST | T-006, T-007 | FR-001, FR-002, FR-022 | 3 | UNASSIGNED | UNASSIGNED | Works against the real backend; dataset text shown as plain text | `UploadPage.test.jsx` NOT RUN; manual check pending |
+| T-009 | Scripts, fixtures, CI, PR template, CODEOWNERS placeholder | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-010 | 3 | UNASSIGNED | UNASSIGNED | `setup.py`, `dev.py`, `export_openapi.py` work on Windows/macOS/Linux; CI green | Fixtures generated; `--help` runs; full runs NOT DONE |
+| T-010 | First real install and full verification of M0; pin versions; commit `docs/openapi.json` and `package-lock.json` | A6 | NOT_STARTED | MUST | T-002..T-009 | NFR-008, NFR-010 | 3 | UNASSIGNED | UNASSIGNED | All 9 BOOTSTRAP_PROMPT success criteria pass; exact pins in requirements; CI uses `npm ci` | Commands and results recorded in PROJECT_CONTEXT.md |
+| T-011 | Session config: target, positive label, prediction moment, features, primary metric, K (`PUT /config`, Setup page) | A1 | NOT_STARTED | MUST | T-010 | FR-003, FR-013 | 3 | UNASSIGNED | UNASSIGNED | Config saved in session.json; target validated against columns | pytest + Vitest |
+| T-012 | Quality report (`GET /quality`, Quality page) | A1 | NOT_STARTED | MUST | T-011 | FR-004, AC-004 | 5 | UNASSIGNED | UNASSIGNED | xfail tests for single_class/tiny pass | Remove xfail markers; pytest |
+| T-013 | Leakage + PII detection | A1 | NOT_STARTED | MUST | T-012 | FR-005, FR-006, AC-005, AC-006 | 5 | UNASSIGNED | UNASSIGNED | Leaky and PII fixture columns flagged | Remove xfail markers; pytest |
+| T-014 | Warning acknowledgement and override recording | A1 | NOT_STARTED | MUST | T-012 | FR-007 | 2 | UNASSIGNED | UNASSIGNED | BLOCKER never overridable; overrides in experiment record and export | pytest + Vitest |
+| T-015 | Preprocessing pipeline (fit on train only) | A2 | NOT_STARTED | MUST | T-011 | FR-009 | 3 | UNASSIGNED | UNASSIGNED | Pipeline saved with model; no test-set fitting | pytest |
+| T-016 | Leakage-aware splitting | A2 | NOT_STARTED | MUST | T-011 | FR-010, AC-012 | 3 | UNASSIGNED | UNASSIGNED | Group split passes xfail test; split recorded | Remove xfail; pytest |
+| T-017 | EDA backend (Plotly JSON) | A2 | NOT_STARTED | MUST | T-011 | FR-008 | 5 | UNASSIGNED | UNASSIGNED | Matches `EdaReport` schema; no causal wording | pytest |
+| T-018 | EDA page | A2 | NOT_STARTED | MUST | T-017 | FR-008 | 3 | UNASSIGNED | UNASSIGNED | Charts render; states handled | Vitest + manual |
+| T-019 | Logistic Regression + baselines + ExperimentRecord, training job | A3 | NOT_STARTED | MUST | T-015, T-016 | FR-011, FR-021 | 5 | UNASSIGNED | UNASSIGNED | Record saved per run; baselines included; deterministic with seed | pytest (property-based) |
+| T-020 | XGBoost model | A3 | NOT_STARTED | MUST | T-019 | FR-011 | 3 | UNASSIGNED | UNASSIGNED | Same split/preprocessing/seed as LR | pytest |
+| T-021 | Evaluation protocol incl. Precision@K | A3 | NOT_STARTED | MUST | T-019 | FR-013 | 3 | UNASSIGNED | UNASSIGNED | Validation-only selection; test touched once | pytest |
+| T-022 | Calibration report and display | A3 | NOT_STARTED | SHOULD | T-021 | FR-014, FR-017 | 3 | UNASSIGNED | UNASSIGNED | Brier + curve; uncalibrated → relative score | pytest + Vitest |
+| T-023 | Model comparison endpoint + Models page | A3 | NOT_STARTED | MUST | T-020, T-021 | FR-015, AC-007 | 3 | UNASSIGNED | UNASSIGNED | Baselines always shown | pytest + Vitest |
+| T-024 | TabPFN spike incl. license, version, limits | A3 | NOT_STARTED | SHOULD | T-019 | FR-012 | 3 | UNASSIGNED | UNASSIGNED | Runs or is skipped with reason; license recorded | Spike notes in PROJECT_CONTEXT.md |
+| T-025 | SHAP global + local explanations | A4 | NOT_STARTED | MUST | T-020 | FR-016, AC-008 | 5 | UNASSIGNED | UNASSIGNED | Disclaimer always present | pytest |
+| T-026 | Explain page | A4 | NOT_STARTED | MUST | T-025 | FR-016 | 2 | UNASSIGNED | UNASSIGNED | Global + local views | Vitest |
+| T-027 | New-lead scoring + ranking backend | A4 | NOT_STARTED | MUST | T-020 | FR-017 | 5 | UNASSIGNED | UNASSIGNED | Schema/version checked; relative vs calibrated labelled | pytest |
+| T-028 | Score page + ranking table | A4 | NOT_STARTED | MUST | T-027 | FR-017 | 3 | UNASSIGNED | UNASSIGNED | Ranking shown with factors | Vitest |
+| T-029 | Tool registry completion (wire all tools to services) | A5 | NOT_STARTED | MUST | T-012..T-027 | NFR-001, FR-020 | 3 | UNASSIGNED | UNASSIGNED | Every endpoint goes through the registry | pytest |
+| T-030 | LLM input builder: field allowlist, small-group suppression, injection-safe quoting | A5 | NOT_STARTED | MUST | T-005 | NFR-003, NFR-004, AC-010 | 3 | UNASSIGNED | UNASSIGNED | PII fixture values never appear | Remove xfail; pytest |
+| T-031 | LangGraph agent with at least one real tool | A5 | NOT_STARTED | MUST | T-030 | FR-020, NFR-001, NFR-002 | 5 | UNASSIGNED | UNASSIGNED | Mocked-LLM tests: invalid calls rejected, numbers only from tools | pytest |
+| T-032 | Chat UI + SSE streaming | A5 | NOT_STARTED | MUST | T-031 | FR-020, AC-009 | 3 | UNASSIGNED | UNASSIGNED | Streams; unavailable state; cloud notice | Vitest |
+| T-033 | Dashboard assembly | A6 | NOT_STARTED | SHOULD | T-023, T-028 | FR-018 | 3 | UNASSIGNED | UNASSIGNED | Overview, quality, models, features, ranking, warnings | Vitest + manual |
+| T-034 | Export/report | A6 | NOT_STARTED | SHOULD | T-023 | FR-019 | 3 | UNASSIGNED | UNASSIGNED | Includes warnings, overrides, limitations | pytest |
+| T-035 | Session auto-expiry cleanup + UI | A6 | NOT_STARTED | COULD | T-003 | FR-022 | 2 | UNASSIGNED | UNASSIGNED | Expired sessions deleted on start | pytest |
+| T-036 | Playwright end-to-end test | A6 | NOT_STARTED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Playwright |
+| T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest |
+| T-038 | MLflow tracking | A3 | NOT_STARTED | COULD | T-019 | NFR-008 | 2 | UNASSIGNED | UNASSIGNED | Runs logged locally | manual |
+| T-039 | Demo dataset + demo fallback session | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Demo works offline | manual |
+| T-040 | `export_wbs` script for the team's WBS Excel template | A6 | NOT_STARTED | SHOULD | T-001 | none | 2 | UNASSIGNED | UNASSIGNED | `TBD(WBS template)` | manual |
+| T-041 | Dataset download + license verification (LeadForge, UCI) | A2 | NOT_STARTED | MUST | T-001 | BRD §13 | 2 | UNASSIGNED | UNASSIGNED | Licenses verified and recorded | BRD updated |
+| T-042 | Usability check with non-technical users (research question 3) | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Report section |
+| T-043 | Capstone report | all | NOT_STARTED | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
+| T-044 | Slides | all | NOT_STARTED | MUST | M3 | none | 3 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
+| T-045 | Demo rehearsal | all | NOT_STARTED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Rehearsed twice |
+
+## Known Issues
+- KI-1: Package installs (pip/npm) were blocked in the bootstrap environment. FastAPI, httpx,
+  React, Vite, Vitest, and the ESLint plugins were never installed, so `test_api.py`,
+  `test_openapi_contract.py`, `npm run lint`, `npm test`, and `npm run build` have not run.
+  Fix in T-010.
+- KI-2: `docs/openapi.json` does not exist yet (needs FastAPI). `test_openapi_contract.py`
+  fails until `python scripts/export_openapi.py` is run. Fix in T-010.
+- KI-3: Requirements use version ranges, not verified exact pins; there is no
+  `package-lock.json`. Fix in T-010.
+
+## Immediate Next Steps
+1. T-010: on a developer machine, run `python scripts/setup.py`, `python scripts/export_openapi.py`,
+   then all checks (see docs/PROJECT_CONTEXT.md, "Commands"). Fix what fails, then pin versions.
+2. Push `bootstrap`, open a PR into `main`, and do the GitHub manual steps (README, "Git workflow").
+3. Assign owners, then start M1: T-011 → T-012 → T-015/T-016 → T-019 → T-027 → T-030/T-031.
+
+## Change Log
+| Date | Change |
+|---|---|
+| 2026-11-25 | Backlog created by bootstrap (T-001). |

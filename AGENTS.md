@@ -56,12 +56,12 @@ Precedence if sources conflict: current teammate instruction > `docs/BRD.md` > t
 
 | Area | Scope | Main folders |
 |---|---|---|
-| A1 | Upload, inspection, data quality, leakage, PII detection | `backend/app/data/quality*`, `frontend/src/pages/{Upload,Setup,Quality}` |
+| A1 | Upload, inspection, data quality, leakage, PII detection | `backend/app/data/{upload,inspection,quality,leakage,pii}*`, `frontend/src/pages/{Upload,Setup,Quality}` |
 | A2 | Preprocessing, splitting, EDA | `backend/app/data/{preprocess,split,eda}*`, `frontend/src/pages/Eda` |
 | A3 | Model training, evaluation, comparison, experiment records | `backend/app/ml/`, `frontend/src/pages/Models` |
 | A4 | Explainability, new-lead scoring, ranking | `backend/app/explain/`, `backend/app/scoring/`, `frontend/src/pages/{Explain,Score}` |
 | A5 | Agent (LangGraph), LLM integration, tool registry, chat streaming | `backend/app/agent/`, `backend/app/tools/`, `frontend/src/components/chat` |
-| A6 | App shell, API client, OpenAPI, sessions/jobs, dashboard, export/reports, CI, tests infra, docs | `backend/app/core/`, `frontend/src/{app,api}`, `.github/`, `docs/` |
+| A6 | App shell, API client, OpenAPI, sessions/jobs, dashboard, export/reports, CI, tests infra, docs | `backend/app/core/`, `frontend/src/{app,api}`, `frontend/src/pages/{Dashboard,Export}`, `.github/`, `docs/` |
 
 Stay inside your area unless your task says otherwise. If you must change another area's files, keep the change minimal and mention it in the PR.
 

@@ -1,0 +1,71 @@
+# Sieve
+
+Lead-conversion intelligence for non-technical startup sales teams. Upload a CSV of past
+leads, check data quality and leakage, compare Logistic Regression, XGBoost, and (optionally)
+TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
+classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
+
+> Status: foundation only (milestone M0). Most workflow endpoints are stubs that return
+> 501 until their task in [TASKS.md](TASKS.md) is done. The frontend can run on mock data.
+
+## Prerequisites
+- Python 3.11 or newer
+- Node.js LTS (includes npm)
+- Git
+
+## Setup
+```bash
+python scripts/setup.py
+```
+Creates `backend/.venv` and installs backend and frontend dependencies. Optional extras:
+`--with-agent` (LangGraph + Ollama client), `--with-tabpfn` (large download).
+
+Configuration: copy the backend part of [.env.example](.env.example) to `backend/.env`. The app
+works without any Ollama Cloud key; chat then shows "LLM unavailable".
+
+## Run
+```bash
+python scripts/dev.py          # backend :8000 + frontend :5173
+python scripts/dev.py --mock   # frontend only, mock data, no backend needed
+```
+Open http://localhost:5173. Your uploaded data stays on your computer in `storage/`.
+
+## Test
+```bash
+cd backend && .venv/bin/python -m pytest && .venv/bin/ruff check .      # Windows: .venv\Scripts\...
+cd frontend && npm run lint && npm test && npm run build
+python scripts/export_openapi.py   # after any API change; a test checks it
+```
+
+## Folders
+| Folder | What |
+|---|---|
+| `backend/app` | FastAPI app: `api/v1` routers, `tools` registry, `data` / `ml` / `explain` / `scoring` services, `agent`, `core` (sessions, jobs, errors), `schemas`, `config` |
+| `backend/tests` | pytest tests and small synthetic fixtures |
+| `frontend/src` | React app: `app` shell, `api` client + mocks, `pages`, `components`, `hooks` |
+| `scripts` | setup, dev, fixtures, OpenAPI export, dataset instructions |
+| `docs` | [BRD](docs/BRD.md), [Architecture](docs/ARCHITECTURE.md), [Project context](docs/PROJECT_CONTEXT.md), `openapi.json` |
+
+Start with [AGENTS.md](AGENTS.md) (rules for people and AI tools) and [TASKS.md](TASKS.md).
+
+## Git workflow
+Full rules: [AGENTS.md §7](AGENTS.md#7-git-workflow-personal-branches--pull-requests-into-main).
+`main` is protected; everyone works on a personal branch and opens a Pull Request into `main`.
+
+| Member | Branch |
+|---|---|
+| Islam | `islam.dev` |
+| Heba | `heba.dev` |
+| Nataly | `nataly.dev` |
+| Kefah | `kefah.dev` |
+| Kareem | `kareem.dev` |
+| Azzahraa | `azzahraa.dev` |
+
+```bash
+git checkout <you>.dev
+git fetch origin
+git merge origin/main
+git commit -m "T-012: <what>"        # after running the tests
+git push origin <you>.dev            # then open a PR <you>.dev → main
+```
+Merge with "Create a merge commit" (not squash).
