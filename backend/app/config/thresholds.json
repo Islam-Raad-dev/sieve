@@ -1,0 +1,13 @@
+{
+  "_comment": "Single source for data-quality and upload thresholds. Every value is an [ASSUMPTION] default until the team confirms it in docs/BRD.md (section 'Configurable thresholds').",
+  "schema_version": 1,
+  "min_rows": 100,
+  "min_minority_class_count": 20,
+  "missing_fraction_warning": 0.3,
+  "missing_fraction_blocker": 0.95,
+  "high_cardinality_unique_ratio": 0.5,
+  "high_cardinality_max_unique": 100,
+  "severe_imbalance_minority_ratio": 0.05,
+  "max_upload_mb": 50,
+  "session_expiry_hours": 72
+}

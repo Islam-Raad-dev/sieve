@@ -1,0 +1,22 @@
+[project]
+name = "sieve-backend"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
+xfail_strict = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "BLE"]
+ignore = ["B008"]  # FastAPI Depends()/File() in defaults
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests"]
