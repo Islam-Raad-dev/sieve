@@ -30,6 +30,9 @@ REQUIRED = {
 
 def test_openapi_file_is_up_to_date(settings):
     live = create_app(settings).openapi()
+    assert OPENAPI_PATH.is_file(), (
+        "docs/openapi.json is missing. Run: python scripts/export_openapi.py"
+    )
     saved = json.loads(OPENAPI_PATH.read_text(encoding="utf-8"))
     assert saved == json.loads(json.dumps(live)), "Run: python scripts/export_openapi.py"
 
