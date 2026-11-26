@@ -1,0 +1,5 @@
+# Optional and experimental (T-024). NOT installed by scripts/setup.py by default.
+# Install with: python scripts/setup.py --with-tabpfn
+# Before use, record the exact version, checkpoint, license terms, row/feature limits, and
+# CPU/GPU needs in docs/PROJECT_CONTEXT.md. License: VERIFY for the exact version.
+tabpfn

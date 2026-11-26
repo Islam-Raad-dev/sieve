@@ -1,0 +1,13 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "generated_at": "2026-11-25T10:20:00Z",
+  "summary": "XGBoost ranked leads best on validation data (PR-AUC 0.57 vs 0.32 for random ranking).",
+  "dataset": { "rows": 300, "columns": 11 },
+  "quality_findings": [],
+  "user_overrides": ["Acknowledged warning: notes may contain personal information"],
+  "model_comparison": null,
+  "limitations": [
+    "Synthetic data: results may not reflect real sales outcomes.",
+    "Scores are relative rankings, not guaranteed conversion probabilities."
+  ]
+}

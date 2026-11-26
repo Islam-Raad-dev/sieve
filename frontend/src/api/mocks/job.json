@@ -1,0 +1,13 @@
+{
+  "job_id": "fedcba9876543210fedcba9876543210",
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "kind": "train",
+  "status": "SUCCEEDED",
+  "progress": 1.0,
+  "message": "Training finished",
+  "created_at": "2026-11-25T10:10:00Z",
+  "started_at": "2026-11-25T10:10:01Z",
+  "finished_at": "2026-11-25T10:10:09Z",
+  "error": null,
+  "result": { "run_ids": ["run_lr_001", "run_xgb_001"] }
+}

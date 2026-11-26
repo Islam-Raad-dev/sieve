@@ -1,0 +1,35 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { FindingList } from './FindingList.jsx';
+
+const findings = [
+  { id: 'i1', severity: 'INFO', code: 'X', title: 'Info item', message: 'fyi' },
+  { id: 'w1', severity: 'WARNING', code: 'LEAK', title: 'Possible leakage', message: 'check' },
+  { id: 'b1', severity: 'BLOCKER', code: 'ONE_CLASS', title: 'Only one class', message: 'stop' },
+];
+
+describe('FindingList', () => {
+  it('orders blockers first and labels severities', () => {
+    render(<FindingList findings={findings} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Blocker: cannot continue');
+    expect(items[2]).toHaveTextContent('Info');
+  });
+
+  it('lets the user acknowledge warnings but never blockers', async () => {
+    const onToggle = vi.fn();
+    render(<FindingList findings={findings} acknowledged={[]} onToggleAcknowledge={onToggle} />);
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(1);
+    await userEvent.click(boxes[0]);
+    expect(onToggle).toHaveBeenCalledWith('w1');
+  });
+
+  it('renders HTML in titles as plain text', () => {
+    const evil = [{ ...findings[0], title: '<img src=x onerror=alert(1)>' }];
+    const { container } = render(<FindingList findings={evil} />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+  });
+});

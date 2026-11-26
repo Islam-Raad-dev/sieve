@@ -1,0 +1,19 @@
+# Changelog
+
+## 2026-11-25: Bootstrap (M0, T-001..T-009)
+- Added: backend foundation (FastAPI app factory, settings, thresholds file, standard error
+  format, logging rules, session store on disk, background job manager, allowlisted tool
+  registry with `inspect_dataset` and `get_job_status`), all contract endpoints (real: health,
+  create/get/delete session, job status; others 501 stubs), SSE chat stub.
+- Added: React + Vite frontend shell with all workflow pages, API client with mock mode,
+  loading/empty/error components, finding display, upload + inspection + delete, chat panel with
+  "LLM unavailable" state and cloud notice.
+- Added: synthetic fixtures, scripts (`setup`, `dev`, `make_fixtures`, `export_openapi`,
+  `download_leadforge`), GitHub Actions CI (`backend`, `frontend` jobs), PR template, CODEOWNERS
+  placeholder, BRD, Architecture, Project context, TASKS backlog.
+- Architecture: Streamlit replaced by React + FastAPI; session state on local disk.
+- AGENTS.md factual fixes to match the real layout (§5 work areas):
+  A1 now lists `backend/app/data/{upload,inspection,quality,leakage,pii}*` (leakage and PII
+  detection live in their own files); A6 now lists `frontend/src/pages/{Dashboard,Export}`,
+  which exist but had no area.
+- Not verified yet: API tests, OpenAPI export, frontend lint/tests/build (see TASKS.md KI-1).

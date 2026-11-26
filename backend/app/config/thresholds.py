@@ -1,0 +1,45 @@
+"""Load the single thresholds file (`thresholds.json`).
+
+Thresholds are documented in docs/BRD.md. Change values there and here together.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+THRESHOLDS_PATH = Path(__file__).with_name("thresholds.json")
+
+
+class Thresholds(BaseModel):
+    """Data-quality and upload limits. All values are configurable defaults."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    schema_version: int = 1
+    min_rows: int = Field(ge=1)
+    min_minority_class_count: int = Field(ge=1)
+    missing_fraction_warning: float = Field(ge=0, le=1)
+    missing_fraction_blocker: float = Field(ge=0, le=1)
+    high_cardinality_unique_ratio: float = Field(gt=0, le=1)
+    high_cardinality_max_unique: int = Field(ge=1)
+    severe_imbalance_minority_ratio: float = Field(gt=0, lt=0.5)
+    max_upload_mb: float = Field(gt=0)
+    session_expiry_hours: float = Field(gt=0)
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return int(self.max_upload_mb * 1024 * 1024)
+
+
+def load_thresholds(path: Path = THRESHOLDS_PATH) -> Thresholds:
+    with path.open(encoding="utf-8") as fh:
+        return Thresholds.model_validate(json.load(fh))
+
+
+@lru_cache(maxsize=1)
+def get_thresholds() -> Thresholds:
+    return load_thresholds()

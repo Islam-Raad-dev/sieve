@@ -1,0 +1,11 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "updated_at": "2026-11-25T10:05:00Z",
+  "target_column": "converted",
+  "positive_label": "1",
+  "prediction_moment": "After the lead is created, before the first sales call.",
+  "confirmed_features": ["industry", "lead_source", "pages_visited"],
+  "acknowledged_warnings": [],
+  "primary_metric": "pr_auc",
+  "k": 30
+}

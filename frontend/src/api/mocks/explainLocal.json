@@ -1,0 +1,13 @@
+{
+  "session_id": "0123456789abcdef0123456789abcdef",
+  "model_name": "xgboost",
+  "row_index": 0,
+  "score": 0.81,
+  "base_value": 0.32,
+  "contributions": [
+    { "feature": "emails_opened", "value": "9", "contribution": 0.25 },
+    { "feature": "lead_source", "value": "referral", "contribution": 0.18 },
+    { "feature": "days_since_first_touch", "value": "70", "contribution": -0.06 }
+  ],
+  "disclaimer": "These numbers describe how the model uses each feature. They do not show cause and effect."
+}
