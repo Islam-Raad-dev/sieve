@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
-import { api as mockApi } from '../../api/client.js';
-import { ApiError } from '../../test/mockApi.js';
+import { api as mockApi, ApiError } from '../../api/client.js';
 import UploadPage from './UploadPage.jsx';
 
-vi.mock('../../api/client.js', async () => {
+vi.mock('../../api/client.js', async (importOriginal) => {
+  const original = await importOriginal();
   const { makeMockApi } = await import('../../test/mockApi.js');
-  return { api: makeMockApi(), USE_MOCKS: false };
+  return { ...original, api: makeMockApi(), USE_MOCKS: false };
 });
 
 function renderPage() {
