@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-27: Session config (T-011)
+- Added: a working `PUT /sessions/{session_id}/config` endpoint that validates the selected
+  target, positive label, features, primary metric, and K, then saves the config in the session.
+
 ## 2026-11-25: Bootstrap (M0, T-001..T-009)
 - Added: backend foundation (FastAPI app factory, settings, thresholds file, standard error
   format, logging rules, session store on disk, background job manager, allowlisted tool
