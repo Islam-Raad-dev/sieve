@@ -60,22 +60,12 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `python scripts/setup.py`, `python scripts/dev.py` | NOT RUN end to end (only `--help` smoke tests) |
 
 ## Last session
-- **Date / tool:** 2026-11-27, Copilot.
-- **Done:** Implemented T-011 backend session config through `PUT /sessions/{session_id}/config`
-  and the tool registry. Validates the target column, binary target and positive label,
-  confirmed features, primary metric, and K; persists config in schema-versioned `session.json`.
-  Fixed frontend test mocks for `ApiError` and the shared mock session ID, and made the
-  multi-match `/explore` assertion tolerant of repeated matching text. T-011 remains
-  `IN_PROGRESS` until the Setup page is implemented.
-- **Tests:** Backend `.venv/bin/python -m pytest`: 92 passed, 6 xfailed;
-  `.venv/bin/ruff check .`: passed. Frontend `npm test`: 6 files, 26 tests passed;
-  `npm run lint`: passed; `npm run build`: passed with a large-chunk warning.
-- **Files changed:** `backend/app/tools/builtin.py`, `backend/tests/test_api.py`,
-  `backend/tests/test_session_config.py`, `frontend/src/pages/Upload/UploadPage.test.jsx`,
-  `frontend/src/app/App.test.jsx`, `TASKS.md`.
-- **Next step:** Implement and test the T-011 Setup page, then continue with T-012.
-- **Open issues:** T-010 remains `NOT_STARTED`; the Setup page is pending. Fetching `origin`
-  was blocked by unavailable Git credentials during this work.
+- **Date / author:** 2026-11-28, Islam (area A3, branch `islam.dev`).
+- **Done:** Implemented T-019 (PR-1): Logistic Regression training job (`POST /sessions/{session_id}/train` via `train_models` tool), seeded `random_ranking` and `prior_rate` baselines, `ExperimentRecord` (added `score_type`, default `"relative"`), and atomic `<session>/runs/<run_id>/` persistence (`model.joblib`, `pipeline.joblib`, `metadata.json`, `experiment_record.json`, plus `<session>/runs/baselines.json`). Uses a clearly marked temporary A2 split/preprocessing adapter in `backend/app/ml/contracts.py` until T-015 and T-016 merge, so T-019 remains `IN_PROGRESS`. Added `joblib>=1.4,<2` (`backend/requirements.txt`) and `hypothesis>=6,<7` (`backend/requirements-dev.txt`).
+- **Tests:** Backend `.venv/bin/python -m pytest`: 110 passed, 6 xfailed; `.venv/bin/ruff check .`: All checks passed. Frontend `npm run lint`: passed; `npm test`: 6 files, 26 tests passed; `npm run build`: passed (large-chunk warning on Plotly). OpenAPI export verified (`docs/openapi.json` unchanged).
+- **Files changed:** `backend/app/ml/{contracts,evaluate,baselines,storage,train}.py`, `backend/app/schemas/experiment.py`, `backend/app/tools/builtin.py`, `backend/app/core/state.py`, `backend/requirements.txt`, `backend/requirements-dev.txt`, `backend/tests/test_ml_train.py`, `backend/tests/test_api.py`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Review and merge PR-1 (`islam.dev` -> `main`), then sync `islam.dev` with `origin/main` and begin PR-2 (T-021 evaluation protocol + T-020 XGBoost).
+- **Open issues:** T-010 remains `NOT_STARTED`; T-015/T-016 (A2) not merged yet (temporary adapter in place); split storage location (`split_artifact_ref`) pending A2 confirmation; A3 reviewer unassigned.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-28: Logistic Regression training job and baselines (T-019)
+- Added: `POST /sessions/{session_id}/train` background training job (`train_models` tool) with
+  Logistic Regression, seeded `random_ranking` and `prior_rate` baselines, `ExperimentRecord`
+  (including `score_type`), atomic `<session>/runs/<run_id>/` artifact persistence, and a
+  temporary A2 split/preprocessing adapter pending T-015/T-016.
+
 ## 2026-11-27: Session config (T-011)
 - Added: a working `PUT /sessions/{session_id}/config` endpoint that validates the selected
   target, positive label, features, primary metric, and K, then saves the config in the session.

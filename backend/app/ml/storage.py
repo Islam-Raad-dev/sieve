@@ -1,0 +1,160 @@
+"""Atomic run-folder persistence inside a session root (A3, T-019).
+
+Layout per training run (agreed A3/A4 contract):
+    <session>/runs/<run_id>/
+        model.joblib
+        pipeline.joblib
+        calibrator.joblib         (only written when a calibrator is fitted)
+        metadata.json             (schema_version = 1)
+        experiment_record.json    (ExperimentRecord)
+
+Baselines for the latest training job are persisted atomically at:
+    <session>/runs/baselines.json
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import joblib
+from pydantic import ValidationError
+
+from app.core.errors import SessionCorrupted, ValidationFailed
+from app.core.session_store import SessionStore, atomic_write_json
+from app.ml.contracts import RunMetadata
+from app.schemas.experiment import ExperimentRecord
+from app.schemas.workflow import ModelName
+
+RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{7,63}$")
+RUNS_DIRNAME = "runs"
+MODEL_FILENAME = "model.joblib"
+PIPELINE_FILENAME = "pipeline.joblib"
+CALIBRATOR_FILENAME = "calibrator.joblib"
+METADATA_FILENAME = "metadata.json"
+EXPERIMENT_RECORD_FILENAME = "experiment_record.json"
+BASELINES_FILENAME = "baselines.json"
+
+_MODEL_PREFIX: dict[ModelName, str] = {
+    "logistic_regression": "lr",
+    "xgboost": "xgb",
+    "tabpfn": "tabpfn",
+}
+
+
+def new_run_id(model_name: ModelName) -> str:
+    prefix = _MODEL_PREFIX[model_name]
+    return f"run_{prefix}_{secrets.token_hex(8)}"
+
+
+def validate_run_id(run_id: str) -> str:
+    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+        raise ValidationFailed("The run ID is not valid.")
+    return run_id
+
+
+def atomic_write_joblib(path: Path, obj: Any) -> None:
+    """Write a joblib object atomically (temp file in same folder, fsync, os.replace)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            joblib.dump(obj, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def save_run_artifacts(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+    *,
+    model: Any,
+    pipeline: Any,
+    metadata: RunMetadata,
+    experiment_record: ExperimentRecord,
+    calibrator: Any | None = None,
+) -> Path:
+    """Persist one training run atomically inside `<session>/runs/<run_id>/`."""
+    validate_run_id(run_id)
+    store.load(session_id)
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+
+    atomic_write_joblib(
+        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME), model
+    )
+    atomic_write_joblib(
+        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME), pipeline
+    )
+    if calibrator is not None:
+        atomic_write_joblib(
+            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
+            calibrator,
+        )
+    atomic_write_json(
+        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME),
+        metadata.model_dump(mode="json"),
+    )
+    atomic_write_json(
+        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME),
+        experiment_record.model_dump(mode="json"),
+    )
+    return run_dir
+
+
+def save_baselines_record(store: SessionStore, session_id: str, payload: dict[str, Any]) -> Path:
+    """Persist baselines for the training job at `<session>/runs/baselines.json`."""
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, BASELINES_FILENAME)
+    atomic_write_json(path, payload)
+    return path
+
+
+def load_experiment_record(store: SessionStore, session_id: str, run_id: str) -> ExperimentRecord:
+    validate_run_id(run_id)
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME)
+    try:
+        return ExperimentRecord.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        raise SessionCorrupted("This experiment record is damaged.") from exc
+
+
+def load_run_metadata(store: SessionStore, session_id: str, run_id: str) -> RunMetadata:
+    validate_run_id(run_id)
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME)
+    try:
+        return RunMetadata.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError, ValidationError) as exc:
+        raise SessionCorrupted("This run metadata file is damaged.") from exc
+
+
+def load_baselines_record(store: SessionStore, session_id: str) -> dict[str, Any]:
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, BASELINES_FILENAME)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SessionCorrupted("The saved baselines file is damaged.") from exc
+    if not isinstance(data, dict):
+        raise SessionCorrupted("The saved baselines file is damaged.")
+    return data
+
+
+def list_run_ids(store: SessionStore, session_id: str) -> list[str]:
+    store.load(session_id)
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+    if not runs_dir.is_dir():
+        return []
+    return sorted(p.name for p in runs_dir.iterdir() if p.is_dir() and RUN_ID_RE.fullmatch(p.name))

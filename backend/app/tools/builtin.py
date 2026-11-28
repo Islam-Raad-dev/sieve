@@ -15,6 +15,7 @@ from app.core.errors import ValidationFailed
 from app.core.session_store import SESSION_ID_RE
 from app.data.inspection import inspect_dataframe
 from app.data.upload import parse_csv
+from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
     EdaReport,
@@ -146,6 +147,29 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
     return response
 
 
+def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
+    metadata = ctx.store.load(inp.session_id)
+    if metadata.config is None:
+        raise ValidationFailed("Session configuration must be saved before training.")
+    config = SessionConfigResponse.model_validate(metadata.config)
+    if not config.confirmed_features:
+        raise ValidationFailed("At least one feature must be confirmed before training.")
+    if not inp.request.models:
+        raise ValidationFailed("The request is invalid: models must include at least one model.")
+
+    register_train_job(ctx.jobs, ctx.store)
+    record = ctx.jobs.submit(
+        inp.session_id,
+        TRAIN_JOB_KIND,
+        {
+            "session_id": inp.session_id,
+            "models": list(inp.request.models),
+            "seed": inp.request.seed,
+        },
+    )
+    return JobResponse.model_validate(record.model_dump())
+
+
 # --- stubs ---------------------------------------------------------------------------
 def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
     raise NotImplementedError
@@ -181,6 +205,15 @@ def build_registry() -> ToolRegistry:
             llm_allowed=False,
         )
     )
+    reg.register(
+        ToolSpec(
+            "train_models",
+            "Start a background training job.",
+            TrainInput,
+            JobResponse,
+            _train_models,
+        )
+    )
     stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
         (
             "assess_quality",
@@ -196,14 +229,6 @@ def build_registry() -> ToolRegistry:
             SessionInput,
             EdaReport,
             "T-017",
-            True,
-        ),
-        (
-            "train_models",
-            "Start a background training job.",
-            TrainInput,
-            JobResponse,
-            "T-019",
             True,
         ),
         (
