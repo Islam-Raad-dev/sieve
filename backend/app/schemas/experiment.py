@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +36,7 @@ class ExperimentRecord(BaseModel):
     preprocessing_config: dict[str, Any]
     model_name: str
     model_version: str
+    score_type: Literal["relative", "calibrated"] = "relative"
     hyperparameters: dict[str, Any]
     primary_metric: str
     validation_metrics: Metrics
