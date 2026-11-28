@@ -10,6 +10,7 @@ from app.config.settings import Settings
 from app.config.thresholds import Thresholds
 from app.core.jobs import JobManager
 from app.core.session_store import SessionStore
+from app.ml.train import register_train_job
 from app.tools.builtin import build_registry
 from app.tools.registry import ToolContext, ToolRegistry
 
@@ -29,7 +30,9 @@ class AppState:
 
 def build_state(settings: Settings, thresholds: Thresholds) -> AppState:
     store = SessionStore(settings.storage_root, thresholds.session_expiry_hours)
-    return AppState(settings, thresholds, store, JobManager(store), build_registry())
+    jobs = JobManager(store)
+    register_train_job(jobs, store)
+    return AppState(settings, thresholds, store, jobs, build_registry())
 
 
 def get_state(request: Request) -> AppState:
