@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { mockSession } from '../test/mockApi.js';
 import App from './App.jsx';
 import { SessionProvider } from './SessionContext.jsx';
+
+const MOCK_SESSION_ID = '0123456789abcdef0123456789abcdef';
 
 vi.mock('../api/client.js', async () => {
   const { makeMockApi } = await import('../test/mockApi.js');
@@ -27,7 +28,7 @@ const PAGES = [
 function renderAt(path) {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <SessionProvider initialSessionId={mockSession.session_id}>
+      <SessionProvider initialSessionId={MOCK_SESSION_ID}>
         <App />
       </SessionProvider>
     </MemoryRouter>,
@@ -38,7 +39,7 @@ describe('App in mock mode', () => {
   it.each(PAGES)('renders %s', async (path, heading, content) => {
     renderAt(path);
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-    if (content) expect(await screen.findByText(content)).toBeInTheDocument();
+    if (content) expect((await screen.findAllByText(content)).length).toBeGreaterThan(0);
     expect(screen.getByText('Mock data')).toBeInTheDocument();
   });
 

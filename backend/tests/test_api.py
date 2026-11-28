@@ -9,11 +9,6 @@ from app.config.thresholds import get_thresholds
 from app.main import create_app
 
 STUB_CALLS = [
-    (
-        "put",
-        "/config",
-        {"json": {"target_column": "converted", "prediction_moment": "before call"}},
-    ),
     ("get", "/quality", {}),
     ("get", "/eda", {}),
     ("post", "/train", {"json": {}}),

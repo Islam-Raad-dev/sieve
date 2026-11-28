@@ -60,19 +60,22 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `python scripts/setup.py`, `python scripts/dev.py` | NOT RUN end to end (only `--help` smoke tests) |
 
 ## Last session
-- **Date / tool:** 2026-11-25, Claude (bootstrap, following BOOTSTRAP_PROMPT.md).
-- **Done:** backend foundation (settings, thresholds, error format, logging, session store, job
-  manager, tool registry, all contract endpoints with 501 stubs, SSE chat stub), frontend
-  foundation (shell, routes, API client with mock mode, shared state components, finding
-  display, upload + inspection + delete, chat panel with LLM-unavailable state), fixtures,
-  scripts, CI, docs, backlog.
-- **Tests:** see "Testing status".
-- **Next step:** T-010. On a team machine: `python scripts/setup.py` →
-  `python scripts/export_openapi.py` → backend `pytest` + `ruff check .` → frontend
-  `npm run lint && npm test && npm run build` → `python scripts/dev.py` and upload
-  `backend/tests/fixtures/clean_leads.csv` in the browser. Fix failures, pin versions, commit
-  `docs/openapi.json` and `frontend/package-lock.json`.
-- **Open issues:** KI-1..KI-3 in `TASKS.md`.
+- **Date / tool:** 2026-11-27, Copilot.
+- **Done:** Implemented T-011 backend session config through `PUT /sessions/{session_id}/config`
+  and the tool registry. Validates the target column, binary target and positive label,
+  confirmed features, primary metric, and K; persists config in schema-versioned `session.json`.
+  Fixed frontend test mocks for `ApiError` and the shared mock session ID, and made the
+  multi-match `/explore` assertion tolerant of repeated matching text. T-011 remains
+  `IN_PROGRESS` until the Setup page is implemented.
+- **Tests:** Backend `.venv/bin/python -m pytest`: 92 passed, 6 xfailed;
+  `.venv/bin/ruff check .`: passed. Frontend `npm test`: 6 files, 26 tests passed;
+  `npm run lint`: passed; `npm run build`: passed with a large-chunk warning.
+- **Files changed:** `backend/app/tools/builtin.py`, `backend/tests/test_api.py`,
+  `backend/tests/test_session_config.py`, `frontend/src/pages/Upload/UploadPage.test.jsx`,
+  `frontend/src/app/App.test.jsx`, `TASKS.md`.
+- **Next step:** Implement and test the T-011 Setup page, then continue with T-012.
+- **Open issues:** T-010 remains `NOT_STARTED`; the Setup page is pending. Fetching `origin`
+  was blocked by unavailable Git credentials during this work.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

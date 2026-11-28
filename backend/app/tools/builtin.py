@@ -4,9 +4,14 @@ registered with the backlog task that will implement them.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from numbers import Real
+
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.errors import ValidationFailed
 from app.core.session_store import SESSION_ID_RE
 from app.data.inspection import inspect_dataframe
 from app.data.upload import parse_csv
@@ -69,6 +74,78 @@ def _get_job_status(ctx: ToolContext, inp: JobInput) -> JobResponse:
     return JobResponse.model_validate(record.model_dump())
 
 
+def _label_matches(value: object, label: str) -> bool:
+    if isinstance(value, bool):
+        return str(value).casefold() == label.casefold()
+    if isinstance(value, Real):
+        try:
+            return Decimal(str(value)) == Decimal(label)
+        except InvalidOperation:
+            return False
+    return str(value) == label
+
+
+def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResponse:
+    dataset_path = ctx.store.dataset_path(inp.session_id)
+    data = dataset_path.read_bytes()
+    dataframe = parse_csv(data)
+    config = inp.config
+
+    if config.target_column not in dataframe.columns:
+        raise ValidationFailed("The request is invalid: target_column must name a dataset column.")
+
+    target = dataframe[config.target_column].dropna()
+    values = target.unique().tolist()
+    if len(values) != 2:
+        raise ValidationFailed("The request is invalid: target_column must contain two classes.")
+
+    positive_label = config.positive_label
+    if positive_label is None:
+        if all(isinstance(value, bool) for value in values):
+            positive_label = str(next(value for value in values if value))
+        elif all(isinstance(value, Real) for value in values) and {
+            Decimal(str(value)) for value in values
+        } == {Decimal(0), Decimal(1)}:
+            positive_label = str(next(value for value in values if Decimal(str(value)) == 1))
+        else:
+            raise ValidationFailed(
+                "The request is invalid: positive_label is required for this target."
+            )
+    elif not any(_label_matches(value, positive_label) for value in values):
+        raise ValidationFailed(
+            "The request is invalid: positive_label must be a value in target_column."
+        )
+    else:
+        positive_label = str(
+            next(value for value in values if _label_matches(value, positive_label))
+        )
+
+    if config.target_column in config.confirmed_features:
+        raise ValidationFailed(
+            "The request is invalid: confirmed_features must not include target_column."
+        )
+    if any(feature not in dataframe.columns for feature in config.confirmed_features):
+        raise ValidationFailed(
+            "The request is invalid: confirmed_features must name dataset columns."
+        )
+    if config.primary_metric.value == "precision_at_k" and config.k is None:
+        raise ValidationFailed("The request is invalid: k is required for precision_at_k.")
+    if config.k is not None and config.k > len(dataframe):
+        raise ValidationFailed("The request is invalid: k must not exceed the row count.")
+
+    response = SessionConfigResponse(
+        **config.model_dump(exclude={"positive_label"}),
+        positive_label=positive_label,
+        session_id=inp.session_id,
+        updated_at=datetime.now(UTC),
+    )
+    metadata = ctx.store.load(inp.session_id)
+    ctx.store.save_metadata(
+        metadata.model_copy(update={"config": response.model_dump(mode="json")})
+    )
+    return response
+
+
 # --- stubs ---------------------------------------------------------------------------
 def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
     raise NotImplementedError
@@ -94,15 +171,17 @@ def build_registry() -> ToolRegistry:
             _get_job_status,
         )
     )
-    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
+    reg.register(
+        ToolSpec(
             "set_session_config",
             "Save target, prediction moment, features, metric, and K.",
             ConfigInput,
             SessionConfigResponse,
-            "T-011",
-            False,
-        ),
+            _set_session_config,
+            llm_allowed=False,
+        )
+    )
+    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
         (
             "assess_quality",
             "Data-quality, leakage, and PII findings (BLOCKER/WARNING/INFO).",
