@@ -1,5 +1,5 @@
-"""Tool definitions. `inspect_dataset` and `get_job_status` are real; the rest are stubs
-registered with the backlog task that will implement them.
+"""Tool definitions. Implemented tools are registered first; the rest are stubs registered
+with the backlog task that will implement them.
 """
 
 from __future__ import annotations
@@ -15,8 +15,10 @@ from app.core.errors import ValidationFailed
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data.inspection import inspect_dataframe
+from app.data.quality import assess_quality, load_csv, load_findings
 from app.data.upload import parse_csv
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
+from app.schemas.common import Severity
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
     EdaReport,
@@ -152,6 +154,38 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
     return response
 
 
+QUALITY_THRESHOLD_KEYS = (
+    "min_rows",
+    "min_minority_class_count",
+    "missing_fraction_warning",
+    "missing_fraction_blocker",
+    "high_cardinality_unique_ratio",
+    "high_cardinality_max_unique",
+    "severe_imbalance_minority_ratio",
+)
+
+
+def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
+    metadata = ctx.store.load(inp.session_id)
+    data = ctx.store.dataset_path(inp.session_id).read_bytes()
+    # Uploads are comma-separated (app.data.upload.parse_csv), so do not sniff here.
+    loaded = load_csv(data, delimiter=",")
+    target: str | None = None
+    features: list[str] = []
+    if metadata.config is not None:
+        config = SessionConfigResponse.model_validate(metadata.config)
+        target, features = config.target_column, config.confirmed_features
+    findings = load_findings(loaded) + assess_quality(
+        loaded.dataframe, target, ctx.thresholds, features
+    )
+    return QualityReport(
+        session_id=inp.session_id,
+        can_continue=not any(f.severity == Severity.BLOCKER for f in findings),
+        findings=findings,
+        thresholds={key: getattr(ctx.thresholds, key) for key in QUALITY_THRESHOLD_KEYS},
+    )
+
+
 def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     metadata = ctx.store.load(inp.session_id)
     if metadata.config is None:
@@ -212,6 +246,15 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "assess_quality",
+            "Data-quality findings (BLOCKER/WARNING/INFO) and whether the workflow can continue.",
+            SessionInput,
+            QualityReport,
+            _assess_quality,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "train_models",
             "Start a background training job.",
             TrainInput,
@@ -230,14 +273,6 @@ def build_registry() -> ToolRegistry:
         )
     )
     stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
-            "assess_quality",
-            "Data-quality, leakage, and PII findings (BLOCKER/WARNING/INFO).",
-            SessionInput,
-            QualityReport,
-            "T-012",
-            True,
-        ),
         (
             "run_eda",
             "Conversion rate, distributions, and charts.",
