@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-29: Session expiry cleanup (T-035)
+- Added: startup cleanup deletes expired session folders while preserving corrupted sessions.
+- Added: the frontend validates a stored session ID and clears expired or deleted sessions.
+- Verified: targeted backend expiry tests, Ruff, frontend lint, and 26 Vitest tests.
+
+## 2026-11-29: GitHub repository configuration
+- Added: CI concurrency cancellation and 20-minute job timeouts.
+- Updated: CODEOWNERS with the repository owner as fallback; area-specific assignments remain pending.
+- Documented: required `main` branch protection and status checks.
+
+## 2026-11-29: M0 dependency pinning and full verification (T-010)
+- Added: exact dependency pins in `backend/requirements.txt` and `backend/requirements-dev.txt`,
+  `frontend/package-lock.json`, and `npm ci` with caching in `.github/workflows/ci.yml`.
+- Fixed: added `"endOfLine": "auto"` to `frontend/.prettierrc.json` so Prettier passes on both
+  Windows CRLF and Linux LF checkouts.
+- Verified: backend tests (`110 passed, 6 xfailed`), Ruff, OpenAPI export (14 paths), and frontend
+  lint, unit tests (`26 passed`), and production build.
+
 ## 2026-11-28: Logistic Regression training job and baselines (T-019)
 - Added: `POST /sessions/{session_id}/train` background training job (`train_models` tool) with
   Logistic Regression, seeded `random_ranking` and `prior_rate` baselines, `ExperimentRecord`

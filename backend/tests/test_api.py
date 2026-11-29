@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -40,6 +42,16 @@ def assert_error(res, status, code=None):
     assert set(body["error"]) == {"code", "message"}
     if code:
         assert body["error"]["code"] == code
+
+
+def test_startup_deletes_expired_sessions(settings):
+    app = create_app(settings, get_thresholds())
+    store = app.state.sieve.store
+    meta = store.create(b"expired\n1\n")
+    store.save_metadata(meta.model_copy(update={"expires_at": meta.created_at - timedelta(1)}))
+
+    with TestClient(app):
+        assert not store.session_dir(meta.session_id).exists()
 
 
 def test_health_works_without_llm_or_tabpfn(client):

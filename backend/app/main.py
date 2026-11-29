@@ -28,6 +28,9 @@ def create_app(settings: Settings | None = None, thresholds: Thresholds | None =
         interrupted = state.jobs.mark_interrupted()
         if interrupted:
             log.warning("Marked %d unfinished job(s) as INTERRUPTED", interrupted)
+        expired = state.store.cleanup_expired()
+        if expired:
+            log.info("Deleted %d expired session(s)", expired)
         yield
 
     app = FastAPI(
