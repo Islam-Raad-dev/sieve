@@ -1,8 +1,10 @@
 import PropTypes from 'prop-types';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.js';
+import { useApi } from '../../hooks/useApi.js';
 import { RequireSession } from '../../components/RequireSession.jsx';
-import { ErrorState, LoadingState } from '../../components/StateViews.jsx';
+import { ApiStates, ErrorState, LoadingState } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
 const METRICS = [
@@ -12,32 +14,67 @@ const METRICS = [
   ['f1', 'F1-score'],
 ];
 
-/** Step 2 (A1, T-011): target, prediction moment, primary metric, and K. */
-function SetupForm({ sessionId }) {
+/** Request body for PUT /config. Exported for tests. */
+export function toConfigRequest(form) {
+  return {
+    target_column: form.target_column,
+    positive_label: form.positive_label.trim() ? form.positive_label.trim() : null,
+    prediction_moment: form.prediction_moment,
+    confirmed_features: form.confirmed_features.filter((c) => c !== form.target_column),
+    primary_metric: form.primary_metric,
+    k: form.k ? Number(form.k) : null,
+  };
+}
+
+/**
+ * Step 2 form (A1, T-011): target, positive label, prediction moment, confirmed features,
+ * primary metric, and K. Column names come from the dataset and are shown as plain text.
+ */
+function SetupForm({ sessionId, columns }) {
   const [form, setForm] = useState({
     target_column: '',
+    positive_label: '',
     prediction_moment: '',
+    confirmed_features: [],
     primary_metric: 'pr_auc',
     k: '',
   });
   const [status, setStatus] = useState({ busy: false, error: null, saved: null });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const features = columns.filter((c) => c !== form.target_column);
+
+  function chooseTarget(event) {
+    const target = event.target.value;
+    // Every other column starts confirmed; the user unticks the ones not to use.
+    setForm((f) => ({
+      ...f,
+      target_column: target,
+      positive_label: '',
+      confirmed_features: target ? columns.filter((c) => c !== target) : [],
+    }));
+  }
+
+  function toggleFeature(column) {
+    setForm((f) => ({
+      ...f,
+      confirmed_features: f.confirmed_features.includes(column)
+        ? f.confirmed_features.filter((c) => c !== column)
+        : [...f.confirmed_features, column],
+    }));
+  }
 
   async function save(event) {
     event.preventDefault();
     setStatus({ busy: true, error: null, saved: null });
     try {
-      const saved = await api.putConfig(sessionId, {
-        target_column: form.target_column,
-        prediction_moment: form.prediction_moment,
-        primary_metric: form.primary_metric,
-        k: form.k ? Number(form.k) : null,
-      });
+      const saved = await api.putConfig(sessionId, toConfigRequest(form));
       setStatus({ busy: false, error: null, saved });
     } catch (error) {
       setStatus({ busy: false, error, saved: null });
     }
   }
+
+  const needsK = form.primary_metric === 'precision_at_k';
 
   return (
     <div className="workflow-content">
@@ -58,7 +95,24 @@ function SetupForm({ sessionId }) {
       <form onSubmit={save} className="form workflow-form">
         <div className="form-field">
           <label htmlFor="target">Which column says whether the lead converted?</label>
-          <input id="target" required value={form.target_column} onChange={set('target_column')} />
+          <select id="target" required value={form.target_column} onChange={chooseTarget}>
+            <option value="">Choose a column</option>
+            {columns.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="positive">Which value means &quot;converted&quot;?</label>
+          <input
+            id="positive"
+            value={form.positive_label}
+            onChange={set('positive_label')}
+            placeholder="e.g. yes, won, converted"
+          />
+          <small>Leave empty if the column holds 1/0 or true/false.</small>
         </div>
         <div className="form-field">
           <label htmlFor="moment">When will you use the prediction?</label>
@@ -70,6 +124,34 @@ function SetupForm({ sessionId }) {
             onChange={set('prediction_moment')}
           />
         </div>
+        <fieldset className="form-field feature-picker">
+          <legend>Which columns may the model use?</legend>
+          {form.target_column ? (
+            <>
+              <small>
+                Untick columns that are not known yet at the prediction moment, or that are only
+                IDs.
+              </small>
+              <div className="feature-options">
+                {features.map((c) => (
+                  <label key={c} className="feature-option">
+                    <input
+                      type="checkbox"
+                      checked={form.confirmed_features.includes(c)}
+                      onChange={() => toggleFeature(c)}
+                    />{' '}
+                    {c}
+                  </label>
+                ))}
+              </div>
+              <small>
+                {form.confirmed_features.length} of {features.length} columns selected.
+              </small>
+            </>
+          ) : (
+            <small>Choose the outcome column first.</small>
+          )}
+        </fieldset>
         <div className="form-field">
           <label htmlFor="metric">Main measure of success (chosen before training)</label>
           <select id="metric" value={form.primary_metric} onChange={set('primary_metric')}>
@@ -82,8 +164,15 @@ function SetupForm({ sessionId }) {
         </div>
         <div className="form-field">
           <label htmlFor="k">How many leads can your team contact? (K)</label>
-          <input id="k" type="number" min="1" value={form.k} onChange={set('k')} />
-          <small>Used for Precision@K reporting when that metric is selected.</small>
+          <input
+            id="k"
+            type="number"
+            min="1"
+            required={needsK}
+            value={form.k}
+            onChange={set('k')}
+          />
+          <small>{needsK ? 'Required for Precision@K.' : 'Used for Precision@K reporting.'}</small>
         </div>
         <div className="form-actions">
           <button type="submit" disabled={status.busy}>
@@ -91,7 +180,9 @@ function SetupForm({ sessionId }) {
           </button>
           {status.saved ? (
             <p className="form-success" role="status">
-              Setup saved.
+              Setup saved: &quot;{status.saved.positive_label}&quot; in {status.saved.target_column}{' '}
+              counts as converted, {status.saved.confirmed_features.length} columns confirmed.{' '}
+              <Link to="/quality">Check data quality</Link>
             </p>
           ) : null}
         </div>
@@ -102,6 +193,24 @@ function SetupForm({ sessionId }) {
   );
 }
 
+SetupForm.propTypes = {
+  sessionId: PropTypes.string.isRequired,
+  columns: PropTypes.arrayOf(PropTypes.string).isRequired,
+};
+
+function SetupLoader({ sessionId }) {
+  const session = useApi(() => api.getSession(sessionId), [sessionId]);
+  return (
+    <ApiStates result={session}>
+      {(data) => (
+        <SetupForm sessionId={sessionId} columns={data.inspection.column_info.map((c) => c.name)} />
+      )}
+    </ApiStates>
+  );
+}
+
+SetupLoader.propTypes = { sessionId: PropTypes.string.isRequired };
+
 export default function SetupPage() {
   return (
     <div>
@@ -110,9 +219,7 @@ export default function SetupPage() {
         title="Set up the prediction"
         description="Tell Sieve what a successful lead means and when you want to make the prediction."
       />
-      <RequireSession>{(id) => <SetupForm sessionId={id} />}</RequireSession>
+      <RequireSession>{(id) => <SetupLoader sessionId={id} />}</RequireSession>
     </div>
   );
 }
-
-SetupForm.propTypes = { sessionId: PropTypes.string.isRequired };

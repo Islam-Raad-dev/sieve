@@ -91,18 +91,27 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
 ## Last session
-- **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Polished the Setup, Quality, Explore, Models, Explain, Score, and Export workflows with
-  responsive glass layouts and page-specific summaries/forms; retained the existing API behavior.
-- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (30 tests);
-  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
-  `git diff --check` passed.
-- **Files changed:** `frontend/src/components/PageHeading.jsx`, `frontend/src/app/app.css`,
-  `frontend/src/app/App.test.jsx`, the seven workflow page components, `TASKS.md`, `CHANGELOG.md`,
-  and `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Include the workflow-page polish in open PR #6 and obtain review/CI. T-036, T-039,
-  and T-042 remain blocked by T-028.
-- **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
+- **Date / author:** 2026-11-30, Heba (area A1, branch `heba.dev`).
+- **Done:** T-012 backend: `backend/app/data/quality.py` (pure checks returning `Finding`s, CSV
+  loader that counts undecodable bytes and skipped lines) and `finding_codes.py`; the
+  `assess_quality` tool now serves `GET /sessions/{id}/quality` (contract unchanged). Setup page
+  (T-011) now picks the target from dataset columns and sends positive label and confirmed
+  features; Quality page (T-012) shows each finding's column and counts and can re-check.
+- **Tests:** `cd backend; .venv/bin/python -m pytest`: 193 passed, 4 xfailed (T-013 x2, T-016,
+  T-030); `ruff check . ../scripts` clean. `cd frontend; npm test`: 43 passed; `npm run lint`
+  passed; `npm run build` passed (existing Plotly chunk warning). Manual check against the real
+  backend: setup saved, Quality page blocked `tiny.csv`.
+- **Files changed:** `backend/app/data/{quality,finding_codes}.py`, `backend/app/tools/builtin.py`
+  (A5, minimal), backend tests (`test_quality.py` new; `test_api.py`, `test_tool_registry.py`,
+  `test_stub_contracts.py`), `frontend/src/pages/{Setup,Quality}/*`,
+  `frontend/src/components/FindingList{,.test}.jsx`, `frontend/src/api/mocks/quality.json`,
+  `frontend/src/app/{app.css,App.test.jsx}`, `TASKS.md`, `CHANGELOG.md`, this file.
+- **Next step:** Open a PR `heba.dev` -> `main` for T-011 + T-012; then T-013 (leakage + PII) adds
+  its findings to the same `assess_quality` tool.
+- **Open issues:** Severities the BRD does not specify are marked `[ASSUMPTION]` in
+  `quality.py` (confirm with the team). There is no `GET /config`, so the Setup page cannot show a
+  previously saved setup, and a new `PUT /config` replaces `acknowledged_warnings` (T-014).
+  `/export` still returns `quality_findings: []` (T-034).
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
