@@ -95,7 +95,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 - **Done:** Implemented T-033 dashboard assembly for A6: backend health, session quality and warning summaries, selected model and primary metric, top feature names, ranking link, and workflow navigation.
 - **Tests:** Frontend `npm.cmd run lint`: passed. `npm.cmd test`: 28 passed across 7 files. `npm.cmd run build`: passed with the existing Plotly large-chunk warning.
 - **Files changed:** `frontend/src/pages/Dashboard/DashboardPage.jsx`, `frontend/src/pages/Dashboard/DashboardPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Commit T-033, open a PR, and obtain review. Wait for T-023/T-028 live model-ranking data if dashboard ranking details need live integration.
+- **Next step:** Obtain review and merge PR #6. Wait for T-023/T-028 live model-ranking data if dashboard ranking details need live integration.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions
