@@ -6,6 +6,11 @@
 - Added: export-page Vitest coverage for loaded and unloaded sessions.
 - Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
 
+## 2026-11-29: Dashboard card redesign (T-033)
+- Updated: dashboard now uses a modern responsive card layout for quality, models, features,
+  ranking, system status, and workflow navigation.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
 ## 2026-11-29: Dashboard assembly (T-033)
 - Added: dashboard summaries for backend health, data quality, warnings, selected model, primary metric,
   top feature names, and the new-lead ranking workflow.

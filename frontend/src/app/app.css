@@ -282,6 +282,213 @@ select:focus-visible {
   clip: rect(0 0 0 0);
 }
 
+.dashboard-page {
+  max-width: 1180px;
+}
+
+.dashboard-header,
+.dashboard-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dashboard-header {
+  margin-bottom: 1.25rem;
+}
+
+.dashboard-header h1 {
+  margin: 0;
+  font-size: clamp(1.75rem, 3vw, 2.35rem);
+  letter-spacing: -0.03em;
+}
+
+.dashboard-eyebrow {
+  margin: 0 0 0.15rem;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.dashboard-system-status {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 170px;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.dashboard-system-status span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-system-status small {
+  color: var(--muted);
+}
+
+.dashboard-status-dot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #2f855a;
+  box-shadow: 0 0 0 4px #e6f4eb;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dashboard-card {
+  min-height: 210px;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(29 29 31 / 5%);
+}
+
+.dashboard-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.dashboard-card-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.dashboard-card-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: #edf4f8;
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.dashboard-card-status {
+  margin: 1.1rem 0 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 750;
+  line-height: 1.2;
+  text-transform: capitalize;
+}
+
+.dashboard-card-detail {
+  color: var(--muted);
+  margin: 0.25rem 0 1.1rem;
+}
+
+.dashboard-card-link {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.dashboard-card-link:hover {
+  text-decoration: underline;
+}
+
+.dashboard-feature-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0.5rem;
+}
+
+.dashboard-feature-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.25rem 0;
+  font-weight: 650;
+}
+
+.dashboard-feature-list li span {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: #edf4f8;
+  color: var(--accent);
+  font-size: 0.75rem;
+}
+
+.dashboard-disclaimer {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.dashboard-workflow {
+  margin-top: 1.5rem;
+}
+
+.dashboard-section-heading h2 {
+  margin: 0;
+}
+
+.dashboard-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.dashboard-workflow-link {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 58px;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.dashboard-workflow-link span {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+
+.dashboard-workflow-link strong {
+  font-size: 0.86rem;
+}
+
+.dashboard-workflow-link b {
+  color: var(--accent);
+}
+
+.dashboard-workflow-link:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
 @media (max-width: 1000px) {
   .shell {
     grid-template-columns: 1fr;
@@ -294,5 +501,26 @@ select:focus-visible {
   .chat {
     border-left: none;
     border-top: 1px solid var(--border);
+  }
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+  .dashboard-workflow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .content {
+    padding: 1rem;
+  }
+  .dashboard-header {
+    align-items: flex-start;
+  }
+  .dashboard-system-status {
+    min-width: 0;
+  }
+  .dashboard-workflow-grid {
+    grid-template-columns: 1fr;
   }
 }

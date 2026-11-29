@@ -27,10 +27,10 @@ describe('DashboardPage', () => {
   it('shows data quality, model, feature, and ranking sections for a loaded session', async () => {
     renderPage();
 
-    expect(await screen.findByText('Data quality')).toBeInTheDocument();
-    expect(screen.getByText('Models')).toBeInTheDocument();
-    expect(screen.getByText('Important features')).toBeInTheDocument();
-    expect(screen.getByText('New-lead ranking')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Data quality' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Models' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Important features' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New-lead ranking' })).toBeInTheDocument();
     expect(await screen.findByText('xgboost')).toBeInTheDocument();
     expect(await screen.findByText('emails_opened')).toBeInTheDocument();
   });
