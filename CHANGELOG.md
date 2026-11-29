@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29: Dashboard assembly (T-033)
+- Added: dashboard summaries for backend health, data quality, warnings, selected model, primary metric,
+  top feature names, and the new-lead ranking workflow.
+- Added: dashboard Vitest coverage for loaded and unloaded sessions.
+- Verified: 28 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
 ## 2026-11-29: Session expiry cleanup (T-035)
 - Added: startup cleanup deletes expired session folders while preserving corrupted sessions.
 - Added: the frontend validates a stored session ID and clears expired or deleted sessions.

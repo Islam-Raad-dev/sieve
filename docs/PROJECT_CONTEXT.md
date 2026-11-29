@@ -92,10 +92,10 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Completed T-035: added startup deletion of expired session folders and frontend validation that clears expired or deleted stored session IDs. PR #5 was merged as merge commit `bf549c2` and CI reported success.
-- **Tests:** Targeted pytest expiry tests: 2 passed. Backend Ruff: passed. Frontend `npm.cmd run lint`: passed. Frontend `npm.cmd test`: 26 passed.
-- **Files changed:** `backend/app/core/session_store.py`, `backend/app/main.py`, `backend/tests/test_session_store.py`, `backend/tests/test_api.py`, `frontend/src/components/RequireSession.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Continue M1 in task order, starting T-041 (dataset/license verification) or T-040 once the WBS template is supplied; T-040 remains template-blocked.
+- **Done:** Implemented T-033 dashboard assembly for A6: backend health, session quality and warning summaries, selected model and primary metric, top feature names, ranking link, and workflow navigation.
+- **Tests:** Frontend `npm.cmd run lint`: passed. `npm.cmd test`: 28 passed across 7 files. `npm.cmd run build`: passed with the existing Plotly large-chunk warning.
+- **Files changed:** `frontend/src/pages/Dashboard/DashboardPage.jsx`, `frontend/src/pages/Dashboard/DashboardPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Commit T-033, open a PR, and obtain review. Wait for T-023/T-028 live model-ranking data if dashboard ranking details need live integration.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions
