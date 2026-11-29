@@ -6,6 +6,11 @@
 - Added: export-page Vitest coverage for loaded and unloaded sessions.
 - Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
 
+## 2026-11-29: Glass dashboard redesign (T-033)
+- Updated: dashboard to a modern indigo-teal glassmorphism design with a gradient hero,
+  translucent bento cards, frosted navigation, and responsive workflow tiles.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
 ## 2026-11-29: Dashboard card redesign (T-033)
 - Updated: dashboard now uses a modern responsive card layout for quality, models, features,
   ranking, system status, and workflow navigation.
