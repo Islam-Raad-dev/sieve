@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29: Workflow page design polish
+- Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now
+  have guided page headers and tailored glass panels, summaries, forms, and report layouts.
+- Updated: workflow layouts adapt to smaller screens while preserving existing API states and actions.
+- Verified: frontend lint passed, 30 tests passed, and the production build passed with the existing
+  Plotly large-chunk warning.
+
 ## 2026-11-29: Export/report (T-034)
 - Added: `/export` now assembles a local report from session inspection, acknowledged overrides,
   experiment records, and persisted baselines without raw dataset rows or PII columns.

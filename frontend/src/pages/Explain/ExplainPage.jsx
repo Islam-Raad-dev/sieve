@@ -4,6 +4,7 @@ import { useApi } from '../../hooks/useApi.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 function Explain({ sessionId }) {
   const result = useApi(() => api.explainGlobal(sessionId), [sessionId]);
@@ -11,7 +12,15 @@ function Explain({ sessionId }) {
     <ApiStates result={result}>
       {(ex) => (
         <>
-          <p className="notice">{ex.disclaimer}</p>
+          <div className="explain-intro">
+            <span className="explain-intro-icon" aria-hidden="true">
+              ✦
+            </span>
+            <div>
+              <strong>How the selected model behaves</strong>
+              <p>{ex.disclaimer}</p>
+            </div>
+          </div>
           <DataTable
             caption={`What ${ex.model_name} relies on most (${ex.method})`}
             columns={[
@@ -34,7 +43,11 @@ function Explain({ sessionId }) {
 export default function ExplainPage() {
   return (
     <div>
-      <h1>Why the model ranks leads this way</h1>
+      <PageHeading
+        step="Step 6"
+        title="Understand the model"
+        description="See which features the selected model relied on most. This is not a causal explanation."
+      />
       <RequireSession>{(id) => <Explain sessionId={id} />}</RequireSession>
     </div>
   );

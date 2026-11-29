@@ -5,6 +5,7 @@ import { useApi } from '../../hooks/useApi.js';
 import { FindingList } from '../../components/FindingList.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 function QualityReport({ sessionId }) {
   const result = useApi(() => api.getQuality(sessionId), [sessionId]);
@@ -14,11 +15,24 @@ function QualityReport({ sessionId }) {
     <ApiStates result={result}>
       {(report) => (
         <>
-          <p>
-            {report.can_continue
-              ? 'You can continue. Please review the warnings below.'
-              : 'This dataset cannot be used until the blockers below are fixed.'}
-          </p>
+          <div className={`quality-summary ${report.can_continue ? 'is-ready' : 'is-blocked'}`}>
+            <span className="quality-summary-icon" aria-hidden="true">
+              {report.can_continue ? '✓' : '!'}
+            </span>
+            <div>
+              <strong>
+                {report.can_continue ? 'Review before continuing' : 'Action required'}
+              </strong>
+              <p>
+                {report.can_continue
+                  ? 'You can continue after reviewing and acknowledging any warnings.'
+                  : 'This dataset cannot be used until the blockers below are fixed.'}
+              </p>
+            </div>
+            <span className="quality-count">
+              {report.findings.length} finding{report.findings.length === 1 ? '' : 's'}
+            </span>
+          </div>
           <FindingList findings={report.findings} acknowledged={ack} onToggleAcknowledge={toggle} />
         </>
       )}
@@ -30,7 +44,11 @@ function QualityReport({ sessionId }) {
 export default function QualityPage() {
   return (
     <div>
-      <h1>Data quality check</h1>
+      <PageHeading
+        step="Step 3"
+        title="Data quality check"
+        description="Check for data issues, leakage, and sensitive information before training."
+      />
       <RequireSession>{(id) => <QualityReport sessionId={id} />}</RequireSession>
     </div>
   );

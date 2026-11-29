@@ -4,6 +4,7 @@ import { useApi } from '../../hooks/useApi.js';
 import { PlotlyChart } from '../../components/PlotlyChart.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 function Eda({ sessionId }) {
   const result = useApi(() => api.getEda(sessionId), [sessionId]);
@@ -11,17 +12,32 @@ function Eda({ sessionId }) {
     <ApiStates result={result}>
       {(eda) => (
         <>
-          <p className="big-number">
-            {(eda.conversion_rate * 100).toFixed(1)}% of historical leads converted
-          </p>
-          <ul>
-            {eda.insights.map((text, i) => (
-              <li key={i}>{text}</li>
+          <section className="eda-summary">
+            <div>
+              <p className="summary-label">Historical conversion rate</p>
+              <p className="big-number">{(eda.conversion_rate * 100).toFixed(1)}%</p>
+            </div>
+            <p className="eda-summary-note">
+              Descriptive patterns from your historical leads. These patterns do not imply cause and
+              effect.
+            </p>
+          </section>
+          <section className="eda-insights">
+            <h2>What stands out</h2>
+            <ul>
+              {eda.insights.map((text, i) => (
+                <li key={i}>
+                  <span aria-hidden="true">↗</span>
+                  {text}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section className="eda-charts" aria-label="Exploration charts">
+            {eda.charts.map((c) => (
+              <PlotlyChart key={c.id} figure={c.plotly} title={c.title} />
             ))}
-          </ul>
-          {eda.charts.map((c) => (
-            <PlotlyChart key={c.id} figure={c.plotly} title={c.title} />
-          ))}
+          </section>
         </>
       )}
     </ApiStates>
@@ -32,7 +48,11 @@ function Eda({ sessionId }) {
 export default function EdaPage() {
   return (
     <div>
-      <h1>Explore conversion patterns</h1>
+      <PageHeading
+        step="Step 4"
+        title="Explore conversion patterns"
+        description="Understand what your historical lead data shows before comparing models."
+      />
       <RequireSession>{(id) => <Eda sessionId={id} />}</RequireSession>
     </div>
   );
