@@ -95,7 +95,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 - **Done:** Completed the `.github` repository configuration pass: added CI concurrency cancellation and 20-minute job timeouts, replaced the CODEOWNERS placeholder with the repository owner as a safe fallback, and documented the required `main` branch protection settings.
 - **Tests:** `git diff --check`: passed; `.github/workflows/ci.yml` parsed successfully as YAML with PyYAML.
 - **Files changed:** `.github/CODEOWNERS`, `.github/workflows/ci.yml`, `README.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Commit and push `kefah.dev`, open a PR into `main`, confirm GitHub Actions runs under Node 22/Python 3.11, then configure the documented branch protection and confirm area owner GitHub usernames.
+- **Next step:** Obtain approval for PR #5, confirm GitHub Actions runs under Node 22/Python 3.11, merge via a merge commit, configure `main` branch protection, and confirm area owner GitHub usernames.
 - **Open issues:** GitHub branch protection cannot be created by repository files; it requires repository administrator settings. Area-specific CODEOWNERS entries remain pending because GitHub usernames are not in the project records.
 
 ## Open questions
