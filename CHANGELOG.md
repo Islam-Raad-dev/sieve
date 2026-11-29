@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29: Workspace shell refinement
+- Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
+  automatically brings the active step into view; wide screens retain the vertical workflow rail.
+- Updated: workspace identity, upload heading, file picker, and shared surfaces now use a more
+  consistent visual hierarchy. Added reduced-motion support.
+- Verified: frontend lint passed, 31 tests passed, and the production build passed with the existing
+  Plotly large-chunk warning.
+
 ## 2026-11-29: Workflow page design polish
 - Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now
   have guided page headers and tailored glass panels, summaries, forms, and report layouts.
