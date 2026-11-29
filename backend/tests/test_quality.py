@@ -20,6 +20,7 @@ from app.data.quality import (
     detect_column_types,
     load_csv,
     load_findings,
+    looks_like_id_column,
     sniff_delimiter,
 )
 from app.schemas.common import Finding, Severity
@@ -109,6 +110,13 @@ PROBLEMS: list[tuple[str, Callable[[], pd.DataFrame], Severity]] = [
     (
         codes.HIGH_CARDINALITY,
         lambda: _with(_add("lead_ref", [f"zq_lead_{i:04d}" for i in range(ROWS)])),
+        Severity.WARNING,
+    ),
+    (
+        codes.DUPLICATE_IDS,
+        lambda: _with(
+            _add("lead_id", ["zq_lead_0000"] + [f"zq_lead_{i:04d}" for i in range(ROWS - 1)])
+        ),
         Severity.WARNING,
     ),
     (codes.TOO_FEW_ROWS, lambda: _via_csv(clean_frame().head(6)), Severity.BLOCKER),
@@ -283,6 +291,39 @@ def test_column_types():
         "date_text": "datetime_text",
         "cat": "categorical",
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("lead_id", True),
+        ("LeadID", True),
+        ("userId", True),
+        ("id", True),
+        ("record uuid", True),
+        ("paid", False),
+        ("valid_flag", False),
+        ("industry", False),
+    ],
+)
+def test_looks_like_id_column(name, expected):
+    assert looks_like_id_column(name) is expected
+
+
+def test_ids_that_repeat_by_design_are_not_flagged():
+    df = clean_frame()
+    df["account_id"] = [f"zq_acct_{i % 4}" for i in range(ROWS)]  # 5 leads per account
+    assert codes.DUPLICATE_IDS not in _codes(assess_quality(_via_csv(df), TARGET, T))
+
+
+def test_duplicate_ids_on_real_fixture():
+    df = pd.read_csv(FIXTURES / "duplicate_entities.csv")
+    flagged = {
+        f.column
+        for f in assess_quality(df, TARGET, get_thresholds())
+        if f.code == codes.DUPLICATE_IDS
+    }
+    assert flagged == {"lead_id"}
 
 
 # --- reading -------------------------------------------------------------------------

@@ -22,6 +22,7 @@ BAD_LINES_SKIPPED = "BAD_LINES_SKIPPED"
 # --- dataset level ---------------------------------------------------------------------
 TOO_FEW_ROWS = "TOO_FEW_ROWS"
 DUPLICATE_ROWS = "DUPLICATE_ROWS"
+DUPLICATE_IDS = "DUPLICATE_IDS"
 
 # --- target (needs the session config) -------------------------------------------------
 TARGET_NOT_FOUND = "TARGET_NOT_FOUND"

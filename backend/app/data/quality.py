@@ -72,6 +72,9 @@ DATE_FORMATS = (
 
 _THOUSANDS_RE = re.compile(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$")
 _LABEL_NOISE_RE = re.compile(r"[\W_]+")
+_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+# Name tokens that mark an identifier column (e.g. `lead_id`, `LeadID`, `id`, `uuid`).
+ID_NAME_TOKENS = frozenset({"id", "uuid", "guid"})
 _UTF8_ENCODINGS = ("utf-8-sig", "utf-8")
 _SEVERITY_ORDER = {Severity.BLOCKER: 0, Severity.WARNING: 1, Severity.INFO: 2}
 
@@ -524,6 +527,43 @@ def _column_findings(
     return findings
 
 
+def looks_like_id_column(name: str) -> bool:
+    """True if the column name contains an identifier token (`lead_id`, `LeadID`, `id`)."""
+    spaced = _CAMEL_BOUNDARY_RE.sub(" ", name)
+    tokens = {tok for tok in _LABEL_NOISE_RE.split(spaced.casefold()) if tok}
+    return bool(tokens & ID_NAME_TOKENS)
+
+
+def _duplicate_id_finding(df: pd.DataFrame, column: str, t: Thresholds) -> Finding | None:
+    """Repeated values in a column that is named and shaped like a per-row identifier.
+
+    Mostly unique values (unique share above `high_cardinality_unique_ratio`) mark a per-row
+    ID such as `lead_id`; IDs that repeat by design, such as `account_id` with several leads
+    per account, stay below it and are not flagged.
+    """
+    if not looks_like_id_column(column):
+        return None
+    values = df[column].dropna()
+    if values.empty or values.nunique() / len(values) <= t.high_cardinality_unique_ratio:
+        return None
+    n_repeats = int(values.duplicated().sum())
+    if not n_repeats:
+        return None
+    # [ASSUMPTION] WARNING: a repeated lead ID usually means the same lead was exported twice,
+    # which can put one lead in both train and test.
+    return _finding(
+        codes.DUPLICATE_IDS,
+        Severity.WARNING,
+        "Repeated IDs",
+        "Some IDs in this column appear more than once, although each row should have its own "
+        "ID. The same lead may be in the data twice.",
+        column,
+        count=n_repeats,
+        pct=_pct(n_repeats, len(df)),
+        threshold=t.high_cardinality_unique_ratio,
+    )
+
+
 def assess_quality(
     df: pd.DataFrame,
     target_column: str | None,
@@ -583,5 +623,9 @@ def assess_quality(
                 t=t,
             )
         )
+        if column != target_column and kind not in ("empty", "constant", "boolean"):
+            duplicate_ids = _duplicate_id_finding(df, column, t)
+            if duplicate_ids is not None:
+                findings.append(duplicate_ids)
 
     return sorted(findings, key=lambda f: (_SEVERITY_ORDER[f.severity], f.code, f.column or ""))
