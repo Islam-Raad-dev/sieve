@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-11-29: Workflow page design polish
+- Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now
+  have guided page headers and tailored glass panels, summaries, forms, and report layouts.
+- Updated: workflow layouts adapt to smaller screens while preserving existing API states and actions.
+- Verified: frontend lint passed, 30 tests passed, and the production build passed with the existing
+  Plotly large-chunk warning.
+
+## 2026-11-29: Export/report (T-034)
+- Added: `/export` now assembles a local report from session inspection, acknowledged overrides,
+  experiment records, and persisted baselines without raw dataset rows or PII columns.
+- Added: export-page Vitest coverage for loaded and unloaded sessions.
+- Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
+
+## 2026-11-29: Sieve logo and app-wide glass styling (T-033)
+- Added: supplied Sieve logo in the application header and workflow shell.
+- Updated: Upload, Setup, Quality, Explore, Models, Explain, Score, and Export pages share
+  consistent glass panels, frosted forms, tables, findings, and loading/error surfaces.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Glass dashboard redesign (T-033)
+- Updated: dashboard to a modern indigo-teal glassmorphism design with a gradient hero,
+  translucent bento cards, frosted navigation, and responsive workflow tiles.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Dashboard card redesign (T-033)
+- Updated: dashboard now uses a modern responsive card layout for quality, models, features,
+  ranking, system status, and workflow navigation.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Dashboard assembly (T-033)
+- Added: dashboard summaries for backend health, data quality, warnings, selected model, primary metric,
+  top feature names, and the new-lead ranking workflow.
+- Added: dashboard Vitest coverage for loaded and unloaded sessions.
+- Verified: 28 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
 ## 2026-11-29: Session expiry cleanup (T-035)
 - Added: startup cleanup deletes expired session folders while preserving corrupted sessions.
 - Added: the frontend validates a stored session ID and clears expired or deleted sessions.

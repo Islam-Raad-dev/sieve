@@ -4,6 +4,7 @@ import { api } from '../../api/client.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 function Score({ sessionId }) {
   const [file, setFile] = useState(null);
@@ -23,16 +24,24 @@ function Score({ sessionId }) {
   const result = state.data;
   return (
     <>
-      <form onSubmit={submit} className="upload-form">
-        <label htmlFor="new-leads">New leads CSV</label>
+      <form onSubmit={submit} className="upload-form score-upload">
+        <span className="score-upload-icon" aria-hidden="true">
+          ↑
+        </span>
+        <div>
+          <strong>Upload a new-leads CSV</strong>
+          <p>Choose a CSV with the same prediction features used during training.</p>
+        </div>
+        <label htmlFor="new-leads">CSV file</label>
         <input
           id="new-leads"
           type="file"
           accept=".csv,text/csv"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
+        {file ? <span className="selected-file">{file.name}</span> : null}
         <button type="submit" disabled={!file || state.busy}>
-          Rank leads
+          {state.busy ? 'Ranking leads…' : 'Rank leads'}
         </button>
       </form>
       {state.busy ? <LoadingState label="Scoring…" /> : null}
@@ -70,7 +79,11 @@ function Score({ sessionId }) {
 export default function ScorePage() {
   return (
     <div>
-      <h1>Rank new leads</h1>
+      <PageHeading
+        step="Step 7"
+        title="Rank new leads"
+        description="Score a new CSV using the selected model and review the ranked leads."
+      />
       <RequireSession>{(id) => <Score sessionId={id} />}</RequireSession>
     </div>
   );

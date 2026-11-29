@@ -92,10 +92,16 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Completed T-035: added startup deletion of expired session folders and frontend validation that clears expired or deleted stored session IDs.
-- **Tests:** Targeted pytest expiry tests: 2 passed. Backend Ruff: passed. Frontend `npm.cmd run lint`: passed. Frontend `npm.cmd test`: 26 passed.
-- **Files changed:** `backend/app/core/session_store.py`, `backend/app/main.py`, `backend/tests/test_session_store.py`, `backend/tests/test_api.py`, `frontend/src/components/RequireSession.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Commit and push T-035, open a PR, obtain approval, and merge PR #5 plus the T-035 PR through merge commits once CI passes.
+- **Done:** Polished the Setup, Quality, Explore, Models, Explain, Score, and Export workflows with
+  responsive glass layouts and page-specific summaries/forms; retained the existing API behavior.
+- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (30 tests);
+  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
+  `git diff --check` passed.
+- **Files changed:** `frontend/src/components/PageHeading.jsx`, `frontend/src/app/app.css`,
+  `frontend/src/app/App.test.jsx`, the seven workflow page components, `TASKS.md`, `CHANGELOG.md`,
+  and `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Include the workflow-page polish in open PR #6 and obtain review/CI. T-036, T-039,
+  and T-042 remain blocked by T-028.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions

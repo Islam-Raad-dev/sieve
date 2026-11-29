@@ -12,6 +12,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.errors import ValidationFailed
+from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data.inspection import inspect_dataframe
 from app.data.upload import parse_csv
@@ -73,6 +74,10 @@ def _inspect_dataset(ctx: ToolContext, inp: SessionInput) -> DatasetInspection:
 def _get_job_status(ctx: ToolContext, inp: JobInput) -> JobResponse:
     record = ctx.jobs.get(inp.session_id, inp.job_id)
     return JobResponse.model_validate(record.model_dump())
+
+
+def _export_report(ctx: ToolContext, inp: SessionInput) -> ExportReport:
+    return build_report(ctx.store, inp.session_id)
 
 
 def _label_matches(value: object, label: str) -> bool:
@@ -214,6 +219,16 @@ def build_registry() -> ToolRegistry:
             _train_models,
         )
     )
+    reg.register(
+        ToolSpec(
+            "export_report",
+            "Build the exportable report from local session artifacts.",
+            SessionInput,
+            ExportReport,
+            _export_report,
+            llm_allowed=True,
+        )
+    )
     stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
         (
             "assess_quality",
@@ -262,14 +277,6 @@ def build_registry() -> ToolRegistry:
             ScoringResult,
             "T-027",
             False,
-        ),
-        (
-            "export_report",
-            "Build the exportable report.",
-            SessionInput,
-            ExportReport,
-            "T-034",
-            True,
         ),
     ]
     for name, desc, inp, out, task, llm_ok in stubs:

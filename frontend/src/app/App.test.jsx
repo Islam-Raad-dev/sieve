@@ -19,10 +19,10 @@ const PAGES = [
   ['/setup', 'Set up the prediction', 'Save setup'],
   ['/quality', 'Data quality check', /deal_stage may not be known/],
   ['/explore', 'Explore conversion patterns', /historical leads converted/],
-  ['/models', 'Models', 'baseline: random_ranking'],
-  ['/explain', 'Why the model ranks leads this way', /do not show cause and effect/],
+  ['/models', 'Compare models', 'baseline: random_ranking'],
+  ['/explain', 'Understand the model', /do not show cause and effect/],
   ['/score', 'Rank new leads', 'Upload new leads to rank them.'],
-  ['/export', 'Export report', 'Download report'],
+  ['/export', 'Export your report', 'Download report'],
 ];
 
 function renderAt(path) {
