@@ -96,6 +96,18 @@ def test_expired_session(store):
     assert store.load(meta.session_id, allow_expired=True)
 
 
+def test_cleanup_expired_deletes_only_expired_sessions(store):
+    expired = store.create(b"expired\n1\n")
+    active = store.create(b"active\n1\n")
+    expired = expired.model_copy(update={"expires_at": expired.created_at - timedelta(1)})
+    store.save_metadata(expired)
+
+    assert store.cleanup_expired() == 1
+    with pytest.raises(SessionNotFound):
+        store.load(expired.session_id)
+    assert store.load(active.session_id).session_id == active.session_id
+
+
 def test_delete_removes_everything(store):
     meta = store.create(b"a\n1\n")
     store.delete(meta.session_id)

@@ -157,6 +157,19 @@ class SessionStore:
             raise SessionNotFound()
         shutil.rmtree(directory)
 
+    def cleanup_expired(self) -> int:
+        """Delete sessions whose metadata says they have expired."""
+        deleted = 0
+        for session_id in self.list_ids():
+            try:
+                meta = self.load(session_id, allow_expired=True)
+            except (SessionCorrupted, SessionNotFound):
+                continue
+            if meta.expires_at <= now_utc():
+                self.delete(session_id)
+                deleted += 1
+        return deleted
+
     def list_ids(self) -> list[str]:
         if not self.root.is_dir():
             return []

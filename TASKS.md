@@ -61,7 +61,7 @@ Current: **M0**, closing with T-010.
 | T-032 | Chat UI + SSE streaming | A5 | NOT_STARTED | MUST | T-031 | FR-020, AC-009 | 3 | UNASSIGNED | UNASSIGNED | Streams; unavailable state; cloud notice | Vitest |
 | T-033 | Dashboard assembly | A6 | NOT_STARTED | SHOULD | T-023, T-028 | FR-018 | 3 | UNASSIGNED | UNASSIGNED | Overview, quality, models, features, ranking, warnings | Vitest + manual |
 | T-034 | Export/report | A6 | NOT_STARTED | SHOULD | T-023 | FR-019 | 3 | UNASSIGNED | UNASSIGNED | Includes warnings, overrides, limitations | pytest |
-| T-035 | Session auto-expiry cleanup + UI | A6 | NOT_STARTED | COULD | T-003 | FR-022 | 2 | UNASSIGNED | UNASSIGNED | Expired sessions deleted on start | pytest |
+| T-035 | Session auto-expiry cleanup + UI | A6 | COMPLETED | COULD | T-003 | FR-022 | 2 | Kefah | UNASSIGNED | Expired sessions deleted on start; stale browser session IDs are cleared | Targeted pytest 2 passed; frontend 26 passed; Ruff and frontend lint passed |
 | T-036 | Playwright end-to-end test | A6 | NOT_STARTED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Playwright |
 | T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest |
 | T-038 | MLflow tracking | A3 | NOT_STARTED | COULD | T-019 | NFR-008 | 2 | UNASSIGNED | UNASSIGNED | Runs logged locally | manual |

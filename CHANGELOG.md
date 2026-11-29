@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-29: Session expiry cleanup (T-035)
+- Added: startup cleanup deletes expired session folders while preserving corrupted sessions.
+- Added: the frontend validates a stored session ID and clears expired or deleted sessions.
+- Verified: targeted backend expiry tests, Ruff, frontend lint, and 26 Vitest tests.
+
 ## 2026-11-29: GitHub repository configuration
 - Added: CI concurrency cancellation and 20-minute job timeouts.
 - Updated: CODEOWNERS with the repository owner as fallback; area-specific assignments remain pending.

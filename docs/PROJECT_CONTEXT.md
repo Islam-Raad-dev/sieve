@@ -92,11 +92,11 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Completed the `.github` repository configuration pass: added CI concurrency cancellation and 20-minute job timeouts, replaced the CODEOWNERS placeholder with the repository owner as a safe fallback, and documented the required `main` branch protection settings.
-- **Tests:** `git diff --check`: passed; `.github/workflows/ci.yml` parsed successfully as YAML with PyYAML.
-- **Files changed:** `.github/CODEOWNERS`, `.github/workflows/ci.yml`, `README.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Obtain approval for PR #5, confirm GitHub Actions runs under Node 22/Python 3.11, merge via a merge commit, configure `main` branch protection, and confirm area owner GitHub usernames.
-- **Open issues:** GitHub branch protection cannot be created by repository files; it requires repository administrator settings. Area-specific CODEOWNERS entries remain pending because GitHub usernames are not in the project records.
+- **Done:** Completed T-035: added startup deletion of expired session folders and frontend validation that clears expired or deleted stored session IDs.
+- **Tests:** Targeted pytest expiry tests: 2 passed. Backend Ruff: passed. Frontend `npm.cmd run lint`: passed. Frontend `npm.cmd test`: 26 passed.
+- **Files changed:** `backend/app/core/session_store.py`, `backend/app/main.py`, `backend/tests/test_session_store.py`, `backend/tests/test_api.py`, `frontend/src/components/RequireSession.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Commit and push T-035, open a PR, obtain approval, and merge PR #5 plus the T-035 PR through merge commits once CI passes.
+- **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
