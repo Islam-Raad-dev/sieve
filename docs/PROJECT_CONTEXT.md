@@ -92,10 +92,10 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Implemented T-033 dashboard assembly for A6: backend health, session quality and warning summaries, selected model and primary metric, top feature names, ranking link, and workflow navigation.
-- **Tests:** Frontend `npm.cmd run lint`: passed. `npm.cmd test`: 28 passed across 7 files. `npm.cmd run build`: passed with the existing Plotly large-chunk warning.
-- **Files changed:** `frontend/src/pages/Dashboard/DashboardPage.jsx`, `frontend/src/pages/Dashboard/DashboardPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Obtain review and merge PR #6. Wait for T-023/T-028 live model-ranking data if dashboard ranking details need live integration.
+- **Done:** Implemented T-034 export/report for A6: the export tool now assembles local dataset counts, acknowledged overrides, experiment/model records, baselines, and limitations without sending raw rows or PII to the report.
+- **Tests:** API `tests/test_api.py`: 26 passed. Ruff: passed. Frontend lint: passed. Frontend 30 tests passed across 8 files. Frontend production build passed with the existing Plotly chunk warning.
+- **Files changed:** `backend/app/core/export.py`, `backend/app/tools/builtin.py`, `backend/tests/test_api.py`, `frontend/src/pages/Export/ExportPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Commit T-034, open a PR, review T-023/T-028 integration, and merge after approval and CI.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions

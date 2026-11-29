@@ -17,7 +17,6 @@ STUB_CALLS = [
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
-    ("get", "/export", {}),
 ]
 
 
@@ -111,6 +110,18 @@ def test_traversal_path_never_reaches_storage(client):
     res = client.get("/api/v1/sessions/..%2Fx")
     assert res.status_code in (400, 404)
     assert set(res.json()) == {"error"}
+
+
+def test_export_report_contains_local_summary_without_raw_data(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}/export")
+    assert res.status_code == 200
+    report = res.json()
+    assert report["session_id"] == session_id
+    assert report["dataset"] == {"rows": 300, "columns": 11}
+    assert report["quality_findings"] == []
+    assert isinstance(report["user_overrides"], list)
+    assert report["model_comparison"] is None
+    assert report["limitations"]
 
 
 @pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)

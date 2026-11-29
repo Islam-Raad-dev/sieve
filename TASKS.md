@@ -60,7 +60,7 @@ Current: **M0**, closing with T-010.
 | T-031 | LangGraph agent with at least one real tool | A5 | NOT_STARTED | MUST | T-030 | FR-020, NFR-001, NFR-002 | 5 | UNASSIGNED | UNASSIGNED | Mocked-LLM tests: invalid calls rejected, numbers only from tools | pytest |
 | T-032 | Chat UI + SSE streaming | A5 | NOT_STARTED | MUST | T-031 | FR-020, AC-009 | 3 | UNASSIGNED | UNASSIGNED | Streams; unavailable state; cloud notice | Vitest |
 | T-033 | Dashboard assembly | A6 | NEEDS_REVIEW | SHOULD | T-023, T-028 | FR-018 | 3 | Kefah | UNASSIGNED | Overview, quality, models, features, ranking, warnings | Frontend lint passed; 28 Vitest tests passed; production build passed; PR #6 opened; manual review pending |
-| T-034 | Export/report | A6 | NOT_STARTED | SHOULD | T-023 | FR-019 | 3 | UNASSIGNED | UNASSIGNED | Includes warnings, overrides, limitations | pytest |
+| T-034 | Export/report | A6 | NEEDS_REVIEW | SHOULD | T-023 | FR-019 | 3 | Kefah | UNASSIGNED | Includes warnings, overrides, limitations | API tests 26 passed; frontend 30 passed; Ruff/lint/build passed; PR pending |
 | T-035 | Session auto-expiry cleanup + UI | A6 | COMPLETED | COULD | T-003 | FR-022 | 2 | Kefah | UNASSIGNED | Expired sessions deleted on start; stale browser session IDs are cleared | Targeted pytest 2 passed; frontend 26 passed; Ruff and frontend lint passed |
 | T-036 | Playwright end-to-end test | A6 | NOT_STARTED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Playwright |
 | T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest |

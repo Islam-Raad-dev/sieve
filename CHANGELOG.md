@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29: Export/report (T-034)
+- Added: `/export` now assembles a local report from session inspection, acknowledged overrides,
+  experiment records, and persisted baselines without raw dataset rows or PII columns.
+- Added: export-page Vitest coverage for loaded and unloaded sessions.
+- Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
+
 ## 2026-11-29: Dashboard assembly (T-033)
 - Added: dashboard summaries for backend health, data quality, warnings, selected model, primary metric,
   top feature names, and the new-lead ranking workflow.
