@@ -95,7 +95,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 - **Done:** Implemented T-034 export/report for A6: the export tool now assembles local dataset counts, acknowledged overrides, experiment/model records, baselines, and limitations without sending raw rows or PII to the report.
 - **Tests:** API `tests/test_api.py`: 26 passed. Ruff: passed. Frontend lint: passed. Frontend 30 tests passed across 8 files. Frontend production build passed with the existing Plotly chunk warning.
 - **Files changed:** `backend/app/core/export.py`, `backend/app/tools/builtin.py`, `backend/tests/test_api.py`, `frontend/src/pages/Export/ExportPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Commit T-034, open a PR, review T-023/T-028 integration, and merge after approval and CI.
+- **Next step:** T-034 is included in open PR #6; obtain review and merge after CI. T-036, T-039, and T-042 remain blocked by T-028.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 
 ## Open questions
