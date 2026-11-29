@@ -92,11 +92,11 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Completed **T-010**: pinned backend dependencies in `backend/requirements.txt` and `backend/requirements-dev.txt`, generated `frontend/package-lock.json`, switched CI to `npm ci` with caching, added `"endOfLine": "auto"` to `frontend/.prettierrc.json` to resolve Windows CRLF Prettier failures, and verified OpenAPI export and repo scripts.
-- **Tests:** Backend `.venv311\Scripts\python.exe -m pytest --basetemp=test-temp`: 110 passed, 6 xfailed (run outside sandbox because Windows `TestClient` socketpair/temp ACL fails in sandbox); `.venv311\Scripts\ruff.exe check . ../scripts`: All checks passed; `pip check`: clean. Frontend `npm.cmd run lint`, `npm.cmd test` (26 passed), `npm.cmd run build`: all passed; `npm.cmd ci --dry-run`: up to date.
-- **Files changed:** `.github/workflows/ci.yml`, `.gitignore`, `backend/requirements.txt`, `backend/requirements-dev.txt`, `frontend/package.json`, `frontend/package-lock.json`, `frontend/.prettierrc.json`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`.
-- **Next step:** Commit and push `kefah.dev`, open PR `kefah.dev` → `main` for T-010 (verifying CI Node 22 + Python 3.11), then start **T-035** (session auto-expiry cleanup + UI) or **T-040** once WBS template is provided.
-- **Open issues:** CI Node.js 22 run will confirm on PR push; `backend/.venv` on this Windows machine was created with Python 3.15.0 (missing `hypothesis`) while `.venv311` (Python 3.11.9) has the verified pin set; T-015/T-016 (A2) temporary adapter in T-019 still open.
+- **Done:** Completed the `.github` repository configuration pass: added CI concurrency cancellation and 20-minute job timeouts, replaced the CODEOWNERS placeholder with the repository owner as a safe fallback, and documented the required `main` branch protection settings.
+- **Tests:** `git diff --check`: passed; `.github/workflows/ci.yml` parsed successfully as YAML with PyYAML.
+- **Files changed:** `.github/CODEOWNERS`, `.github/workflows/ci.yml`, `README.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Commit and push `kefah.dev`, open a PR into `main`, confirm GitHub Actions runs under Node 22/Python 3.11, then configure the documented branch protection and confirm area owner GitHub usernames.
+- **Open issues:** GitHub branch protection cannot be created by repository files; it requires repository administrator settings. Area-specific CODEOWNERS entries remain pending because GitHub usernames are not in the project records.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

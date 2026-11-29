@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-29: GitHub repository configuration
+- Added: CI concurrency cancellation and 20-minute job timeouts.
+- Updated: CODEOWNERS with the repository owner as fallback; area-specific assignments remain pending.
+- Documented: required `main` branch protection and status checks.
+
 ## 2026-11-29: M0 dependency pinning and full verification (T-010)
 - Added: exact dependency pins in `backend/requirements.txt` and `backend/requirements-dev.txt`,
   `frontend/package-lock.json`, and `npm ci` with caching in `.github/workflows/ci.yml`.

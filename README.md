@@ -69,3 +69,14 @@ git commit -m "T-012: <what>"        # after running the tests
 git push origin <you>.dev            # then open a PR <you>.dev → main
 ```
 Merge with "Create a merge commit" (not squash).
+
+### GitHub `main` branch protection
+
+Repository administrators should configure **Settings → Rules → Rulesets** (or **Branches → Branch protection rules**) for `main`:
+
+1. Require a pull request before merging.
+2. Require at least 1 approval.
+3. Require status checks `backend` and `frontend` from the **CI** workflow.
+4. Require branches to be up to date before merging.
+5. Prevent force pushes and direct deletion of `main`.
+6. Add the repository owner or an approved maintainer as fallback `CODEOWNERS` until area owners confirm GitHub usernames.
