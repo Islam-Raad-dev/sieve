@@ -462,16 +462,19 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert job1["progress"] == 1.0
 
     result1 = job1["result"]
-    assert len(result1["run_ids"]) == 1
-    run1_id = result1["run_ids"][0]
+    assert len(result1["run_ids"]) == 2
     assert result1["primary_metric"] == "precision_at_k"
     assert result1["k"] == 15
+    assert result1["selection_basis"] == "validation"
+    assert result1["test_evaluation_count"] == 1
+    assert result1["selected_model"] in ("logistic_regression", "xgboost")
     assert [b["name"] for b in result1["baselines"]] == ["random_ranking", "prior_rate"]
 
     models_by_name = {m["model_name"]: m for m in result1["models"]}
     assert models_by_name["logistic_regression"]["status"] == "ok"
-    assert models_by_name["xgboost"]["status"] == "skipped"
-    assert "T-020" in models_by_name["xgboost"]["reason"]
+    assert models_by_name["xgboost"]["status"] == "ok"
+    run1_id = models_by_name["logistic_regression"]["run_id"]
+    xgb_run_id = models_by_name["xgboost"]["run_id"]
 
     # Verify agreed run folder layout on disk
     run_dir = state.store.resolve_in_session(configured_session, RUNS_DIRNAME, run1_id)
@@ -484,9 +487,11 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
         state.store.resolve_in_session(configured_session, RUNS_DIRNAME, BASELINES_FILENAME)
     ).is_file()
     assert run1_id in list_run_ids(state.store, configured_session)
+    assert xgb_run_id in list_run_ids(state.store, configured_session)
 
     # Verify persisted ExperimentRecord and RunMetadata
     record = load_experiment_record(state.store, configured_session, run1_id)
+    xgb_record = load_experiment_record(state.store, configured_session, xgb_run_id)
     metadata = load_run_metadata(state.store, configured_session, run1_id)
     expected_sha = hashlib.sha256(fixture_bytes("clean_leads.csv")).hexdigest()
     assert record.dataset.sha256 == expected_sha
@@ -495,7 +500,15 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert record.user_overrides == ["WARN_TEST_OVERRIDE"]
     assert record.primary_metric == "precision_at_k"
     assert record.score_type == "relative"
-    assert record.test_metrics is None
+    # Test set evaluated exactly once, for the validation-selected model only
+    evaluated_records = [r for r in (record, xgb_record) if r.selected_for_test]
+    unevaluated_records = [r for r in (record, xgb_record) if not r.selected_for_test]
+    assert len(evaluated_records) == 1
+    assert evaluated_records[0].test_evaluation_count == 1
+    assert evaluated_records[0].test_metrics is not None
+    assert len(unevaluated_records) == 1
+    assert unevaluated_records[0].test_evaluation_count == 0
+    assert unevaluated_records[0].test_metrics is None
     assert {d.feature for d in record.features_excluded} == {
         "lead_id",
         "account_id",
