@@ -25,7 +25,6 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest
-
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -36,8 +35,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      # TODO(T-010): switch to `npm ci` with npm caching once package-lock.json is committed.
-      - run: npm install
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
       - run: npm run lint
       - run: npm test
       - run: npm run build
