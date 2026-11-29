@@ -45,30 +45,56 @@ body {
 }
 
 .brand {
-  font-weight: 700;
-  font-size: 1.25rem;
-  color: var(--accent);
+  display: flex;
+  align-items: center;
+  min-height: 58px;
   text-decoration: none;
+}
+
+.brand img {
+  display: block;
+  height: 58px;
+  width: auto;
+  max-width: 210px;
+  object-fit: contain;
+  object-position: left center;
 }
 
 .sidenav {
   display: flex;
   flex-direction: column;
-  padding: 1rem 0.5rem;
-  gap: 0.25rem;
+  padding: 1.25rem 0.75rem;
+  gap: 0.35rem;
   border-right: 1px solid rgb(255 255 255 / 70%);
+  background: rgb(255 255 255 / 28%);
 }
 
 .sidenav a {
-  padding: 0.4rem 0.6rem;
-  border-radius: 6px;
-  color: var(--text);
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #555d78;
+  font-size: 0.88rem;
+  font-weight: 650;
   text-decoration: none;
+  transition: 160ms ease;
+}
+
+.sidenav a:hover {
+  border-color: rgb(255 255 255 / 72%);
+  background: rgb(255 255 255 / 48%);
+  color: #5140a2;
+  transform: translateX(2px);
 }
 
 .sidenav a.active {
-  background: var(--accent);
+  border-color: rgb(255 255 255 / 60%);
+  background: linear-gradient(135deg, rgb(98 82 184 / 92%), rgb(66 167 157 / 88%));
   color: #fff;
+  box-shadow: 0 10px 24px rgb(82 75 166 / 18%);
 }
 
 .content {
@@ -585,6 +611,117 @@ select:focus-visible {
   transform: translateY(-3px);
   background: rgb(255 255 255 / 78%);
   box-shadow: 0 12px 25px rgb(75 79 128 / 12%);
+}
+
+.content > div:not(.dashboard-page) {
+  max-width: 1180px;
+  min-height: calc(100vh - 3rem);
+  padding: 1.5rem;
+  border: 1px solid rgb(255 255 255 / 72%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 48%);
+  box-shadow:
+    0 18px 45px rgb(75 79 128 / 10%),
+    inset 0 1px rgb(255 255 255 / 82%);
+  backdrop-filter: blur(18px);
+}
+
+.content > div:not(.dashboard-page) > h1 {
+  margin: 0 0 1.25rem;
+  color: #2b2f4c;
+  font-size: clamp(1.8rem, 3vw, 2.5rem);
+  letter-spacing: -0.04em;
+}
+
+.content .form,
+.content .upload-form {
+  max-width: 720px;
+  padding: 1.25rem;
+  border: 1px solid rgb(255 255 255 / 78%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 52%);
+  box-shadow: 0 12px 30px rgb(75 79 128 / 8%);
+}
+
+.content input,
+.content textarea,
+.content select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgb(105 112 138 / 22%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 72%);
+  color: #242840;
+}
+
+.content textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.content input:focus,
+.content textarea:focus,
+.content select:focus {
+  border-color: #6252b8;
+  box-shadow: 0 0 0 3px rgb(98 82 184 / 10%);
+}
+
+.content table {
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 64%);
+  box-shadow: 0 12px 30px rgb(75 79 128 / 8%);
+}
+
+.content th {
+  border: 0;
+  border-bottom: 1px solid rgb(105 112 138 / 14%);
+  background: rgb(98 82 184 / 7%);
+  color: #5140a2;
+}
+
+.content td {
+  border: 0;
+  border-bottom: 1px solid rgb(105 112 138 / 10%);
+}
+
+.content .notice {
+  max-width: 720px;
+  border: 1px solid rgb(98 82 184 / 10%);
+  border-left: 4px solid #6252b8;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 50%);
+  backdrop-filter: blur(12px);
+}
+
+.content .finding {
+  border: 1px solid rgb(255 255 255 / 72%);
+  border-left-width: 4px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 58%);
+  box-shadow: 0 8px 20px rgb(75 79 128 / 6%);
+}
+
+.content .state {
+  max-width: 720px;
+  border-style: solid;
+  border-color: rgb(255 255 255 / 75%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 52%);
+  box-shadow: 0 10px 24px rgb(75 79 128 / 7%);
+}
+
+.chat {
+  background: rgb(255 255 255 / 62%);
+}
+
+.chat textarea {
+  border: 1px solid rgb(105 112 138 / 20%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 68%);
 }
 
 @media (max-width: 1000px) {

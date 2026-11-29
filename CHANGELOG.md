@@ -6,6 +6,12 @@
 - Added: export-page Vitest coverage for loaded and unloaded sessions.
 - Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
 
+## 2026-11-29: Sieve logo and app-wide glass styling (T-033)
+- Added: supplied Sieve logo in the application header and workflow shell.
+- Updated: Upload, Setup, Quality, Explore, Models, Explain, Score, and Export pages share
+  consistent glass panels, frosted forms, tables, findings, and loading/error surfaces.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
 ## 2026-11-29: Glass dashboard redesign (T-033)
 - Updated: dashboard to a modern indigo-teal glassmorphism design with a gradient hero,
   translucent bento cards, frosted navigation, and responsive workflow tiles.
