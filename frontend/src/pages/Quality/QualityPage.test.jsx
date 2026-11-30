@@ -1,0 +1,89 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SessionProvider } from '../../app/SessionContext.jsx';
+import { api, ApiError } from '../../api/client.js';
+import QualityPage from './QualityPage.jsx';
+
+vi.mock('../../api/client.js', async (importOriginal) => {
+  const original = await importOriginal();
+  const { makeMockApi } = await import('../../test/mockApi.js');
+  return { ...original, api: makeMockApi(), USE_MOCKS: false };
+});
+
+const SESSION = '0123456789abcdef0123456789abcdef';
+
+function renderPage(sessionId = SESSION) {
+  return render(
+    <MemoryRouter>
+      <SessionProvider initialSessionId={sessionId}>
+        <QualityPage />
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+}
+
+const blockerReport = {
+  session_id: SESSION,
+  can_continue: false,
+  findings: [
+    {
+      id: 'TOO_FEW_ROWS:dataset',
+      severity: 'BLOCKER',
+      code: 'TOO_FEW_ROWS',
+      title: 'Too few rows',
+      message: 'The dataset has too few leads to train and test a model reliably.',
+      column: null,
+      details: { count: 12, threshold: 100 },
+    },
+  ],
+  thresholds: { min_rows: 100 },
+};
+
+describe('QualityPage', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows each finding with its column and counts', async () => {
+    renderPage();
+    expect(await screen.findByText('Review before continuing')).toBeInTheDocument();
+    expect(screen.getByText('3 findings')).toBeInTheDocument();
+    expect(screen.getByText('industry')).toBeInTheDocument();
+    expect(screen.getByText('12 (4% of rows) · 2 distinct values')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2); // two WARNINGs, no BLOCKER
+  });
+
+  it('says the dataset is blocked when a BLOCKER exists, with no way to acknowledge it', async () => {
+    api.getQuality.mockResolvedValueOnce(blockerReport);
+    renderPage();
+    expect(await screen.findByText('Action required')).toBeInTheDocument();
+    expect(screen.getByText('Too few rows')).toBeInTheDocument();
+    expect(screen.getByText('12 · limit 100')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/Column:/)).toBeNull();
+  });
+
+  it('re-checks on request', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Re-check' }));
+    expect(api.getQuality).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('link', { name: 'Step 2' })).toHaveAttribute('href', '/setup');
+  });
+
+  it('shows the backend error message', async () => {
+    api.getQuality.mockRejectedValueOnce(
+      new ApiError('SESSION_DATA_DAMAGED', 'The session data is damaged.', 409),
+    );
+    renderPage();
+    expect(await screen.findByText('The session data is damaged.')).toBeInTheDocument();
+  });
+
+  it('renders column names as plain text', async () => {
+    const evil = structuredClone(blockerReport);
+    evil.findings[0].column = '<img src=x onerror=alert(1)>';
+    api.getQuality.mockResolvedValueOnce(evil);
+    const { container } = renderPage();
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+});

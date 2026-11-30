@@ -17,7 +17,7 @@ const PAGES = [
   ['/', 'Sieve dashboard', null],
   ['/upload', 'Upload historical leads', 'Rows'],
   ['/setup', 'Set up the prediction', 'Save setup'],
-  ['/quality', 'Data quality check', /deal_stage may not be known/],
+  ['/quality', 'Data quality check', 'Placeholder values'],
   ['/explore', 'Explore conversion patterns', /historical leads converted/],
   ['/models', 'Compare models', 'baseline: random_ranking'],
   ['/explain', 'Understand the model', /do not show cause and effect/],

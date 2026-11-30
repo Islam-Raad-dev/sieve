@@ -3,37 +3,52 @@
   "can_continue": true,
   "findings": [
     {
-      "id": "leak-deal_stage",
+      "id": "HIGH_CARDINALITY:lead_id",
       "severity": "WARNING",
-      "code": "SUSPECTED_LEAKAGE",
-      "title": "deal_stage may not be known before the first call",
-      "message": "This column looks like it is filled in after the outcome. Using it would make results look better than they really are.",
-      "column": "deal_stage",
-      "details": {}
+      "code": "HIGH_CARDINALITY",
+      "title": "Too many different values",
+      "message": "This column has so many different values that it may be an ID or free text rather than a useful category.",
+      "column": "lead_id",
+      "details": {
+        "n_unique": 300,
+        "pct": 100.0,
+        "threshold": 100
+      }
     },
     {
-      "id": "pii-notes",
+      "id": "HIDDEN_MISSING_TOKENS:industry",
       "severity": "WARNING",
-      "code": "LIKELY_PII",
-      "title": "notes may contain personal information",
-      "message": "Free-text notes are excluded from the model by default and never sent to the chat assistant.",
-      "column": "notes",
-      "details": {}
+      "code": "HIDDEN_MISSING_TOKENS",
+      "title": "Placeholder values",
+      "message": "Some values are placeholders that mean 'no value'. Unless they are cleaned, they are treated as real values.",
+      "column": "industry",
+      "details": {
+        "count": 12,
+        "pct": 4.0,
+        "n_unique": 2
+      }
     },
     {
-      "id": "missing-pages_visited",
+      "id": "MISSING_VALUES:pages_visited",
       "severity": "INFO",
       "code": "MISSING_VALUES",
-      "title": "pages_visited has 5% missing values",
-      "message": "Missing values will be filled in using the training data only.",
+      "title": "Missing values",
+      "message": "A few values in this column are missing. They will be filled in for training.",
       "column": "pages_visited",
-      "details": { "missing_fraction": 0.053 }
+      "details": {
+        "count": 16,
+        "pct": 5.33,
+        "threshold": 0.3
+      }
     }
   ],
   "thresholds": {
     "min_rows": 100,
     "min_minority_class_count": 20,
     "missing_fraction_warning": 0.3,
-    "missing_fraction_blocker": 0.95
+    "missing_fraction_blocker": 0.95,
+    "high_cardinality_unique_ratio": 0.5,
+    "high_cardinality_max_unique": 100,
+    "severe_imbalance_minority_ratio": 0.05
   }
 }

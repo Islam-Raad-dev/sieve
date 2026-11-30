@@ -17,7 +17,6 @@ def _df(name: str) -> pd.DataFrame:
     return pd.read_csv(FIXTURES / name)
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-012")
 def test_single_class_target_is_blocker():
     from app.data.quality import assess_quality
 
@@ -25,7 +24,6 @@ def test_single_class_target_is_blocker():
     assert any(f.severity == Severity.BLOCKER for f in findings)
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-012")
 def test_tiny_dataset_is_blocker():
     from app.data.quality import assess_quality
 

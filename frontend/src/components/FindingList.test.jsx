@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { FindingList } from './FindingList.jsx';
+import { detailsText, FindingList } from './FindingList.jsx';
 
 const findings = [
   { id: 'i1', severity: 'INFO', code: 'X', title: 'Info item', message: 'fyi' },
@@ -31,5 +31,17 @@ describe('FindingList', () => {
     const { container } = render(<FindingList findings={evil} />);
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+  });
+});
+
+describe('detailsText', () => {
+  it('summarises numeric details and ignores missing ones', () => {
+    expect(detailsText({ count: 5, pct: 2.5, threshold: 0.3 })).toBe(
+      '5 (2.5% of rows) · limit 30%',
+    );
+    expect(detailsText({ n_unique: 1 })).toBe('1 distinct values');
+    expect(detailsText({ count: 12, threshold: 100 })).toBe('12 · limit 100');
+    expect(detailsText({})).toBe('');
+    expect(detailsText(undefined)).toBe('');
   });
 });

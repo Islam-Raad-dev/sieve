@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30: Setup and data-quality report (T-011, T-012)
+- Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
+  non-binary target, small or rare outcome class, missing/empty/constant columns, duplicate rows
+  and IDs, placeholder values, numbers/dates stored as text, infinite values, similar labels,
+  high cardinality, unreadable bytes, skipped lines). `can_continue` is false if any BLOCKER exists.
+- Updated: Setup page picks the outcome column from the dataset and lets the user set the
+  converted value and confirm features; Quality page shows each finding's column and counts.
+- Verified: backend 193 passed, 4 xfailed; frontend 43 passed; lint, ruff, and build passed.
+
 ## 2026-11-29: Workflow page design polish
 - Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now
   have guided page headers and tailored glass panels, summaries, forms, and report layouts.
