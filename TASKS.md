@@ -5,12 +5,17 @@ Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
 Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 
 ## Status Summary
-- M0 foundation is built on branch `bootstrap` but only partly verified: package installs were
-  blocked in the bootstrap environment, so API tests, the OpenAPI export, and all frontend
-  tooling (lint, tests, build) have NOT been run. **T-010 must run first.**
-- Verified: 52 backend unit tests pass, 6 xfail (stub contracts); `ruff check` passes; Prettier
-  check passes; the frontend bundles with esbuild (syntax and import check).
-- Owners and reviewers: all `UNASSIGNED`.
+Updated 2026-11-30.
+- M0 foundation is merged into `main` and verified (T-010: backend tests, OpenAPI export,
+  frontend lint/tests/build all run).
+- On `main` after PR #8: backend `pytest` 193 passed, 4 xfailed; frontend `npm test` 43 passed.
+  On `heba.dev` with T-013 (not merged yet): backend 246 passed, 2 xfailed; frontend 46 passed.
+- Status counts: 9 COMPLETED, 7 NEEDS_REVIEW, 1 IN_PROGRESS, 28 NOT_STARTED.
+- Owners so far: Heba (A1: T-011..T-013), Kefah (A6: T-009, T-010, T-033..T-035), Islam (A3:
+  T-019). Other rows and all reviewers are `UNASSIGNED`.
+- Open PRs: #4 (`islam.dev`, T-020/T-021) and #7 (`kefah.dev`, T-033). Row owners should check
+  that their rows match: T-020/T-021 still say NOT_STARTED, and T-033/T-034 were partly merged in
+  PR #6. T-002 and T-006..T-008 still say tests NOT RUN, although T-010 later ran them.
 
 ## Current Milestone
 `[PROPOSED]` milestones:
@@ -22,7 +27,10 @@ Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 | M3 | Agent + dashboard | 2026-12-13 |
 | M4 | Freeze, report, slides, demo | 2026-12-16 |
 
-Current: **M0**, closing with T-010.
+Current: **M1** (walking skeleton, target 2026-12-02). Done: session config (T-011), quality
+report (T-012). In review: upload (T-006/T-008), leakage + PII (T-013). Remaining: split/preprocessing
+(T-015/T-016), Logistic Regression (T-019, in progress), scoring (T-027), one real chat tool
+call (T-030/T-031).
 
 ## Tasks
 | ID | Task | Area | Status | Priority | Depends on | Requirement IDs | Points | Owner | Reviewer | Acceptance criteria | Verification |
@@ -74,20 +82,23 @@ Current: **M0**, closing with T-010.
 | T-045 | Demo rehearsal | all | NOT_STARTED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Rehearsed twice |
 
 ## Known Issues
-- KI-1: Package installs (pip/npm) were blocked in the bootstrap environment. FastAPI, httpx,
-  React, Vite, Vitest, and the ESLint plugins were never installed, so `test_api.py`,
-  `test_openapi_contract.py`, `npm run lint`, `npm test`, and `npm run build` have not run.
-  Fix in T-010.
-- KI-2: `docs/openapi.json` does not exist yet (needs FastAPI). `test_openapi_contract.py`
-  fails until `python scripts/export_openapi.py` is run. Fix in T-010.
-- KI-3: Requirements use version ranges, not verified exact pins; there is no
-  `package-lock.json`. Fix in T-010.
+- KI-1, KI-2, KI-3 (packages not installable, no `docs/openapi.json`, no exact pins): resolved
+  by T-010 on 2026-11-29.
+- KI-4: there is no `GET /config`, so the Setup page cannot show a saved setup, and a new
+  `PUT /config` replaces `acknowledged_warnings`. Affects T-014.
+- KI-5: `/export` still returns `quality_findings: []` (T-034).
+- KI-6: `backend/app/ml/contracts.py` is a temporary A2 adapter until T-015/T-016 merge (T-019).
+- KI-7: quality, leakage, and PII severities the BRD does not specify, and the two T-013
+  thresholds, are `[ASSUMPTION]`; the team must confirm them (BRD section 8).
+- KI-8: AC-005's UCI `duration` case is tested only on a synthetic column; the UCI dataset is
+  not in the repo (T-041).
 
 ## Immediate Next Steps
-1. T-010: on a developer machine, run `python scripts/setup.py`, `python scripts/export_openapi.py`,
-   then all checks (see docs/PROJECT_CONTEXT.md, "Commands"). Fix what fails, then pin versions.
-2. Push `bootstrap`, open a PR into `main`, and do the GitHub manual steps (README, "Git workflow").
-3. Assign owners, then start M1: T-011 → T-012 → T-015/T-016 → T-019 → T-027 → T-030/T-031.
+1. Open and review the T-013 PR (`heba.dev`), then review open PRs #4 and #7.
+2. T-014: warning acknowledgement and override recording (needs KI-4 resolved).
+3. T-015/T-016: preprocessing and leakage-aware split, then retire the T-019 adapter (KI-6).
+4. T-027 scoring, then T-030/T-031 for the first real chat tool call to close M1.
+5. Assign owners and reviewers for the remaining `UNASSIGNED` rows.
 
 ## Change Log
 | Date | Change |
@@ -96,3 +107,4 @@ Current: **M0**, closing with T-010.
 | 2026-11-30 | T-011 COMPLETED (backend PR #2, Setup page PR #8). |
 | 2026-11-30 | T-012 COMPLETED (quality report backend + Quality page, PR #8). |
 | 2026-11-30 | T-013 NEEDS_REVIEW (leakage + PII detection on `heba.dev`, PR pending). |
+| 2026-11-30 | Status summary, milestone (M1), known issues, and next steps refreshed. |
