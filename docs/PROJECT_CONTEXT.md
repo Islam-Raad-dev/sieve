@@ -92,26 +92,28 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## Last session
 - **Date / author:** 2026-11-30, Heba (area A1, branch `heba.dev`).
-- **Done:** T-012 backend: `backend/app/data/quality.py` (pure checks returning `Finding`s, CSV
-  loader that counts undecodable bytes and skipped lines) and `finding_codes.py`; the
-  `assess_quality` tool now serves `GET /sessions/{id}/quality` (contract unchanged). Setup page
-  (T-011) now picks the target from dataset columns and sends positive label and confirmed
-  features; Quality page (T-012) shows each finding's column and counts and can re-check.
-- **Tests:** `cd backend; .venv/bin/python -m pytest`: 193 passed, 4 xfailed (T-013 x2, T-016,
-  T-030); `ruff check . ../scripts` clean. `cd frontend; npm test`: 43 passed; `npm run lint`
-  passed; `npm run build` passed (existing Plotly chunk warning). Manual check against the real
-  backend: setup saved, Quality page blocked `tiny.csv`.
-- **Files changed:** `backend/app/data/{quality,finding_codes}.py`, `backend/app/tools/builtin.py`
-  (A5, minimal), backend tests (`test_quality.py` new; `test_api.py`, `test_tool_registry.py`,
-  `test_stub_contracts.py`), `frontend/src/pages/{Setup,Quality}/*`,
-  `frontend/src/components/FindingList{,.test}.jsx`, `frontend/src/api/mocks/quality.json`,
-  `frontend/src/app/{app.css,App.test.jsx}`, `TASKS.md`, `CHANGELOG.md`, this file.
-- **Next step:** Open a PR `heba.dev` -> `main` for T-011 + T-012; then T-013 (leakage + PII) adds
-  its findings to the same `assess_quality` tool.
-- **Open issues:** Severities the BRD does not specify are marked `[ASSUMPTION]` in
-  `quality.py` (confirm with the team). There is no `GET /config`, so the Setup page cannot show a
-  previously saved setup, and a new `PUT /config` replaces `acknowledged_warnings` (T-014).
-  `/export` still returns `quality_findings: []` (T-034).
+- **Done:** T-013. `backend/app/data/leakage.py`: one WARNING per suspected column (single-column
+  ROC-AUC at or above `leakage_single_feature_auc`, post-outcome names, contact activity when the
+  prediction moment is "before contacting"). `backend/app/data/pii.py`: likely personal data by
+  column name and by email/phone value share (`pii_value_match_fraction`); WARNING if the column is
+  a confirmed feature, otherwise INFO. Both run inside the `assess_quality` tool (`GET /quality`,
+  contract unchanged); leakage runs only once the setup is saved. Setup page leaves PII columns
+  unticked by default (FR-006).
+- **Tests:** `cd backend; .venv/bin/python -m pytest`: 246 passed, 2 xfailed (T-016, T-030);
+  `ruff check . ../scripts` clean. `cd frontend; npm test`: 46 passed; `npm run lint` and
+  `npm run build` passed. Manual check against the real backend: PII columns unticked on Setup for
+  `pii_leads.csv`; leakage WARNINGs for `leaky_leads.csv` after setup.
+- **Files changed:** `backend/app/config/thresholds.{json,py}` and `docs/BRD.md` §8 (two new
+  thresholds), `backend/app/data/{leakage,pii,quality,finding_codes}.py`,
+  `backend/app/tools/builtin.py` (A5, minimal), backend tests (`test_leakage_pii.py` new;
+  `test_api.py`, `test_stub_contracts.py`), `frontend/src/pages/{Setup,Quality}/*`,
+  `frontend/src/api/mocks/quality.json`, `TASKS.md`, `CHANGELOG.md`, this file.
+- **Next step:** Open a PR `heba.dev` -> `main` for T-013; then T-014 (acknowledgement and
+  override recording).
+- **Open issues:** New thresholds and the PII/leakage severities are `[ASSUMPTION]` (confirm
+  with the team). AC-005's UCI `duration` case is covered by a synthetic `duration` column only.
+  A leakage finding appears only after the setup is saved, and the Setup page cannot reload a
+  saved setup (no `GET /config`), so unticking a leaky column means filling in the setup again.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

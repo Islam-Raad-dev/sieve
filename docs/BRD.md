@@ -125,6 +125,8 @@ until the team confirms them.
 | `high_cardinality_unique_ratio` | 0.5 | Categorical with unique/rows above this → WARNING |
 | `high_cardinality_max_unique` | 100 | Categorical with more distinct values → WARNING |
 | `severe_imbalance_minority_ratio` | 0.05 | Minority share below this → WARNING |
+| `leakage_single_feature_auc` | 0.95 | A single column that predicts the target with ROC-AUC at or above this → leakage WARNING |
+| `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like an email or phone number → likely PII |
 | `max_upload_mb` | 50 | Larger uploads rejected (HTTP 413) |
 | `session_expiry_hours` | 72 | Sessions older than this are refused (HTTP 410) |
 

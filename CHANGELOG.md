@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30: Leakage and personal-data detection (T-013)
+- Added: the quality report flags suspected leakage (a column that predicts the outcome almost
+  perfectly, post-outcome names such as stage or won/lost, contact activity when predicting
+  before contact) and likely personal data (names, emails, phones, addresses, notes).
+- Added: thresholds `leakage_single_feature_auc` (0.95) and `pii_value_match_fraction` (0.3).
+- Updated: the Setup page leaves personal-data columns unticked by default.
+- Verified: backend 246 passed, 2 xfailed; frontend 46 passed; lint, ruff, and build passed.
+
 ## 2026-11-30: Setup and data-quality report (T-011, T-012)
 - Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
   non-binary target, small or rare outcome class, missing/empty/constant columns, duplicate rows
