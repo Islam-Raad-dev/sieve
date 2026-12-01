@@ -35,7 +35,7 @@ function QualityReport({ sessionId }) {
             </span>
           </div>
           <p className="muted">
-            Outcome checks (one outcome only, too few converted leads) need the outcome column from{' '}
+            Outcome and leakage checks need the outcome column and prediction moment from{' '}
             <Link to="/setup">Step 2</Link>. Re-check after saving or changing the setup.{' '}
             <button type="button" onClick={result.reload}>
               Re-check

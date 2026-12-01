@@ -157,7 +157,7 @@ def load_findings(loaded: LoadedCsv) -> list[Finding]:
     if loaded.undecodable_sequences:
         # [ASSUMPTION] WARNING: the text was read with a fallback encoding and may be garbled.
         findings.append(
-            _finding(
+            make_finding(
                 codes.UNDECODABLE_BYTES,
                 Severity.WARNING,
                 "Unreadable characters",
@@ -169,7 +169,7 @@ def load_findings(loaded: LoadedCsv) -> list[Finding]:
     if loaded.skipped_lines:
         # [ASSUMPTION] WARNING: data was left out; the user should know before continuing.
         findings.append(
-            _finding(
+            make_finding(
                 codes.BAD_LINES_SKIPPED,
                 Severity.WARNING,
                 "Lines skipped",
@@ -233,11 +233,16 @@ def detect_column_types(df: pd.DataFrame) -> dict[str, ColumnKind]:
 
 
 # --- findings --------------------------------------------------------------------------
+def sort_findings(findings: list[Finding]) -> list[Finding]:
+    """BLOCKER, then WARNING, then INFO; ties by code and column (deterministic)."""
+    return sorted(findings, key=lambda f: (_SEVERITY_ORDER[f.severity], f.code, f.column or ""))
+
+
 def _pct(count: int, rows: int) -> float:
     return round(100 * count / rows, 2) if rows else 0.0
 
 
-def _finding(
+def make_finding(
     code: str,
     severity: Severity,
     title: str,
@@ -261,7 +266,7 @@ def _finding(
 def _target_findings(df: pd.DataFrame, target: str, t: Thresholds) -> list[Finding]:
     if target not in df.columns:
         return [
-            _finding(
+            make_finding(
                 codes.TARGET_NOT_FOUND,
                 Severity.BLOCKER,
                 "Outcome column not found",
@@ -274,7 +279,7 @@ def _target_findings(df: pd.DataFrame, target: str, t: Thresholds) -> list[Findi
     n_classes = int(len(counts))
     if n_classes < 2:
         findings.append(
-            _finding(
+            make_finding(
                 codes.SINGLE_CLASS_TARGET,
                 Severity.BLOCKER,
                 "Only one outcome",
@@ -287,7 +292,7 @@ def _target_findings(df: pd.DataFrame, target: str, t: Thresholds) -> list[Findi
     elif n_classes > 2:
         # Sieve does binary lead-conversion classification only (AGENTS.md section 3).
         findings.append(
-            _finding(
+            make_finding(
                 codes.TARGET_NOT_BINARY,
                 Severity.BLOCKER,
                 "More than two outcomes",
@@ -301,7 +306,7 @@ def _target_findings(df: pd.DataFrame, target: str, t: Thresholds) -> list[Findi
         labelled = int(counts.sum())
         if minority < t.min_minority_class_count:
             findings.append(
-                _finding(
+                make_finding(
                     codes.MINORITY_CLASS_TOO_SMALL,
                     Severity.BLOCKER,
                     "Too few examples of one outcome",
@@ -313,7 +318,7 @@ def _target_findings(df: pd.DataFrame, target: str, t: Thresholds) -> list[Findi
             )
         if minority / labelled < t.severe_imbalance_minority_ratio:
             findings.append(
-                _finding(
+                make_finding(
                     codes.SEVERE_CLASS_IMBALANCE,
                     Severity.WARNING,
                     "Very unbalanced outcomes",
@@ -342,7 +347,7 @@ def _missing_finding(
         # [ASSUMPTION] INFO: a few missing values are normal and handled by imputation.
         severity, threshold = Severity.INFO, t.missing_fraction_warning
         message = "A few values in this column are missing. They will be filled in for training."
-    return _finding(
+    return make_finding(
         codes.MISSING_VALUES,
         severity,
         "Missing values",
@@ -382,7 +387,7 @@ def _column_findings(
         # [ASSUMPTION] WARNING for an optional column (it carries nothing); BLOCKER when the
         # column is the target or a confirmed feature, matching `missing_fraction_blocker`.
         findings.append(
-            _finding(
+            make_finding(
                 codes.EMPTY_COLUMN,
                 Severity.BLOCKER if critical else Severity.WARNING,
                 "Empty column",
@@ -401,7 +406,7 @@ def _column_findings(
     if kind == "constant" and not is_target:
         # [ASSUMPTION] INFO: harmless, but the column cannot help the model.
         findings.append(
-            _finding(
+            make_finding(
                 codes.CONSTANT_COLUMN,
                 Severity.INFO,
                 "Same value everywhere",
@@ -420,7 +425,7 @@ def _column_findings(
             # [ASSUMPTION] WARNING: placeholders would be treated as a real category or block
             # number conversion unless the user knows about them.
             findings.append(
-                _finding(
+                make_finding(
                     codes.HIDDEN_MISSING_TOKENS,
                     Severity.WARNING,
                     "Placeholder values",
@@ -437,7 +442,7 @@ def _column_findings(
         if kind == "numeric_text":
             # [ASSUMPTION] WARNING: without conversion the column is treated as categories.
             findings.append(
-                _finding(
+                make_finding(
                     codes.NUMBER_STORED_AS_TEXT,
                     Severity.WARNING,
                     "Numbers stored as text",
@@ -452,7 +457,7 @@ def _column_findings(
             # [ASSUMPTION] INFO: dates are always text in a CSV; this tells the user they were
             # recognised as dates.
             findings.append(
-                _finding(
+                make_finding(
                     codes.DATE_STORED_AS_TEXT,
                     Severity.INFO,
                     "Dates stored as text",
@@ -468,7 +473,7 @@ def _column_findings(
             if n_labels:
                 # [ASSUMPTION] WARNING: variants split one category into several.
                 findings.append(
-                    _finding(
+                    make_finding(
                         codes.LABEL_VARIANTS,
                         Severity.WARNING,
                         "Similar labels",
@@ -486,7 +491,7 @@ def _column_findings(
                 over_ratio = n_unique / rows > t.high_cardinality_unique_ratio
                 if over_max or over_ratio:
                     findings.append(
-                        _finding(
+                        make_finding(
                             codes.HIGH_CARDINALITY,
                             Severity.WARNING,
                             "Too many different values",
@@ -514,7 +519,7 @@ def _column_findings(
         if n_inf:
             # [ASSUMPTION] WARNING: infinite values break training unless removed.
             findings.append(
-                _finding(
+                make_finding(
                     codes.INFINITE_VALUES,
                     Severity.WARNING,
                     "Infinite values",
@@ -527,11 +532,15 @@ def _column_findings(
     return findings
 
 
+def name_tokens(name: str) -> set[str]:
+    """Lower-case words of a column name: `LeadID` -> {lead, id}, `deal_stage` -> {deal, stage}."""
+    spaced = _CAMEL_BOUNDARY_RE.sub(" ", name)
+    return {tok for tok in _LABEL_NOISE_RE.split(spaced.casefold()) if tok}
+
+
 def looks_like_id_column(name: str) -> bool:
     """True if the column name contains an identifier token (`lead_id`, `LeadID`, `id`)."""
-    spaced = _CAMEL_BOUNDARY_RE.sub(" ", name)
-    tokens = {tok for tok in _LABEL_NOISE_RE.split(spaced.casefold()) if tok}
-    return bool(tokens & ID_NAME_TOKENS)
+    return bool(name_tokens(name) & ID_NAME_TOKENS)
 
 
 def _duplicate_id_finding(df: pd.DataFrame, column: str, t: Thresholds) -> Finding | None:
@@ -551,7 +560,7 @@ def _duplicate_id_finding(df: pd.DataFrame, column: str, t: Thresholds) -> Findi
         return None
     # [ASSUMPTION] WARNING: a repeated lead ID usually means the same lead was exported twice,
     # which can put one lead in both train and test.
-    return _finding(
+    return make_finding(
         codes.DUPLICATE_IDS,
         Severity.WARNING,
         "Repeated IDs",
@@ -584,7 +593,7 @@ def assess_quality(
 
     if rows < t.min_rows:
         findings.append(
-            _finding(
+            make_finding(
                 codes.TOO_FEW_ROWS,
                 Severity.BLOCKER,
                 "Too few rows",
@@ -598,7 +607,7 @@ def assess_quality(
     if n_duplicates:
         # [ASSUMPTION] WARNING: duplicates inflate results if they land in train and test.
         findings.append(
-            _finding(
+            make_finding(
                 codes.DUPLICATE_ROWS,
                 Severity.WARNING,
                 "Duplicate rows",
@@ -628,4 +637,4 @@ def assess_quality(
             if duplicate_ids is not None:
                 findings.append(duplicate_ids)
 
-    return sorted(findings, key=lambda f: (_SEVERITY_ORDER[f.severity], f.code, f.column or ""))
+    return sort_findings(findings)

@@ -149,6 +149,37 @@ def test_quality_report_blocks_tiny_dataset(client, fixture_bytes):
     assert "TOO_FEW_ROWS:dataset" in {f["id"] for f in report["findings"]}
 
 
+def _upload(client, fixture_bytes, name):
+    files = {"file": (name, fixture_bytes(name), "text/csv")}
+    return client.post("/api/v1/sessions", files=files).json()["session_id"]
+
+
+def test_quality_report_flags_pii_without_config(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "pii_leads.csv")
+    res = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert res.status_code == 200, res.text
+    pii = {f["column"] for f in res.json()["findings"] if f["code"] == "LIKELY_PII"}
+    assert pii == {"full_name", "email", "phone", "notes"}
+    assert "example.com" not in res.text
+
+
+def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "leaky_leads.csv")
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert not [f for f in report["findings"] if f["code"].startswith("LEAKAGE_")]
+
+    config = {"target_column": "converted", "prediction_moment": "before the first sales call"}
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    leaky = {f["column"] for f in report["findings"] if f["code"].startswith("LEAKAGE_")}
+    assert leaky == {"converted_flag_copy", "deal_stage"}
+    assert report["can_continue"] is True  # leakage is a WARNING, never a silent pass or block
+    assert (
+        report["thresholds"]["leakage_single_feature_auc"]
+        == get_thresholds().leakage_single_feature_auc
+    )
+
+
 @pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
 def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
     res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)

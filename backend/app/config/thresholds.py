@@ -27,6 +27,8 @@ class Thresholds(BaseModel):
     high_cardinality_unique_ratio: float = Field(gt=0, le=1)
     high_cardinality_max_unique: int = Field(ge=1)
     severe_imbalance_minority_ratio: float = Field(gt=0, lt=0.5)
+    leakage_single_feature_auc: float = Field(gt=0.5, le=1)
+    pii_value_match_fraction: float = Field(gt=0, le=1)
     max_upload_mb: float = Field(gt=0)
     session_expiry_hours: float = Field(gt=0)
 

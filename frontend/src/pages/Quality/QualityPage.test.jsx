@@ -47,10 +47,10 @@ describe('QualityPage', () => {
   it('shows each finding with its column and counts', async () => {
     renderPage();
     expect(await screen.findByText('Review before continuing')).toBeInTheDocument();
-    expect(screen.getByText('3 findings')).toBeInTheDocument();
+    expect(screen.getByText('5 findings')).toBeInTheDocument();
     expect(screen.getByText('industry')).toBeInTheDocument();
     expect(screen.getByText('12 (4% of rows) · 2 distinct values')).toBeInTheDocument();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2); // two WARNINGs, no BLOCKER
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3); // three WARNINGs, no BLOCKER
   });
 
   it('says the dataset is blocked when a BLOCKER exists, with no way to acknowledge it', async () => {
