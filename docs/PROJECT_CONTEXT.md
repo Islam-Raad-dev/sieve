@@ -91,29 +91,24 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
 ## Last session
-- **Date / author:** 2026-11-30, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013. `backend/app/data/leakage.py`: one WARNING per suspected column (single-column
-  ROC-AUC at or above `leakage_single_feature_auc`, post-outcome names, contact activity when the
-  prediction moment is "before contacting"). `backend/app/data/pii.py`: likely personal data by
-  column name and by email/phone value share (`pii_value_match_fraction`); WARNING if the column is
-  a confirmed feature, otherwise INFO. Both run inside the `assess_quality` tool (`GET /quality`,
-  contract unchanged); leakage runs only once the setup is saved. Setup page leaves PII columns
-  unticked by default (FR-006).
-- **Tests:** `cd backend; .venv/bin/python -m pytest`: 246 passed, 2 xfailed (T-016, T-030);
-  `ruff check . ../scripts` clean. `cd frontend; npm test`: 46 passed; `npm run lint` and
-  `npm run build` passed. Manual check against the real backend: PII columns unticked on Setup for
-  `pii_leads.csv`; leakage WARNINGs for `leaky_leads.csv` after setup.
-- **Files changed:** `backend/app/config/thresholds.{json,py}` and `docs/BRD.md` §8 (two new
-  thresholds), `backend/app/data/{leakage,pii,quality,finding_codes}.py`,
-  `backend/app/tools/builtin.py` (A5, minimal), backend tests (`test_leakage_pii.py` new;
-  `test_api.py`, `test_stub_contracts.py`), `frontend/src/pages/{Setup,Quality}/*`,
-  `frontend/src/api/mocks/quality.json`, `TASKS.md`, `CHANGELOG.md`, this file.
-- **Next step:** Open a PR `heba.dev` -> `main` for T-013; then T-014 (acknowledgement and
-  override recording).
-- **Open issues:** New thresholds and the PII/leakage severities are `[ASSUMPTION]` (confirm
-  with the team). AC-005's UCI `duration` case is covered by a synthetic `duration` column only.
-  A leakage finding appears only after the setup is saved, and the Setup page cannot reload a
-  saved setup (no `GET /config`), so unticking a leaky column means filling in the setup again.
+- **Date / author:** 2026-12-02, Heba (area A1, branch `heba.dev`).
+- **Done:** T-011: optional `group_column` / `time_column` in the session config (PR #10, open).
+  T-006/T-008 audit fixes: one-column uploads rejected (`TOO_FEW_COLUMNS`); a damaged stored
+  dataset gives 409 `SESSION_CORRUPTED` on get, config and quality; the Upload page confirms
+  before deleting and forgets an expired or missing session with a message.
+- **Tests:** `cd backend; .venv/bin/python -m pytest`: 273 passed, 2 xfailed (T-016, T-030);
+  `ruff check . ../scripts` clean. `cd frontend; npm test`: 51 passed; `npm run lint` and
+  `npm run build` passed. Manual check against the real backend (Heba, 2026-12-02): upload,
+  reload, delete, error messages, plain-text `<script>` all passed.
+- **Files changed:** `backend/app/{schemas/workflow.py,tools/builtin.py,data/upload.py,
+  api/v1/sessions.py}`, `backend/tests/{test_session_config,test_api}.py`, `docs/openapi.json`,
+  `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`, this file.
+- **Next step:** Re-check by hand the delete confirmation and the expired-session message; merge
+  PR #10; then T-014 (acknowledgement and override recording).
+- **Open issues:** `[ASSUMPTION]` a split column may not also be a confirmed feature (confirm
+  with A2). `app/core/export.py` (A6) and `app/ml/train.py` (A3) still parse the stored dataset
+  with `parse_csv`, so a damaged dataset there gives an upload-style error, not
+  `SESSION_CORRUPTED`; `read_session_csv` in `app/data/upload.py` is the drop-in fix.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

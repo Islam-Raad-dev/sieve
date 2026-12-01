@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-02: Upload and session fixes (T-006, T-008) and split columns (T-011)
+- Added: optional `group_column` and `time_column` in the session config, for A2's split
+  (additive contract change, PR #10).
+- Fixed: uploads with fewer than two columns are rejected (`TOO_FEW_COLUMNS`); a damaged stored
+  dataset returns 409 `SESSION_CORRUPTED` instead of an upload error.
+- Updated: the Upload page asks before deleting a session, and forgets an expired or deleted
+  session with a message instead of showing an error.
+- Verified: backend 273 passed, 2 xfailed; frontend 51 passed; lint, ruff, and build passed.
+
 ## 2026-11-30: Leakage and personal-data detection (T-013)
 - Added: the quality report flags suspected leakage (a column that predicts the outcome almost
   perfectly, post-outcome names such as stage or won/lost, contact activity when predicting

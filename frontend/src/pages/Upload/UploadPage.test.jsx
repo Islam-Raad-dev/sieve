@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
 import { api as mockApi, ApiError } from '../../api/client.js';
-import UploadPage from './UploadPage.jsx';
+import UploadPage, { DELETE_CONFIRMATION } from './UploadPage.jsx';
 
 vi.mock('../../api/client.js', async (importOriginal) => {
   const original = await importOriginal();
@@ -12,10 +12,13 @@ vi.mock('../../api/client.js', async (importOriginal) => {
   return { ...original, api: makeMockApi(), USE_MOCKS: false };
 });
 
-function renderPage() {
+const SESSION_ID = '0123456789abcdef0123456789abcdef';
+const DELETE_BUTTON = { name: 'Delete this session and its data' };
+
+function renderPage(initialSessionId) {
   return render(
     <MemoryRouter>
-      <SessionProvider>
+      <SessionProvider initialSessionId={initialSessionId}>
         <UploadPage />
       </SessionProvider>
     </MemoryRouter>,
@@ -29,7 +32,11 @@ async function uploadFile() {
 }
 
 describe('UploadPage', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    window.sessionStorage.clear();
+  });
 
   it('tells the user that data is stored locally', () => {
     renderPage();
@@ -54,13 +61,65 @@ describe('UploadPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The CSV could not be read.');
   });
 
-  it('deletes the session and its data', async () => {
+  it('deletes the session and its data after the user confirms', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPage();
     await uploadFile();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Delete this session and its data' }),
-    );
-    expect(mockApi.deleteSession).toHaveBeenCalledWith('0123456789abcdef0123456789abcdef');
+    await userEvent.click(await screen.findByRole('button', DELETE_BUTTON));
+    expect(confirm).toHaveBeenCalledWith(DELETE_CONFIRMATION);
+    expect(mockApi.deleteSession).toHaveBeenCalledWith(SESSION_ID);
     expect(screen.queryByText('Rows')).toBeNull();
+    expect(window.sessionStorage.getItem('sieve.sessionId')).toBeNull();
+  });
+
+  it('keeps the session when the user cancels the delete', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPage();
+    await uploadFile();
+    await userEvent.click(await screen.findByRole('button', DELETE_BUTTON));
+    expect(mockApi.deleteSession).not.toHaveBeenCalled();
+    expect(screen.getByText('Rows')).toBeInTheDocument();
+    expect(window.sessionStorage.getItem('sieve.sessionId')).toBe(SESSION_ID);
+  });
+
+  it('shows a delete error and keeps the session when the delete fails', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mockApi.deleteSession.mockRejectedValueOnce(
+      new ApiError('NETWORK_ERROR', 'Cannot reach the Sieve backend. Is it running?', 0),
+    );
+    renderPage();
+    await uploadFile();
+    await userEvent.click(await screen.findByRole('button', DELETE_BUTTON));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the Sieve backend');
+    expect(screen.getByText('Rows')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['SESSION_EXPIRED', 410, 'This session has expired. Please upload your file again.'],
+    ['SESSION_NOT_FOUND', 404, 'This session does not exist or was deleted.'],
+  ])('forgets a saved session the backend answers %s for', async (code, status, message) => {
+    window.sessionStorage.setItem('sieve.sessionId', SESSION_ID);
+    mockApi.getSession.mockRejectedValueOnce(new ApiError(code, message, status));
+    renderPage(SESSION_ID);
+    expect(await screen.findByText(message)).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(window.sessionStorage.getItem('sieve.sessionId')).toBeNull();
+    expect(mockApi.getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the page when the session was already gone at delete time', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mockApi.deleteSession.mockRejectedValueOnce(
+      new ApiError('SESSION_NOT_FOUND', 'This session does not exist or was deleted.', 404),
+    );
+    renderPage();
+    await uploadFile();
+    await userEvent.click(await screen.findByRole('button', DELETE_BUTTON));
+    expect(await screen.findByText(/does not exist or was deleted/)).toHaveAttribute(
+      'role',
+      'status',
+    );
+    expect(screen.queryByText('Rows')).toBeNull();
+    expect(window.sessionStorage.getItem('sieve.sessionId')).toBeNull();
   });
 });
