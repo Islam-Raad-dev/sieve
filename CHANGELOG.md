@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+
+- Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
+  pipeline, metadata, and experiment record. Checks cover transformed feature order and
+  groups, target and positive-label consistency, and the dataset fingerprint and temporary
+  split during reconstruction.
+- Added new-lead schema and numeric validation, controlled transformation and prediction
+  failures, and binary probability checks. Relative scores rank in descending raw-score
+  order, with exact ties broken by input position and duplicate leads retained.
+- Added global and local grouped SHAP explanations with causal disclaimers, SHAP output
+  validation, and an optional-factor fallback that keeps rankings available and logs a
+  fixed message.
+- Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
+  and grouped additivity against the model margin. Backend and scripts Ruff checks passed.
+
 ## 2026-11-30: Setup and data-quality report (T-011, T-012)
 - Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
   non-binary target, small or rare outcome class, missing/empty/constant columns, duplicate rows
