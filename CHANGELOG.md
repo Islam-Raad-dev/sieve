@@ -13,7 +13,10 @@
   validation, and an optional-factor fallback that keeps rankings available and logs a
   fixed message.
 - Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
-  and grouped additivity against the model margin. Backend and scripts Ruff checks passed.
+  and grouped additivity against the model margin.
+- Verified the full backend suite after synchronization with `main`: 348 passed,
+  2 xfailed (T-016 and T-030), and one existing deprecation warning. Backend and
+  scripts Ruff checks passed.
 
 ## 2026-11-30: Leakage and personal-data detection (T-013)
 - Added: the quality report flags suspected leakage (a column that predicts the outcome almost

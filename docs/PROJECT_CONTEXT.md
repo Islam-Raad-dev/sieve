@@ -197,13 +197,16 @@ jobs, and Explain and Score page integration are pending.
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
   grouped SHAP services for T-025 and T-027.
-- **Tests before synchronization:** Full backend suite: 295 passed, 4 expected failures,
-  and one existing Starlette/httpx deprecation warning. Backend and scripts Ruff passed.
-  Read-only saved-run scoring and explanation checks passed.
-- **Synchronization:** Integrated the incoming T-013 changes from PR #9 into the pending
-  merge, resolved the changelog conflict, and verified that all eight A4 source and test
-  files remain unchanged relative to the approved A4 commit.
-- **Next step:** Complete the merge, verify the combined backend, and open the A4 PR.
+- **Tests before synchronization:** Full backend suite: 295 passed, 4 xfailed.
+  Backend and scripts Ruff passed. Read-only saved-run scoring and explanation checks passed.
+- **Synchronization:** Merged `origin/main` at `58f9187` into `kareem.dev` (`c090fc7`),
+  preserved the incoming T-013 changes, resolved the changelog conflict, and verified
+  that all eight A4 source and test files remained unchanged.
+- **Tests after synchronization:** Full backend suite: 348 passed, 2 xfailed
+  (T-016 and T-030), and one existing Starlette/httpx deprecation warning in 66.50s.
+  Pytest and backend/scripts Ruff both exited with code 0. The working tree remained
+  clean, and the Git diff whitespace check passed.
+- **Next step:** Push `kareem.dev` and open the A4 pull request into `main` for review.
 - **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
   and API, agent, job, and frontend integration remain pending.
 
