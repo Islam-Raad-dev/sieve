@@ -143,6 +143,27 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
     if config.k is not None and config.k > len(dataframe):
         raise ValidationFailed("The request is invalid: k must not exceed the row count.")
 
+    for field in ("group_column", "time_column"):
+        split_column = getattr(config, field)
+        if split_column is None:
+            continue
+        if split_column not in dataframe.columns:
+            raise ValidationFailed(f"The request is invalid: {field} must name a dataset column.")
+        if split_column == config.target_column:
+            raise ValidationFailed(
+                f"The request is invalid: {field} must not be the target_column."
+            )
+        # [ASSUMPTION] A split column is not also a model input (to confirm with A2).
+        if split_column in config.confirmed_features:
+            raise ValidationFailed(
+                f"The request is invalid: {field} must not be in confirmed_features."
+            )
+    if config.group_column is not None and config.time_column is not None:
+        raise ValidationFailed(
+            "The request is invalid: group_column and time_column cannot be combined yet; "
+            "choose one."
+        )
+
     response = SessionConfigResponse(
         **config.model_dump(exclude={"positive_label"}),
         positive_label=positive_label,

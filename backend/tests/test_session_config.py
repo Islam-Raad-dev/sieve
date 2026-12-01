@@ -149,3 +149,71 @@ def test_boolean_target_infers_true_as_positive_label(client):
 
     assert response.status_code == 200, response.text
     assert response.json()["positive_label"] == "True"
+
+
+# --- optional split columns (group_column, time_column) ---------------------------------
+def test_split_columns_default_to_none(client, session_id):
+    response = _put_config(client, session_id, _config())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["group_column"] is None
+    assert response.json()["time_column"] is None
+    assert client.app.state.sieve.store.load(session_id).config["group_column"] is None
+
+
+def test_request_without_split_fields_matches_old_shape(client, session_id):
+    config = _config()
+    assert "group_column" not in config and "time_column" not in config
+
+    response = _put_config(client, session_id, config)
+
+    assert response.status_code == 200, response.text
+    assert set(response.json()) == set(config) | {
+        "acknowledged_warnings",
+        "group_column",
+        "time_column",
+        "session_id",
+        "updated_at",
+    }
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [{"group_column": "account_id"}, {"time_column": "created_at"}],
+)
+def test_valid_split_column_is_saved_and_returned(client, session_id, updates):
+    response = _put_config(client, session_id, _config(**updates))
+
+    assert response.status_code == 200, response.text
+    field, column = next(iter(updates.items()))
+    assert response.json()[field] == column
+    other = ({"group_column", "time_column"} - {field}).pop()
+    assert response.json()[other] is None
+
+    raw = json.loads(
+        client.app.state.sieve.store.resolve_in_session(session_id, "session.json").read_text()
+    )
+    assert raw["config"][field] == column
+    assert raw["config"] == response.json()
+
+
+@pytest.mark.parametrize("field", ["group_column", "time_column"])
+@pytest.mark.parametrize(
+    "value",
+    ["not_a_column", "converted", "industry", "", "x" * 257],
+    ids=["unknown", "target", "confirmed_feature", "empty", "too_long"],
+)
+def test_invalid_split_column_is_rejected(client, session_id, field, value):
+    response = _put_config(client, session_id, _config(**{field: value}))
+
+    _assert_error(response)
+    assert client.app.state.sieve.store.load(session_id).config is None
+
+
+def test_group_and_time_columns_cannot_be_combined(client, session_id):
+    response = _put_config(
+        client, session_id, _config(group_column="account_id", time_column="created_at")
+    )
+
+    _assert_error(response)
+    assert "cannot be combined" in response.json()["error"]["message"]
