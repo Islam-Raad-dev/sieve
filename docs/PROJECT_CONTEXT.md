@@ -99,12 +99,13 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 - **Tests:** `cd backend; .venv/bin/python -m pytest`: 273 passed, 2 xfailed (T-016, T-030);
   `ruff check . ../scripts` clean. `cd frontend; npm test`: 51 passed; `npm run lint` and
   `npm run build` passed. Manual check against the real backend (Heba, 2026-12-02): upload,
-  reload, delete, error messages, plain-text `<script>` all passed.
+  reload, delete, error messages, plain-text `<script>`; after the fixes, the delete confirmation,
+  expired/deleted session messages and one-column rejection. All passed.
 - **Files changed:** `backend/app/{schemas/workflow.py,tools/builtin.py,data/upload.py,
   api/v1/sessions.py}`, `backend/tests/{test_session_config,test_api}.py`, `docs/openapi.json`,
   `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`, this file.
-- **Next step:** Re-check by hand the delete confirmation and the expired-session message; merge
-  PR #10; then T-014 (acknowledgement and override recording).
+- **Next step:** Get PR #10 reviewed and merged; then T-014 (acknowledgement and override
+  recording).
 - **Open issues:** `[ASSUMPTION]` a split column may not also be a confirmed feature (confirm
   with A2). `app/core/export.py` (A6) and `app/ml/train.py` (A3) still parse the stored dataset
   with `parse_csv`, so a damaged dataset there gives an upload-style error, not
