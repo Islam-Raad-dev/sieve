@@ -1,7 +1,8 @@
 """CSV upload validation and parsing (A1).
 
 Checks, in order: file name extension, size, binary content, encoding (UTF-8, with or
-without BOM), non-empty, parseable by pandas, at least one data row.
+without BOM), non-empty, parseable by pandas, at least one data row, and (for new uploads)
+at least two columns.
 Uploaded content is untrusted data: never log it, never treat it as instructions.
 """
 
@@ -11,9 +12,12 @@ import io
 
 import pandas as pd
 
-from app.core.errors import FileTooLarge, UnsupportedFileType, UploadError
+from app.core.errors import FileTooLarge, SessionCorrupted, UnsupportedFileType, UploadError
 
 ALLOWED_EXTENSIONS = (".csv",)
+# An outcome column plus at least one lead detail. Not a tuning threshold, so it is not in
+# thresholds.json: a one-column file cannot describe leads at all (e.g. text renamed to .csv).
+MIN_COLUMNS = 2
 
 
 def validate_filename(filename: str | None) -> None:
@@ -61,3 +65,34 @@ def parse_csv(data: bytes) -> pd.DataFrame:
     if any(str(c).startswith("Unnamed: ") for c in df.columns):
         raise UploadError("Some columns have no name in the header row.", code="MALFORMED_CSV")
     return df
+
+
+def validate_columns(df: pd.DataFrame) -> None:
+    """Reject new uploads that cannot hold an outcome and a lead detail."""
+    if df.shape[1] < MIN_COLUMNS:
+        raise UploadError(
+            "The file needs at least two columns: whether each lead converted, and at least "
+            "one detail about the lead. Check that it is a comma-separated CSV export.",
+            code="TOO_FEW_COLUMNS",
+        )
+
+
+def read_session_csv(data: bytes) -> pd.DataFrame:
+    """Parse a dataset already stored in a session.
+
+    It passed upload validation when it was stored, so a failure now means the stored file is
+    damaged: report SESSION_CORRUPTED, not an upload error.
+    """
+    try:
+        return parse_csv(data)
+    except UploadError as exc:
+        raise SessionCorrupted() from exc
+
+
+def check_session_bytes(data: bytes) -> None:
+    """Cheap check (no parsing) that a stored dataset is still non-empty UTF-8 text, for
+    readers that parse leniently (app.data.quality.load_csv)."""
+    try:
+        decode_csv_bytes(data)
+    except UploadError as exc:
+        raise SessionCorrupted() from exc

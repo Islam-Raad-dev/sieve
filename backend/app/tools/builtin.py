@@ -18,7 +18,7 @@ from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
-from app.data.upload import parse_csv
+from app.data.upload import check_session_bytes, read_session_csv
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Severity
 from app.schemas.session import DatasetInspection
@@ -71,7 +71,7 @@ class ScoreInput(SessionInput):
 def _inspect_dataset(ctx: ToolContext, inp: SessionInput) -> DatasetInspection:
     path = ctx.store.dataset_path(inp.session_id)
     data = path.read_bytes()
-    df: pd.DataFrame = parse_csv(data)
+    df: pd.DataFrame = read_session_csv(data)
     return inspect_dataframe(df, file_size_bytes=len(data))
 
 
@@ -98,7 +98,7 @@ def _label_matches(value: object, label: str) -> bool:
 def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResponse:
     dataset_path = ctx.store.dataset_path(inp.session_id)
     data = dataset_path.read_bytes()
-    dataframe = parse_csv(data)
+    dataframe = read_session_csv(data)
     config = inp.config
 
     if config.target_column not in dataframe.columns:
@@ -194,6 +194,7 @@ def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     metadata = ctx.store.load(inp.session_id)
     data = ctx.store.dataset_path(inp.session_id).read_bytes()
     # Uploads are comma-separated (app.data.upload.parse_csv), so do not sniff here.
+    check_session_bytes(data)
     loaded = load_csv(data, delimiter=",")
     df = loaded.dataframe
     findings = load_findings(loaded)
