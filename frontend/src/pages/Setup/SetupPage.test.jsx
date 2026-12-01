@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
 import { api, ApiError } from '../../api/client.js';
 import mockSession from '../../api/mocks/session.json';
-import SetupPage, { toConfigRequest } from './SetupPage.jsx';
+import SetupPage, { piiColumns, toConfigRequest } from './SetupPage.jsx';
 
 vi.mock('../../api/client.js', async (importOriginal) => {
   const original = await importOriginal();
@@ -44,12 +44,14 @@ describe('SetupPage', () => {
     expect(options).toEqual(COLUMNS);
   });
 
-  it('confirms every non-target column by default and lets the user untick one', async () => {
+  it('confirms every non-target, non-personal column by default and lets the user untick one', async () => {
     renderPage();
     await fillRequired();
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes).toHaveLength(COLUMNS.length - 1);
-    expect(boxes.every((b) => b.checked)).toBe(true);
+    expect(boxes.filter((b) => !b.checked)).toEqual([
+      screen.getByRole('checkbox', { name: 'notes (personal data)' }),
+    ]);
     expect(screen.queryByRole('checkbox', { name: 'converted' })).toBeNull();
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'lead_id' }));
@@ -61,12 +63,29 @@ describe('SetupPage', () => {
     expect(body.positive_label).toBeNull();
     expect(body.confirmed_features).not.toContain('lead_id');
     expect(body.confirmed_features).not.toContain('converted');
-    expect(body.confirmed_features).toHaveLength(COLUMNS.length - 2);
+    expect(body.confirmed_features).not.toContain('notes');
+    expect(body.confirmed_features).toHaveLength(COLUMNS.length - 3);
     expect(await screen.findByRole('status')).toHaveTextContent('Setup saved');
     expect(screen.getByRole('link', { name: 'Check data quality' })).toHaveAttribute(
       'href',
       '/quality',
     );
+  });
+
+  it('lets the user opt a personal-data column back in', async () => {
+    renderPage();
+    await fillRequired();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'notes (personal data)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+    expect(api.putConfig.mock.calls[0][1].confirmed_features).toContain('notes');
+  });
+
+  it('still works when the personal-data check fails, and says so', async () => {
+    api.getQuality.mockRejectedValueOnce(new ApiError('HTTP_ERROR', 'Server error.', 500));
+    renderPage();
+    await fillRequired();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not check for personal data');
+    expect(screen.getAllByRole('checkbox').every((b) => b.checked)).toBe(true);
   });
 
   it('sends the positive label and K', async () => {
@@ -129,5 +148,19 @@ describe('toConfigRequest', () => {
       primary_metric: 'pr_auc',
       k: null,
     });
+  });
+});
+
+describe('piiColumns', () => {
+  it('returns only columns with a LIKELY_PII finding', () => {
+    const report = {
+      findings: [
+        { code: 'LIKELY_PII', column: 'email' },
+        { code: 'HIGH_CARDINALITY', column: 'lead_id' },
+        { code: 'LIKELY_PII', column: null },
+      ],
+    };
+    expect(piiColumns(report)).toEqual(['email']);
+    expect(piiColumns(null)).toEqual([]);
   });
 });

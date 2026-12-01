@@ -8,6 +8,8 @@
   "high_cardinality_unique_ratio": 0.5,
   "high_cardinality_max_unique": 100,
   "severe_imbalance_minority_ratio": 0.05,
+  "leakage_single_feature_auc": 0.95,
+  "pii_value_match_fraction": 0.3,
   "max_upload_mb": 50,
   "session_expiry_hours": 72
 }

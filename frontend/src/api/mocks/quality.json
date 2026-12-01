@@ -3,6 +3,15 @@
   "can_continue": true,
   "findings": [
     {
+      "id": "LEAKAGE_POST_OUTCOME_NAME:deal_stage",
+      "severity": "WARNING",
+      "code": "LEAKAGE_POST_OUTCOME_NAME",
+      "title": "May be known only after the outcome",
+      "message": "The name of this column suggests it is updated after a lead is won or lost. Check that it is known at the prediction moment.",
+      "column": "deal_stage",
+      "details": {}
+    },
+    {
       "id": "HIGH_CARDINALITY:lead_id",
       "severity": "WARNING",
       "code": "HIGH_CARDINALITY",
@@ -40,6 +49,15 @@
         "pct": 5.33,
         "threshold": 0.3
       }
+    },
+    {
+      "id": "LIKELY_PII:notes",
+      "severity": "INFO",
+      "code": "LIKELY_PII",
+      "title": "Personal data",
+      "message": "This column holds free text, which often contains personal details. It is left out of the model by default.",
+      "column": "notes",
+      "details": {}
     }
   ],
   "thresholds": {
@@ -49,6 +67,8 @@
     "missing_fraction_blocker": 0.95,
     "high_cardinality_unique_ratio": 0.5,
     "high_cardinality_max_unique": 100,
-    "severe_imbalance_minority_ratio": 0.05
+    "severe_imbalance_minority_ratio": 0.05,
+    "leakage_single_feature_auc": 0.95,
+    "pii_value_match_fraction": 0.3
   }
 }

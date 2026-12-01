@@ -26,11 +26,18 @@ export function toConfigRequest(form) {
   };
 }
 
+/** Columns the quality report flags as personal data (FR-006). Exported for tests. */
+export function piiColumns(report) {
+  if (!report) return [];
+  return report.findings.filter((f) => f.code === 'LIKELY_PII' && f.column).map((f) => f.column);
+}
+
 /**
  * Step 2 form (A1, T-011): target, positive label, prediction moment, confirmed features,
  * primary metric, and K. Column names come from the dataset and are shown as plain text.
+ * Columns flagged as personal data (`personal`) start unticked (T-013).
  */
-function SetupForm({ sessionId, columns }) {
+function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
   const [form, setForm] = useState({
     target_column: '',
     positive_label: '',
@@ -45,12 +52,14 @@ function SetupForm({ sessionId, columns }) {
 
   function chooseTarget(event) {
     const target = event.target.value;
-    // Every other column starts confirmed; the user unticks the ones not to use.
+    // Every other column starts confirmed except personal data; the user adjusts the rest.
     setForm((f) => ({
       ...f,
       target_column: target,
       positive_label: '',
-      confirmed_features: target ? columns.filter((c) => c !== target) : [],
+      confirmed_features: target
+        ? columns.filter((c) => c !== target && !personal.includes(c))
+        : [],
     }));
   }
 
@@ -141,12 +150,22 @@ function SetupForm({ sessionId, columns }) {
                       onChange={() => toggleFeature(c)}
                     />{' '}
                     {c}
+                    {personal.includes(c) ? <span className="muted"> (personal data)</span> : null}
                   </label>
                 ))}
               </div>
               <small>
                 {form.confirmed_features.length} of {features.length} columns selected.
+                {personal.length
+                  ? ' Columns that look like personal data are left out by default.'
+                  : null}
               </small>
+              {personalCheckFailed ? (
+                <small role="alert">
+                  Sieve could not check for personal data. Untick names, emails, phone numbers, and
+                  notes yourself.
+                </small>
+              ) : null}
             </>
           ) : (
             <small>Choose the outcome column first.</small>
@@ -196,14 +215,24 @@ function SetupForm({ sessionId, columns }) {
 SetupForm.propTypes = {
   sessionId: PropTypes.string.isRequired,
   columns: PropTypes.arrayOf(PropTypes.string).isRequired,
+  personal: PropTypes.arrayOf(PropTypes.string).isRequired,
+  personalCheckFailed: PropTypes.bool,
 };
 
 function SetupLoader({ sessionId }) {
   const session = useApi(() => api.getSession(sessionId), [sessionId]);
+  // The quality report flags personal-data columns; if it fails, the form still works.
+  const quality = useApi(() => api.getQuality(sessionId), [sessionId]);
+  if (quality.loading) return <LoadingState label="Checking for personal data" />;
   return (
     <ApiStates result={session}>
       {(data) => (
-        <SetupForm sessionId={sessionId} columns={data.inspection.column_info.map((c) => c.name)} />
+        <SetupForm
+          sessionId={sessionId}
+          columns={data.inspection.column_info.map((c) => c.name)}
+          personal={piiColumns(quality.data)}
+          personalCheckFailed={Boolean(quality.error)}
+        />
       )}
     </ApiStates>
   );

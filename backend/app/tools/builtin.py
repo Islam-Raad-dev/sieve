@@ -15,7 +15,9 @@ from app.core.errors import ValidationFailed
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data.inspection import inspect_dataframe
-from app.data.quality import assess_quality, load_csv, load_findings
+from app.data.leakage import detect_leakage
+from app.data.pii import detect_pii
+from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
 from app.data.upload import parse_csv
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Severity
@@ -162,6 +164,8 @@ QUALITY_THRESHOLD_KEYS = (
     "high_cardinality_unique_ratio",
     "high_cardinality_max_unique",
     "severe_imbalance_minority_ratio",
+    "leakage_single_feature_auc",
+    "pii_value_match_fraction",
 )
 
 
@@ -170,14 +174,25 @@ def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     data = ctx.store.dataset_path(inp.session_id).read_bytes()
     # Uploads are comma-separated (app.data.upload.parse_csv), so do not sniff here.
     loaded = load_csv(data, delimiter=",")
-    target: str | None = None
-    features: list[str] = []
-    if metadata.config is not None:
+    df = loaded.dataframe
+    findings = load_findings(loaded)
+    if metadata.config is None:
+        findings += assess_quality(df, None, ctx.thresholds)
+        findings += detect_pii(df, ctx.thresholds)
+    else:
         config = SessionConfigResponse.model_validate(metadata.config)
-        target, features = config.target_column, config.confirmed_features
-    findings = load_findings(loaded) + assess_quality(
-        loaded.dataframe, target, ctx.thresholds, features
-    )
+        features = config.confirmed_features
+        findings += assess_quality(df, config.target_column, ctx.thresholds, features)
+        findings += detect_pii(df, ctx.thresholds, features)
+        findings += detect_leakage(
+            df,
+            config.target_column,
+            config.prediction_moment,
+            ctx.thresholds,
+            # Check only the confirmed features; with none confirmed, check every column.
+            features or None,
+        )
+    findings = sort_findings(findings)
     return QualityReport(
         session_id=inp.session_id,
         can_continue=not any(f.severity == Severity.BLOCKER for f in findings),
@@ -247,7 +262,8 @@ def build_registry() -> ToolRegistry:
     reg.register(
         ToolSpec(
             "assess_quality",
-            "Data-quality findings (BLOCKER/WARNING/INFO) and whether the workflow can continue.",
+            "Data-quality, leakage, and personal-data findings (BLOCKER/WARNING/INFO) and "
+            "whether the workflow can continue.",
             SessionInput,
             QualityReport,
             _assess_quality,

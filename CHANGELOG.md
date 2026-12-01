@@ -15,11 +15,20 @@
 - Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
   and grouped additivity against the model margin. Backend and scripts Ruff checks passed.
 
-## 2026-11-30: Setup and data-quality report (T-011, T-012)
+## 2026-11-30: Leakage and personal-data detection (T-013)
+- Added: the quality report flags suspected leakage (a column that predicts the outcome almost
+  perfectly, post-outcome names such as stage or won/lost, contact activity when predicting
+  before contact) and likely personal data (names, emails, phones, addresses, notes).
+- Added: thresholds `leakage_single_feature_auc` (0.95) and `pii_value_match_fraction` (0.3).
+- Updated: the Setup page leaves personal-data columns unticked by default.
+- Verified: backend 246 passed, 2 xfailed; frontend 46 passed; lint, ruff, and build passed.
+
+## 2026-11-30: Setup and data-quality report (T-011, T-012, merged in PR #8)
 - Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
-  non-binary target, small or rare outcome class, missing/empty/constant columns, duplicate rows
-  and IDs, placeholder values, numbers/dates stored as text, infinite values, similar labels,
-  high cardinality, unreadable bytes, skipped lines). `can_continue` is false if any BLOCKER exists.
+  non-binary target, outcome column not found, small or rare outcome class,
+  missing/empty/constant columns, duplicate rows and IDs, placeholder values, numbers/dates
+  stored as text, infinite values, similar labels, high cardinality, unreadable bytes, skipped
+  lines). `can_continue` is false if any BLOCKER exists.
 - Updated: Setup page picks the outcome column from the dataset and lets the user set the
   converted value and confirm features; Quality page shows each finding's column and counts.
 - Verified: backend 193 passed, 4 xfailed; frontend 43 passed; lint, ruff, and build passed.
