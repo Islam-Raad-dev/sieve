@@ -59,9 +59,9 @@ call (T-030/T-031).
 | T-022 | Calibration report and display | A3 | NOT_STARTED | SHOULD | T-021 | FR-014, FR-017 | 3 | UNASSIGNED | UNASSIGNED | Brier + curve; uncalibrated → relative score | pytest + Vitest |
 | T-023 | Model comparison endpoint + Models page | A3 | NOT_STARTED | MUST | T-020, T-021 | FR-015, AC-007 | 3 | UNASSIGNED | UNASSIGNED | Baselines always shown | pytest + Vitest |
 | T-024 | TabPFN spike incl. license, version, limits | A3 | NOT_STARTED | SHOULD | T-019 | FR-012 | 3 | UNASSIGNED | UNASSIGNED | Runs or is skipped with reason; license recorded | Spike notes in PROJECT_CONTEXT.md |
-| T-025 | SHAP global + local explanations | A4 | NOT_STARTED | MUST | T-020 | FR-016, AC-008 | 5 | UNASSIGNED | UNASSIGNED | Disclaimer always present | pytest |
+| T-025 | SHAP global + local explanations | A4 | IN_PROGRESS | MUST | T-020 | FR-016, AC-008 | 5 | Kareem | UNASSIGNED | Disclaimer always present | Local LR v1.0 global/local grouped SHAP implemented and verified; XGBoost and API/tool integration pending |
 | T-026 | Explain page | A4 | NOT_STARTED | MUST | T-025 | FR-016 | 2 | UNASSIGNED | UNASSIGNED | Global + local views | Vitest |
-| T-027 | New-lead scoring + ranking backend | A4 | NOT_STARTED | MUST | T-020 | FR-017 | 5 | UNASSIGNED | UNASSIGNED | Schema/version checked; relative vs calibrated labelled | pytest |
+| T-027 | New-lead scoring + ranking backend | A4 | IN_PROGRESS | MUST | T-020 | FR-017 | 5 | Kareem | UNASSIGNED | Schema/version checked; relative vs calibrated labelled | Local LR v1.0 relative scoring, artifact/schema validation, deterministic ranking and SHAP factors verified; XGBoost, calibration and API/tool integration pending |
 | T-028 | Score page + ranking table | A4 | NOT_STARTED | MUST | T-027 | FR-017 | 3 | UNASSIGNED | UNASSIGNED | Ranking shown with factors | Vitest |
 | T-029 | Tool registry completion (wire all tools to services) | A5 | NOT_STARTED | MUST | T-012..T-027 | NFR-001, FR-020 | 3 | UNASSIGNED | UNASSIGNED | Every endpoint goes through the registry | pytest |
 | T-030 | LLM input builder: field allowlist, small-group suppression, injection-safe quoting | A5 | NOT_STARTED | MUST | T-005 | NFR-003, NFR-004, AC-010 | 3 | UNASSIGNED | UNASSIGNED | PII fixture values never appear | Remove xfail; pytest |

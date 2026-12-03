@@ -90,7 +90,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## Last session
+## A1 session (2026-11-30)
 - **Date / author:** 2026-11-30, Heba (area A1, branch `heba.dev`).
 - **Done:** T-013. `backend/app/data/leakage.py`: one WARNING per suspected column (single-column
   ROC-AUC at or above `leakage_single_feature_auc`, post-outcome names, contact activity when the
@@ -114,6 +114,101 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
   with the team). AC-005's UCI `duration` case is covered by a synthetic `duration` column only.
   A leakage finding appears only after the setup is saved, and the Setup page cannot reload a
   saved setup (no `GET /config`), so unticking a leaky column means filling in the setup again.
+
+## A4 local backend (T-025, T-027)
+
+The deterministic Python services implement local scoring and explanations for saved
+Logistic Regression v1.0 runs with `relative` scores. API, tool and agent wiring, background
+jobs, and Explain and Score page integration are pending.
+
+### Supported artifacts and validation
+
+- The loader supports `RunMetadata` and `ExperimentRecord` schema version 1 and the fitted
+  temporary `ColumnTransformer` layout. Numeric columns use median imputation and scaling.
+  Categorical columns use string conversion, constant imputation, and one-hot encoding
+  with unknown categories ignored by the encoder.
+- Before loading binaries, the loader checks model version, run identity, ordered input schema,
+  score type, seed, and consistency of the saved target and positive label. It checks fitted
+  class order `[0, 1]`, feature dimensions, and the ordered transformed feature names and groups
+  against the fitted pipeline. Joblib binaries must come from trusted training storage.
+- Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
+  balance. Exact original row identity requires persisted indices or stable row references.
+
+### Scoring
+
+- New leads must supply the saved model's required input columns. The service uses the fitted
+  pipeline in transform-only mode. Invalid numeric text and infinities are rejected.
+  Supported missing values pass to the fitted imputer. Extra columns are ignored and reported
+  as `EXTRA_COLUMN` (INFO). Unseen categories produce `UNSEEN_CATEGORY` (WARNING).
+  Columns with more than 50% missing values produce `HIGH_MISSING` (WARNING).
+- The service validates transformed dimensions and binary prediction shape, finiteness,
+  range, and row sums. It returns raw class-1 model outputs labeled `relative_score` and sorts
+  them in descending order. Exact ties use the original input position. Distinct near-equal
+  scores retain raw-score ordering, and duplicate leads retain their own positions and ranks.
+- By default, the service attempts factors for the top 20 ranked leads, with up to three
+  factors per lead. It selects signed grouped contributions by absolute magnitude, with
+  feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
+  Factor failures preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a
+  fixed message without exception details.
+
+### Explainability and errors
+
+- Global importance is the mean absolute grouped SHAP contribution. Encoding-level
+  contributions are summed back to their original input feature, and local contributions retain
+  their signs. The LR base value and contributions are in log-odds. The local score is the
+  uncalibrated raw class-1 model output.
+- Standalone global and local explanations use reconstructed validation data. The local
+  `row_index` is a zero-based position within that validation set. Scoring factors explain new
+  leads using the same validation background. The service samples up to 100 background rows
+  and 500 global explanation rows using the saved seed. The global plot and local contribution
+  list each show up to 10 features. Both public explanations include `CAUSAL_DISCLAIMER`.
+- The runtime checks SHAP dimensions, finite contributions, a finite scalar base value, and
+  preservation of each row's contribution sum after grouping. Regression tests separately
+  verify that the base value plus the complete grouped sum before truncation matches
+  `decision_function` within `atol=1e-6` and `rtol=0`.
+- Invalid requests raise `ValidationFailed`. Incompatible artifacts and invalid transformation,
+  prediction, or explanation results raise `SessionCorrupted`. Library exceptions at these
+  boundaries are translated to fixed messages with their underlying exception chain suppressed.
+
+### Verification
+
+- Independently verified 102 A4 cases and 19 A3 training regression cases for 121 combined
+  passes. The run reported one existing Starlette/`httpx` deprecation warning. Ruff passed
+  across the backend and scripts.
+- A read-only saved-run smoke check verified LR v1.0 compatibility with seven original
+  features and 23 transformed features. Three scored leads retained duplicates, ranked
+  correctly with relative scores, and returned optional SHAP factors. Global and local
+  explanations passed, including public base-value and model-score consistency, grouped
+  additivity across three validation rows, both causal disclaimers, and rejection of an
+  invalid local row position.
+
+### Pending integration
+
+- A2/A3 need persisted split indices or stable row references tied to the dataset fingerprint
+  and training run, historical split configuration for group and time split integration, and
+  compatibility with the final preprocessing and feature metadata contracts.
+- A3 needs XGBoost and TreeExplainer integration, a calibration artifact and inference
+  contract, and an agreed selected-model source to replace the temporary latest-run assumption.
+- Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
+  safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
+
+## Last session
+
+- **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
+- **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
+  grouped SHAP services for T-025 and T-027.
+- **Tests before synchronization:** Full backend suite: 295 passed, 4 xfailed.
+  Backend and scripts Ruff passed. Read-only saved-run scoring and explanation checks passed.
+- **Synchronization:** Merged `origin/main` at `58f9187` into `kareem.dev` (`c090fc7`),
+  preserved the incoming T-013 changes, resolved the changelog conflict, and verified
+  that all eight A4 source and test files remained unchanged.
+- **Tests after synchronization:** Full backend suite: 348 passed, 2 xfailed
+  (T-016 and T-030), and one existing Starlette/httpx deprecation warning in 66.50s.
+  Pytest and backend/scripts Ruff both exited with code 0. The working tree remained
+  clean, and the Git diff whitespace check passed.
+- **Next step:** Push `kareem.dev` and open the A4 pull request into `main` for review.
+- **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
+  and API, agent, job, and frontend integration remain pending.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

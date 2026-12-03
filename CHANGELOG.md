@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+
+- Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
+  pipeline, metadata, and experiment record. Checks cover transformed feature order and
+  groups, target and positive-label consistency, and the dataset fingerprint and temporary
+  split during reconstruction.
+- Added new-lead schema and numeric validation, controlled transformation and prediction
+  failures, and binary probability checks. Relative scores rank in descending raw-score
+  order, with exact ties broken by input position and duplicate leads retained.
+- Added global and local grouped SHAP explanations with causal disclaimers, SHAP output
+  validation, and an optional-factor fallback that keeps rankings available and logs a
+  fixed message.
+- Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
+  and grouped additivity against the model margin.
+- Verified the full backend suite after synchronization with `main`: 348 passed,
+  2 xfailed (T-016 and T-030), and one existing deprecation warning. Backend and
+  scripts Ruff checks passed.
+
 ## 2026-11-30: Leakage and personal-data detection (T-013)
 - Added: the quality report flags suspected leakage (a column that predicts the outcome almost
   perfectly, post-outcome names such as stage or won/lost, contact activity when predicting
