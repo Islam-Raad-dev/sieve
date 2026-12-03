@@ -8,10 +8,9 @@ export default function Layout() {
   return (
     <div className="shell">
       <header className="topbar">
-        <NavLink to="/" className="brand">
-          Sieve
+        <NavLink to="/" className="brand" aria-label="Sieve dashboard">
+          <img src="/sieve-logo.png" alt="Sieve — Lead-conversion intelligence" />
         </NavLink>
-        <span className="muted">Lead-conversion intelligence</span>
         {USE_MOCKS ? <span className="badge mock">Mock data</span> : null}
       </header>
       <nav aria-label="Workflow" className="sidenav">

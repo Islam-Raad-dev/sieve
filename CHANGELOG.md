@@ -8,6 +8,94 @@
   Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
   metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
   `ExperimentRecord`.
+## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+
+- Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
+  pipeline, metadata, and experiment record. Checks cover transformed feature order and
+  groups, target and positive-label consistency, and the dataset fingerprint and temporary
+  split during reconstruction.
+- Added new-lead schema and numeric validation, controlled transformation and prediction
+  failures, and binary probability checks. Relative scores rank in descending raw-score
+  order, with exact ties broken by input position and duplicate leads retained.
+- Added global and local grouped SHAP explanations with causal disclaimers, SHAP output
+  validation, and an optional-factor fallback that keeps rankings available and logs a
+  fixed message.
+- Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
+  and grouped additivity against the model margin.
+- Verified the full backend suite after synchronization with `main`: 348 passed,
+  2 xfailed (T-016 and T-030), and one existing deprecation warning. Backend and
+  scripts Ruff checks passed.
+
+## 2026-11-30: Leakage and personal-data detection (T-013)
+- Added: the quality report flags suspected leakage (a column that predicts the outcome almost
+  perfectly, post-outcome names such as stage or won/lost, contact activity when predicting
+  before contact) and likely personal data (names, emails, phones, addresses, notes).
+- Added: thresholds `leakage_single_feature_auc` (0.95) and `pii_value_match_fraction` (0.3).
+- Updated: the Setup page leaves personal-data columns unticked by default.
+- Verified: backend 246 passed, 2 xfailed; frontend 46 passed; lint, ruff, and build passed.
+
+## 2026-11-30: Setup and data-quality report (T-011, T-012, merged in PR #8)
+- Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
+  non-binary target, outcome column not found, small or rare outcome class,
+  missing/empty/constant columns, duplicate rows and IDs, placeholder values, numbers/dates
+  stored as text, infinite values, similar labels, high cardinality, unreadable bytes, skipped
+  lines). `can_continue` is false if any BLOCKER exists.
+- Updated: Setup page picks the outcome column from the dataset and lets the user set the
+  converted value and confirm features; Quality page shows each finding's column and counts.
+- Verified: backend 193 passed, 4 xfailed; frontend 43 passed; lint, ruff, and build passed.
+
+## 2026-11-29: Workflow page design polish
+- Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now
+  have guided page headers and tailored glass panels, summaries, forms, and report layouts.
+- Updated: workflow layouts adapt to smaller screens while preserving existing API states and actions.
+- Verified: frontend lint passed, 30 tests passed, and the production build passed with the existing
+  Plotly large-chunk warning.
+
+## 2026-11-29: Export/report (T-034)
+- Added: `/export` now assembles a local report from session inspection, acknowledged overrides,
+  experiment records, and persisted baselines without raw dataset rows or PII columns.
+- Added: export-page Vitest coverage for loaded and unloaded sessions.
+- Verified: all 26 API tests passed, 30 frontend tests passed, Ruff/lint passed, and the frontend build passed.
+
+## 2026-11-29: Sieve logo and app-wide glass styling (T-033)
+- Added: supplied Sieve logo in the application header and workflow shell.
+- Updated: Upload, Setup, Quality, Explore, Models, Explain, Score, and Export pages share
+  consistent glass panels, frosted forms, tables, findings, and loading/error surfaces.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Glass dashboard redesign (T-033)
+- Updated: dashboard to a modern indigo-teal glassmorphism design with a gradient hero,
+  translucent bento cards, frosted navigation, and responsive workflow tiles.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Dashboard card redesign (T-033)
+- Updated: dashboard now uses a modern responsive card layout for quality, models, features,
+  ranking, system status, and workflow navigation.
+- Verified: 30 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Dashboard assembly (T-033)
+- Added: dashboard summaries for backend health, data quality, warnings, selected model, primary metric,
+  top feature names, and the new-lead ranking workflow.
+- Added: dashboard Vitest coverage for loaded and unloaded sessions.
+- Verified: 28 frontend tests passed, ESLint/Prettier passed, and the production build passed.
+
+## 2026-11-29: Session expiry cleanup (T-035)
+- Added: startup cleanup deletes expired session folders while preserving corrupted sessions.
+- Added: the frontend validates a stored session ID and clears expired or deleted sessions.
+- Verified: targeted backend expiry tests, Ruff, frontend lint, and 26 Vitest tests.
+
+## 2026-11-29: GitHub repository configuration
+- Added: CI concurrency cancellation and 20-minute job timeouts.
+- Updated: CODEOWNERS with the repository owner as fallback; area-specific assignments remain pending.
+- Documented: required `main` branch protection and status checks.
+
+## 2026-11-29: M0 dependency pinning and full verification (T-010)
+- Added: exact dependency pins in `backend/requirements.txt` and `backend/requirements-dev.txt`,
+  `frontend/package-lock.json`, and `npm ci` with caching in `.github/workflows/ci.yml`.
+- Fixed: added `"endOfLine": "auto"` to `frontend/.prettierrc.json` so Prettier passes on both
+  Windows CRLF and Linux LF checkouts.
+- Verified: backend tests (`110 passed, 6 xfailed`), Ruff, OpenAPI export (14 paths), and frontend
+  lint, unit tests (`26 passed`), and production build.
 
 ## 2026-11-28: Logistic Regression training job and baselines (T-019)
 - Added: `POST /sessions/{session_id}/train` background training job (`train_models` tool) with

@@ -17,7 +17,6 @@ def _df(name: str) -> pd.DataFrame:
     return pd.read_csv(FIXTURES / name)
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-012")
 def test_single_class_target_is_blocker():
     from app.data.quality import assess_quality
 
@@ -25,7 +24,6 @@ def test_single_class_target_is_blocker():
     assert any(f.severity == Severity.BLOCKER for f in findings)
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-012")
 def test_tiny_dataset_is_blocker():
     from app.data.quality import assess_quality
 
@@ -33,7 +31,6 @@ def test_tiny_dataset_is_blocker():
     assert any(f.severity == Severity.BLOCKER and f.code == "TOO_FEW_ROWS" for f in findings)
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-013")
 def test_leakage_detector_flags_leaky_column():
     from app.data.leakage import detect_leakage
 
@@ -43,7 +40,6 @@ def test_leakage_detector_flags_leaky_column():
     assert "deal_stage" in flagged
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-013")
 def test_pii_detector_flags_pii_columns():
     from app.data.pii import detect_pii
 

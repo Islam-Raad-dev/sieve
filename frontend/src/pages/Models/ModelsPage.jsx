@@ -5,6 +5,7 @@ import { useApi } from '../../hooks/useApi.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates, ErrorState, LoadingState } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 const fmt = (v) => (typeof v === 'number' ? v.toFixed(3) : null);
 
@@ -23,16 +24,26 @@ function Models({ sessionId }) {
 
   return (
     <>
-      <button type="button" onClick={train} disabled={job.busy}>
-        Train models
-      </button>
+      <div className="model-toolbar">
+        <div>
+          <strong>Compare on validation data</strong>
+          <span>Models are evaluated against the same primary metric and ranking baselines.</span>
+        </div>
+        <button type="button" onClick={train} disabled={job.busy}>
+          {job.busy ? 'Starting…' : 'Train models'}
+        </button>
+      </div>
       {job.busy ? <LoadingState label="Starting training…" /> : null}
       {job.error ? <ErrorState error={job.error} /> : null}
-      {job.data ? <p role="status">Training job: {job.data.status}</p> : null}
+      {job.data ? (
+        <p className="model-job-status" role="status">
+          Training job: {job.data.status}
+        </p>
+      ) : null}
       <ApiStates result={result}>
         {(cmp) => (
           <>
-            <p>
+            <p className="model-selection">
               Compared on validation data using <strong>{cmp.primary_metric}</strong>. Selected:{' '}
               <strong>{cmp.selected_model || 'none'}</strong>.
             </p>
@@ -71,7 +82,11 @@ function Models({ sessionId }) {
 export default function ModelsPage() {
   return (
     <div>
-      <h1>Models</h1>
+      <PageHeading
+        step="Step 5"
+        title="Compare models"
+        description="Evaluate candidate models against your chosen metric and baseline rankings."
+      />
       <RequireSession>{(id) => <Models sessionId={id} />}</RequireSession>
     </div>
   );

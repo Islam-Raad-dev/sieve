@@ -1,9 +1,6 @@
-# CODEOWNERS placeholder. Owners are not assigned yet (see TASKS.md).
-# When the team assigns areas, add GitHub usernames per area, for example:
-#
-# /backend/app/data/quality*      @<A1-owner>      # A1 upload, quality, leakage, PII
-# /backend/app/data/              @<A2-owner>      # A2 preprocessing, split, EDA
-# /backend/app/ml/                @<A3-owner>      # A3 models, evaluation, comparison
-# /backend/app/explain/           @<A4-owner>      # A4 explainability, scoring
-# /backend/app/agent/             @<A5-owner>      # A5 agent, LLM, tools, chat
-# /backend/app/core/  /docs/      @<A6-owner>      # A6 shell, sessions, jobs, docs, CI
+# Default review owner until area-specific GitHub usernames are assigned.
+*  @Islam-Raad-dev
+
+# Area-specific assignments are not added until each area owner confirms
+# their GitHub username (see TASKS.md). Replace the fallback above with
+# @username entries for each approved area rather than assigning branches as owners.

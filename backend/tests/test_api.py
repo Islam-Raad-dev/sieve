@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -9,13 +11,11 @@ from app.config.thresholds import get_thresholds
 from app.main import create_app
 
 STUB_CALLS = [
-    ("get", "/quality", {}),
     ("get", "/eda", {}),
     ("get", "/models", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
-    ("get", "/export", {}),
 ]
 
 
@@ -40,6 +40,16 @@ def assert_error(res, status, code=None):
     assert set(body["error"]) == {"code", "message"}
     if code:
         assert body["error"]["code"] == code
+
+
+def test_startup_deletes_expired_sessions(settings):
+    app = create_app(settings, get_thresholds())
+    store = app.state.sieve.store
+    meta = store.create(b"expired\n1\n")
+    store.save_metadata(meta.model_copy(update={"expires_at": meta.created_at - timedelta(1)}))
+
+    with TestClient(app):
+        assert not store.session_dir(meta.session_id).exists()
 
 
 def test_health_works_without_llm_or_tabpfn(client):
@@ -99,6 +109,75 @@ def test_traversal_path_never_reaches_storage(client):
     res = client.get("/api/v1/sessions/..%2Fx")
     assert res.status_code in (400, 404)
     assert set(res.json()) == {"error"}
+
+
+def test_export_report_contains_local_summary_without_raw_data(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}/export")
+    assert res.status_code == 200
+    report = res.json()
+    assert report["session_id"] == session_id
+    assert report["dataset"] == {"rows": 300, "columns": 11}
+    assert report["quality_findings"] == []
+    assert isinstance(report["user_overrides"], list)
+    assert report["model_comparison"] is None
+    assert report["limitations"]
+
+
+def test_quality_report_without_config_runs_target_free_checks(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert res.status_code == 200, res.text
+    report = res.json()
+    assert report["session_id"] == session_id
+    assert report["can_continue"] is True
+    assert report["thresholds"]["min_rows"] == get_thresholds().min_rows
+    assert all(f["column"] != "converted" for f in report["findings"])
+
+
+def test_quality_report_uses_session_target(client, session_id):
+    config = {"target_column": "converted", "prediction_moment": "after first contact"}
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert report["can_continue"] is True
+    assert not [f for f in report["findings"] if f["severity"] == "BLOCKER"]
+
+
+def test_quality_report_blocks_tiny_dataset(client, fixture_bytes):
+    files = {"file": ("tiny.csv", fixture_bytes("tiny.csv"), "text/csv")}
+    session_id = client.post("/api/v1/sessions", files=files).json()["session_id"]
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert report["can_continue"] is False
+    assert "TOO_FEW_ROWS:dataset" in {f["id"] for f in report["findings"]}
+
+
+def _upload(client, fixture_bytes, name):
+    files = {"file": (name, fixture_bytes(name), "text/csv")}
+    return client.post("/api/v1/sessions", files=files).json()["session_id"]
+
+
+def test_quality_report_flags_pii_without_config(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "pii_leads.csv")
+    res = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert res.status_code == 200, res.text
+    pii = {f["column"] for f in res.json()["findings"] if f["code"] == "LIKELY_PII"}
+    assert pii == {"full_name", "email", "phone", "notes"}
+    assert "example.com" not in res.text
+
+
+def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "leaky_leads.csv")
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert not [f for f in report["findings"] if f["code"].startswith("LEAKAGE_")]
+
+    config = {"target_column": "converted", "prediction_moment": "before the first sales call"}
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    leaky = {f["column"] for f in report["findings"] if f["code"].startswith("LEAKAGE_")}
+    assert leaky == {"converted_flag_copy", "deal_stage"}
+    assert report["can_continue"] is True  # leakage is a WARNING, never a silent pass or block
+    assert (
+        report["thresholds"]["leakage_single_feature_auc"]
+        == get_thresholds().leakage_single_feature_auc
+    )
 
 
 @pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
