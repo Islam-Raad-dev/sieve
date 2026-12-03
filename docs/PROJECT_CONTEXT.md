@@ -193,6 +193,12 @@ jobs, and Explain and Score page integration are pending.
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
 ## Last session
+- **Date / author:** 2026-11-29, Islam (area A3, branch `islam.dev`).
+- **Done:** Implemented PR-2 (T-021 evaluation protocol + T-020 XGBoost). Added pre-declared `primary_metric` and `k` validation, validation-only model selection (`select_best_model`), single-touch holdout evaluation (`SingleTouchTestEvaluator`), Precision@K split-size clamp warnings, `<session>/runs/evaluation.json`, and deterministic `XGBClassifier` (`n_jobs=1`, `tree_method="hist"`, unscaled numeric preprocessing) sharing the same split and seed as Logistic Regression. Added non-breaking `selection_basis`, `selected_for_test`, and `test_evaluation_count` fields to `ExperimentRecord`, and test-split baseline metrics. T-019 and T-020 remain `IN_PROGRESS` pending T-015/T-016 merge; T-021 is `NEEDS_REVIEW`.
+- **Tests:** Backend `.venv/bin/python -m pytest`: 123 passed, 6 xfailed; `.venv/bin/ruff check .`: All checks passed. Frontend `npm run lint`: passed; `npm test`: 6 files, 26 tests passed; `npm run build`: passed (large-chunk warning on Plotly). OpenAPI export verified (`docs/openapi.json` unchanged).
+- **Files changed:** `backend/app/ml/{evaluate,baselines,storage,train}.py`, `backend/app/schemas/experiment.py`, `backend/tests/test_ml_eval_and_xgboost.py`, `backend/tests/test_ml_train.py`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Review and merge PR-2 (`islam.dev` -> `main`), then sync `islam.dev` with `origin/main` and begin PR-3 (T-023 model comparison endpoint + Models page).
+- **Open issues:** T-010 remains `NOT_STARTED`; T-015/T-016 (A2) not merged yet (temporary adapter in `backend/app/ml/contracts.py` still in place); split storage location (`split_artifact_ref`) pending A2 confirmation; A3 reviewer unassigned.
 
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and

@@ -39,6 +39,7 @@ CALIBRATOR_FILENAME = "calibrator.joblib"
 METADATA_FILENAME = "metadata.json"
 EXPERIMENT_RECORD_FILENAME = "experiment_record.json"
 BASELINES_FILENAME = "baselines.json"
+EVALUATION_FILENAME = "evaluation.json"
 
 _MODEL_PREFIX: dict[ModelName, str] = {
     "logistic_regression": "lr",
@@ -120,6 +121,14 @@ def save_baselines_record(store: SessionStore, session_id: str, payload: dict[st
     return path
 
 
+def save_evaluation_record(store: SessionStore, session_id: str, payload: dict[str, Any]) -> Path:
+    """Persist the latest training evaluation summary at `<session>/runs/evaluation.json`."""
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
+    atomic_write_json(path, payload)
+    return path
+
+
 def load_experiment_record(store: SessionStore, session_id: str, run_id: str) -> ExperimentRecord:
     validate_run_id(run_id)
     store.load(session_id)
@@ -149,6 +158,18 @@ def load_baselines_record(store: SessionStore, session_id: str) -> dict[str, Any
         raise SessionCorrupted("The saved baselines file is damaged.") from exc
     if not isinstance(data, dict):
         raise SessionCorrupted("The saved baselines file is damaged.")
+    return data
+
+
+def load_evaluation_record(store: SessionStore, session_id: str) -> dict[str, Any]:
+    store.load(session_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SessionCorrupted("The saved evaluation record is damaged.") from exc
+    if not isinstance(data, dict):
+        raise SessionCorrupted("The saved evaluation record is damaged.")
     return data
 
 

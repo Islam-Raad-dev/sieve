@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29: Evaluation protocol and XGBoost training (T-021, T-020)
+- Added: validation-only model selection (`select_best_model`), single-touch holdout test
+  evaluation (`SingleTouchTestEvaluator`), Precision@K validation and split-size clamp warnings,
+  and `<session>/runs/evaluation.json` persistence (`T-021`).
+- Added: deterministic `XGBClassifier` training (`T-020`) sharing the same split and seed as
+  Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
+  metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
+  `ExperimentRecord`.
 ## Unreleased — Local A4 scoring and explanations (T-025, T-027)
 
 - Added local Logistic Regression v1.0 artifact validation for the saved model, fitted

@@ -1,13 +1,18 @@
-"""Evaluation metrics (A3).
+"""Evaluation protocol and metrics (A3, T-021).
 
-T-019 uses `compute_metrics` for validation metrics and baselines.
-TODO(T-021): full evaluation protocol (validation-only model selection, single-touch test-set
-evaluation guard). TODO(T-022): calibration curve and Brier calibration reporting.
+Implements:
+- `compute_metrics`: deterministic precision, recall, F1, ROC-AUC, PR-AUC, Precision@K, Brier.
+- `select_best_model`: validation-only model selection using the pre-declared primary metric.
+- `SingleTouchTestEvaluator`: enforces that the test split is evaluated at most once, for the
+  single validation-selected model, without refitting preprocessing.
+TODO(T-022): calibration curve and calibration-aware score_type updates.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from sklearn.metrics import (
@@ -19,7 +24,55 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from app.schemas.workflow import Metrics
+from app.core.errors import ValidationFailed
+from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
+
+_VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
+_MODEL_TIE_ORDER: dict[ModelName, int] = {
+    "logistic_regression": 0,
+    "xgboost": 1,
+    "tabpfn": 2,
+}
+
+
+@dataclass(frozen=True)
+class SelectionCandidate:
+    """Validation-only view of one trained model candidate (never contains test metrics)."""
+
+    run_id: str
+    model_name: ModelName
+    validation_metrics: Metrics
+
+
+@dataclass(frozen=True)
+class SelectionDecision:
+    """Outcome of validation-only model selection using the pre-declared primary metric."""
+
+    selected_run_id: str
+    selected_model: ModelName
+    primary_metric: str
+    selection_basis: str
+    candidate_scores: dict[str, float | None]
+
+
+def validate_metric_config(primary_metric: str, k: int | None) -> None:
+    """Verify primary_metric and K before training starts (FR-013)."""
+    if primary_metric not in _VALID_PRIMARY_METRICS:
+        raise ValidationFailed("The configured primary_metric is not supported.")
+    if primary_metric == PrimaryMetric.PRECISION_AT_K.value and k is None:
+        raise ValidationFailed("The request is invalid: k is required for precision_at_k.")
+    if k is not None and k < 1:
+        raise ValidationFailed("The request is invalid: k must be at least 1.")
+
+
+def k_clamp_warning(k: int | None, split_size: int, split_name: str) -> str | None:
+    """Return a user-safe warning when requested K exceeds the split row count."""
+    if k is not None and k > split_size:
+        return (
+            f"Requested K={k} exceeds the {split_name} split size ({split_size}); "
+            f"Precision@K was computed at K={split_size}."
+        )
+    return None
 
 
 def compute_metrics(
@@ -64,3 +117,95 @@ def compute_metrics(
         precision_at_k=precision_at_k,
         brier=float(brier_score_loss(y, clipped_scores)),
     )
+
+
+def select_best_model(
+    candidates: Sequence[SelectionCandidate],
+    primary_metric: str,
+) -> SelectionDecision:
+    """Select the winning model strictly from validation metrics using primary_metric.
+
+    Deterministic tie-breaking: primary_metric -> pr_auc -> roc_auc -> fixed model order.
+    """
+    if primary_metric not in _VALID_PRIMARY_METRICS:
+        raise ValidationFailed("The configured primary_metric is not supported.")
+    if not candidates:
+        raise ValidationFailed("No trained candidate models are available for selection.")
+
+    candidate_scores: dict[str, float | None] = {}
+    scored: list[tuple[tuple[float, float, float, int], SelectionCandidate]] = []
+
+    for cand in candidates:
+        primary_val = getattr(cand.validation_metrics, primary_metric)
+        candidate_scores[cand.model_name] = primary_val
+        if primary_val is None or not np.isfinite(primary_val):
+            raise ValidationFailed(
+                f"Validation metric '{primary_metric}' is unavailable for model selection."
+            )
+        pr_auc = cand.validation_metrics.pr_auc
+        roc_auc = cand.validation_metrics.roc_auc
+        key = (
+            float(primary_val),
+            float(pr_auc) if pr_auc is not None else -1.0,
+            float(roc_auc) if roc_auc is not None else -1.0,
+            -_MODEL_TIE_ORDER.get(cand.model_name, 99),
+        )
+        scored.append((key, cand))
+
+    _, winner = max(scored, key=lambda item: item[0])
+    return SelectionDecision(
+        selected_run_id=winner.run_id,
+        selected_model=winner.model_name,
+        primary_metric=primary_metric,
+        selection_basis="validation",
+        candidate_scores=candidate_scores,
+    )
+
+
+class SingleTouchTestEvaluator:
+    """Guard guaranteeing the holdout test split is evaluated at most once (FR-013)."""
+
+    def __init__(self, X_test: Any, y_test: Sequence[int]) -> None:
+        self._X_test = X_test
+        self._y_test = np.asarray(y_test, dtype=np.int64)
+        self._touch_count = 0
+        self._evaluated_run_id: str | None = None
+
+    @property
+    def touch_count(self) -> int:
+        return self._touch_count
+
+    @property
+    def evaluated_run_id(self) -> str | None:
+        return self._evaluated_run_id
+
+    @property
+    def y_test(self) -> np.ndarray:
+        return self._y_test
+
+    def evaluate_once(
+        self,
+        model: Any,
+        pipeline: Any,
+        *,
+        run_id: str,
+        k: int | None,
+        threshold: float = 0.5,
+    ) -> tuple[Metrics, list[str]]:
+        """Score the selected model on the test set once without refitting preprocessing."""
+        if self._touch_count >= 1:
+            raise RuntimeError(
+                "Test set has already been evaluated once; refusing a second test-set evaluation."
+            )
+        self._touch_count += 1
+        self._evaluated_run_id = run_id
+
+        X_test_t = pipeline.transform(self._X_test)
+        y_test_score = model.predict_proba(X_test_t)[:, -1]
+        metrics = compute_metrics(self._y_test, y_test_score, k=k, threshold=threshold)
+
+        warnings: list[str] = []
+        clamp_warn = k_clamp_warning(k, len(self._y_test), "test")
+        if clamp_warn:
+            warnings.append(clamp_warn)
+        return metrics, warnings
