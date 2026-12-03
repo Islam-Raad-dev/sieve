@@ -7,6 +7,49 @@
   consistent visual hierarchy. Added reduced-motion support.
 - Verified: frontend lint passed, 31 tests passed, and the production build passed with the existing
   Plotly large-chunk warning.
+## 2026-11-29: Evaluation protocol and XGBoost training (T-021, T-020)
+- Added: validation-only model selection (`select_best_model`), single-touch holdout test
+  evaluation (`SingleTouchTestEvaluator`), Precision@K validation and split-size clamp warnings,
+  and `<session>/runs/evaluation.json` persistence (`T-021`).
+- Added: deterministic `XGBClassifier` training (`T-020`) sharing the same split and seed as
+  Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
+  metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
+  `ExperimentRecord`.
+## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+
+- Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
+  pipeline, metadata, and experiment record. Checks cover transformed feature order and
+  groups, target and positive-label consistency, and the dataset fingerprint and temporary
+  split during reconstruction.
+- Added new-lead schema and numeric validation, controlled transformation and prediction
+  failures, and binary probability checks. Relative scores rank in descending raw-score
+  order, with exact ties broken by input position and duplicate leads retained.
+- Added global and local grouped SHAP explanations with causal disclaimers, SHAP output
+  validation, and an optional-factor fallback that keeps rankings available and logs a
+  fixed message.
+- Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
+  and grouped additivity against the model margin.
+- Verified the full backend suite after synchronization with `main`: 348 passed,
+  2 xfailed (T-016 and T-030), and one existing deprecation warning. Backend and
+  scripts Ruff checks passed.
+
+## 2026-11-30: Leakage and personal-data detection (T-013)
+- Added: the quality report flags suspected leakage (a column that predicts the outcome almost
+  perfectly, post-outcome names such as stage or won/lost, contact activity when predicting
+  before contact) and likely personal data (names, emails, phones, addresses, notes).
+- Added: thresholds `leakage_single_feature_auc` (0.95) and `pii_value_match_fraction` (0.3).
+- Updated: the Setup page leaves personal-data columns unticked by default.
+- Verified: backend 246 passed, 2 xfailed; frontend 46 passed; lint, ruff, and build passed.
+
+## 2026-11-30: Setup and data-quality report (T-011, T-012, merged in PR #8)
+- Added: `GET /sessions/{id}/quality` returns real findings (too few rows, one-outcome or
+  non-binary target, outcome column not found, small or rare outcome class,
+  missing/empty/constant columns, duplicate rows and IDs, placeholder values, numbers/dates
+  stored as text, infinite values, similar labels, high cardinality, unreadable bytes, skipped
+  lines). `can_continue` is false if any BLOCKER exists.
+- Updated: Setup page picks the outcome column from the dataset and lets the user set the
+  converted value and confirm features; Quality page shows each finding's column and counts.
+- Verified: backend 193 passed, 4 xfailed; frontend 43 passed; lint, ruff, and build passed.
 
 ## 2026-11-29: Workflow page design polish
 - Updated: Setup, Data quality, Explore, Models, Explain, Rank new leads, and Export pages now

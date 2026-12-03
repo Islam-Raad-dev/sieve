@@ -7,6 +7,25 @@ const LABEL = {
   INFO: 'Info',
 };
 
+/** Short plain-language summary of a finding's numeric details. Exported for tests. */
+export function detailsText(details = {}) {
+  const parts = [];
+  if (typeof details.count === 'number') {
+    parts.push(
+      typeof details.pct === 'number'
+        ? `${details.count} (${details.pct}% of rows)`
+        : `${details.count}`,
+    );
+  }
+  if (typeof details.n_unique === 'number') parts.push(`${details.n_unique} distinct values`);
+  if (typeof details.threshold === 'number') {
+    // Fractions (e.g. 0.3) are shares of rows; whole numbers are counts.
+    const t = details.threshold;
+    parts.push(t < 1 ? `limit ${Math.round(t * 1000) / 10}%` : `limit ${t}`);
+  }
+  return parts.join(' · ');
+}
+
 /**
  * Displays BLOCKER / WARNING / INFO findings. Optional acknowledgement checkboxes for
  * WARNINGs (BLOCKERs can never be acknowledged). All text is rendered as plain text.
@@ -20,7 +39,13 @@ export function FindingList({ findings, acknowledged = [], onToggleAcknowledge }
         <li key={f.id} className={`finding finding-${f.severity.toLowerCase()}`}>
           <span className="badge">{LABEL[f.severity] || f.severity}</span>
           <strong>{f.title}</strong>
+          {f.column ? (
+            <p className="finding-column">
+              Column: <code>{f.column}</code>
+            </p>
+          ) : null}
           <p>{f.message}</p>
+          {detailsText(f.details) ? <p className="muted">{detailsText(f.details)}</p> : null}
           {f.severity === 'WARNING' && onToggleAcknowledge ? (
             <label>
               <input
@@ -44,6 +69,7 @@ export const findingShape = PropTypes.shape({
   title: PropTypes.string.isRequired,
   message: PropTypes.string.isRequired,
   column: PropTypes.string,
+  details: PropTypes.objectOf(PropTypes.number),
 });
 
 FindingList.propTypes = {

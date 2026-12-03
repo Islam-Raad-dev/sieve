@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { FindingList } from '../../components/FindingList.jsx';
@@ -33,6 +34,13 @@ function QualityReport({ sessionId }) {
               {report.findings.length} finding{report.findings.length === 1 ? '' : 's'}
             </span>
           </div>
+          <p className="muted">
+            Outcome and leakage checks need the outcome column and prediction moment from{' '}
+            <Link to="/setup">Step 2</Link>. Re-check after saving or changing the setup.{' '}
+            <button type="button" onClick={result.reload}>
+              Re-check
+            </button>
+          </p>
           <FindingList findings={report.findings} acknowledged={ack} onToggleAcknowledge={toggle} />
         </>
       )}

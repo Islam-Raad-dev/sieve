@@ -1092,6 +1092,33 @@ select:focus-visible {
   color: #737991;
 }
 
+.feature-picker {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.feature-picker legend {
+  margin-bottom: 0.4rem;
+  color: #3c415e;
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.feature-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0.35rem 1rem;
+}
+
+.feature-option {
+  overflow-wrap: anywhere;
+}
+
+.finding-column code {
+  overflow-wrap: anywhere;
+}
+
 .form-actions {
   display: flex;
   align-items: center;

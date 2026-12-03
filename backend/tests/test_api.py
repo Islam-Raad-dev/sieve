@@ -11,7 +11,6 @@ from app.config.thresholds import get_thresholds
 from app.main import create_app
 
 STUB_CALLS = [
-    ("get", "/quality", {}),
     ("get", "/eda", {}),
     ("get", "/models", {}),
     ("get", "/explain/global", {}),
@@ -122,6 +121,63 @@ def test_export_report_contains_local_summary_without_raw_data(client, session_i
     assert isinstance(report["user_overrides"], list)
     assert report["model_comparison"] is None
     assert report["limitations"]
+
+
+def test_quality_report_without_config_runs_target_free_checks(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert res.status_code == 200, res.text
+    report = res.json()
+    assert report["session_id"] == session_id
+    assert report["can_continue"] is True
+    assert report["thresholds"]["min_rows"] == get_thresholds().min_rows
+    assert all(f["column"] != "converted" for f in report["findings"])
+
+
+def test_quality_report_uses_session_target(client, session_id):
+    config = {"target_column": "converted", "prediction_moment": "after first contact"}
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert report["can_continue"] is True
+    assert not [f for f in report["findings"] if f["severity"] == "BLOCKER"]
+
+
+def test_quality_report_blocks_tiny_dataset(client, fixture_bytes):
+    files = {"file": ("tiny.csv", fixture_bytes("tiny.csv"), "text/csv")}
+    session_id = client.post("/api/v1/sessions", files=files).json()["session_id"]
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert report["can_continue"] is False
+    assert "TOO_FEW_ROWS:dataset" in {f["id"] for f in report["findings"]}
+
+
+def _upload(client, fixture_bytes, name):
+    files = {"file": (name, fixture_bytes(name), "text/csv")}
+    return client.post("/api/v1/sessions", files=files).json()["session_id"]
+
+
+def test_quality_report_flags_pii_without_config(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "pii_leads.csv")
+    res = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert res.status_code == 200, res.text
+    pii = {f["column"] for f in res.json()["findings"] if f["code"] == "LIKELY_PII"}
+    assert pii == {"full_name", "email", "phone", "notes"}
+    assert "example.com" not in res.text
+
+
+def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
+    session_id = _upload(client, fixture_bytes, "leaky_leads.csv")
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    assert not [f for f in report["findings"] if f["code"].startswith("LEAKAGE_")]
+
+    config = {"target_column": "converted", "prediction_moment": "before the first sales call"}
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    leaky = {f["column"] for f in report["findings"] if f["code"].startswith("LEAKAGE_")}
+    assert leaky == {"converted_flag_copy", "deal_stage"}
+    assert report["can_continue"] is True  # leakage is a WARNING, never a silent pass or block
+    assert (
+        report["thresholds"]["leakage_single_feature_auc"]
+        == get_thresholds().leakage_single_feature_auc
+    )
 
 
 @pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)

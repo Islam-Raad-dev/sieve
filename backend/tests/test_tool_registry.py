@@ -49,8 +49,8 @@ def test_invalid_input_rejected_not_corrected(registry, ctx, bad_input):
 def test_stub_tools_report_not_implemented_with_task_id(registry, ctx, store):
     meta = store.create(b"a\n1\n")
     with pytest.raises(NotImplementedFeature) as exc:
-        registry.dispatch("assess_quality", {"session_id": meta.session_id}, ctx)
-    assert "T-012" in exc.value.message
+        registry.dispatch("run_eda", {"session_id": meta.session_id}, ctx)
+    assert "T-017" in exc.value.message
     assert exc.value.status_code == 501
 
 

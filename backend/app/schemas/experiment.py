@@ -39,6 +39,9 @@ class ExperimentRecord(BaseModel):
     score_type: Literal["relative", "calibrated"] = "relative"
     hyperparameters: dict[str, Any]
     primary_metric: str
+    selection_basis: str = "validation"
+    selected_for_test: bool = False
+    test_evaluation_count: int = 0
     validation_metrics: Metrics
     test_metrics: Metrics | None = None
     training_time_s: float
