@@ -47,15 +47,17 @@ def test_pii_detector_flags_pii_columns():
     assert {"full_name", "email", "phone", "notes"} <= flagged
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-016")
 def test_group_split_keeps_accounts_apart():
     from app.data.split import split_dataset
 
     df = _df("duplicate_entities.csv")
     result = split_dataset(df, "converted", seed=42, group_column="account_id")
     train = set(df.loc[result["train"], "account_id"])
+    valid = set(df.loc[result["valid"], "account_id"])
     test = set(df.loc[result["test"], "account_id"])
     assert not train & test
+    assert not train & valid
+    assert not valid & test
 
 
 @pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-030")

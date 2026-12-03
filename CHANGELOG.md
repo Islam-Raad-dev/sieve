@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-03: Leakage-aware split service and artifacts (T-016, integration pending)
+- Added: seeded stratified, explicitly selected group, and chronological splits; internal
+  60/20/20 defaults, timestamp ties kept together, invalid inputs and group+time rejected.
+- Added: split artifacts alongside model runs (`runs/<run_id>/split.json`) with dataset
+  fingerprint, original row positions, partition sizes/class counts, and validation-row recovery.
+- Added: an A2 builder compatible with the existing A3 `PreparedSplit`; production A1/A3
+  wiring is pending. No session configuration, model schemas, or API contracts changed.
+- Added: `prepare_run_split` returns `PreparedSplit` and the persisted split reference using
+  A3's supplied run ID, without recalculating partitions for artifact persistence.
+- Updated: internal split artifacts use schema v2 with both the original CSV fingerprint and
+  a source-dataframe fingerprint captured at split creation. V1 metadata remains readable,
+  but validation-row recovery requires v2 provenance. A4 production recovery wiring is pending.
+
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
   automatically brings the active step into view; wide screens retain the vertical workflow rail.
