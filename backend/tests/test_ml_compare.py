@@ -205,3 +205,43 @@ def test_compare_models_service_raises_when_untrained(store):
     session = store.create(b"a,converted\n1,0\n2,1\n")
     with pytest.raises(ModelsNotTrainedError):
         compare_models(store, session.session_id)
+
+
+def test_compare_models_handles_all_skipped_models_with_baselines(client, configured_session):
+    _run_training(client, configured_session, {"models": ["tabpfn"], "seed": 42})
+
+    res = client.get(f"/api/v1/sessions/{configured_session}/models")
+    assert res.status_code == 200, res.text
+    cmp = ModelComparison.model_validate(res.json())
+    assert cmp.selected_model is None
+    assert [b.name for b in cmp.baselines] == ["random_ranking", "prior_rate"]
+    assert len(cmp.models) == 1
+    assert cmp.models[0].model_name == "tabpfn"
+    assert cmp.models[0].status == "skipped"
+    assert cmp.models[0].reason
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("schema_version", 99),
+        ("k", True),
+        ("selected_model", "not_a_real_model"),
+    ],
+)
+def test_compare_models_rejects_corrupted_evaluation_fields(
+    client, configured_session, field, bad_value
+):
+    state = client.app.state.sieve
+    _run_training(client, configured_session, {"models": ["logistic_regression"]})
+
+    eval_path = state.store.resolve_in_session(
+        configured_session, RUNS_DIRNAME, EVALUATION_FILENAME
+    )
+    data = json.loads(eval_path.read_text(encoding="utf-8"))
+    data[field] = bad_value
+    atomic_write_json(eval_path, data)
+
+    res = client.get(f"/api/v1/sessions/{configured_session}/models")
+    assert res.status_code == 409, res.text
+    assert res.json()["error"]["code"] == "SESSION_CORRUPTED"

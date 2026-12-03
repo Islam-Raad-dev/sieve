@@ -112,17 +112,26 @@ def _model_result_from_record(
     )
 
 
+def _parse_k(raw_k: Any) -> int | None:
+    if raw_k is None:
+        return None
+    if isinstance(raw_k, bool) or not isinstance(raw_k, int) or raw_k < 1:
+        raise SessionCorrupted("Saved evaluation summary has an invalid K value.")
+    return raw_k
+
+
 def _compare_from_evaluation(
     store: SessionStore, session_id: str, eval_data: dict[str, Any]
 ) -> ModelComparison:
+    if eval_data.get("schema_version") != 1:
+        raise SessionCorrupted("Saved evaluation summary has an unsupported schema version.")
+
     try:
         primary_metric = PrimaryMetric(eval_data["primary_metric"])
     except (KeyError, ValueError) as exc:
         raise SessionCorrupted("Saved evaluation summary has an invalid primary metric.") from exc
 
-    k = eval_data.get("k")
-    if k is not None and (not isinstance(k, int) or k < 1):
-        raise SessionCorrupted("Saved evaluation summary has an invalid K value.")
+    k = _parse_k(eval_data.get("k"))
 
     raw_baselines = eval_data.get("baselines")
     if raw_baselines is None:
@@ -146,29 +155,35 @@ def _compare_from_evaluation(
             record = load_experiment_record(store, session_id, run_id)
             models.append(_model_result_from_record(record, primary_metric, best_baseline_score))
         elif status in ("skipped", "failed"):
-            models.append(
-                ModelResult(
-                    model_name=entry["model_name"],
-                    status=status,
-                    reason=entry.get("reason"),
-                    calibrated=False,
-                    limitations=[],
+            try:
+                models.append(
+                    ModelResult(
+                        model_name=entry["model_name"],
+                        status=status,
+                        reason=entry.get("reason"),
+                        calibrated=False,
+                        limitations=[],
+                    )
                 )
-            )
+            except ValidationError as exc:
+                raise SessionCorrupted("Saved evaluation entry has an invalid model name.") from exc
         else:
             raise SessionCorrupted("Saved evaluation entry has an unsupported model status.")
 
     selected_model: ModelName | None = eval_data.get("selected_model")
     selection_basis = str(eval_data.get("selection_basis") or "validation")
-    return ModelComparison(
-        session_id=session_id,
-        primary_metric=primary_metric,
-        k=k,
-        models=models,
-        baselines=baselines,
-        selected_model=selected_model,
-        selection_basis=selection_basis,
-    )
+    try:
+        return ModelComparison(
+            session_id=session_id,
+            primary_metric=primary_metric,
+            k=k,
+            models=models,
+            baselines=baselines,
+            selected_model=selected_model,
+            selection_basis=selection_basis,
+        )
+    except ValidationError as exc:
+        raise SessionCorrupted("Saved evaluation summary has invalid comparison fields.") from exc
 
 
 def _compare_from_runs_fallback(store: SessionStore, session_id: str) -> ModelComparison:
@@ -196,7 +211,7 @@ def _compare_from_runs_fallback(store: SessionStore, session_id: str) -> ModelCo
     except ValueError as exc:
         raise SessionCorrupted("Saved experiment record has an invalid primary metric.") from exc
 
-    k = baselines_data.get("k")
+    k = _parse_k(baselines_data.get("k"))
     best_baseline_score = _best_baseline_validation_score(baselines, primary_metric)
     ordered_records = list(latest_by_model.values())
     models = [
