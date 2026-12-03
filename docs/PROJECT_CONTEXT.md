@@ -193,6 +193,19 @@ jobs, and Explain and Score page integration are pending.
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
 ## Last session
+- **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
+  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
+  motion; marked merged T-033/T-034 complete.
+- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
+  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
+  `git diff --check` passed.
+- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
+  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
+  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
+  T-028, while T-040 awaits the WBS template.
+- **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 - **Date / author:** 2026-11-29, Islam (area A3, branch `islam.dev`).
 - **Done:** Implemented PR-2 (T-021 evaluation protocol + T-020 XGBoost). Added pre-declared `primary_metric` and `k` validation, validation-only model selection (`select_best_model`), single-touch holdout evaluation (`SingleTouchTestEvaluator`), Precision@K split-size clamp warnings, `<session>/runs/evaluation.json`, and deterministic `XGBClassifier` (`n_jobs=1`, `tree_method="hist"`, unscaled numeric preprocessing) sharing the same split and seed as Logistic Regression. Added non-breaking `selection_basis`, `selected_for_test`, and `test_evaluation_count` fields to `ExperimentRecord`, and test-split baseline metrics. T-019 and T-020 remain `IN_PROGRESS` pending T-015/T-016 merge; T-021 is `NEEDS_REVIEW`.
 - **Tests:** Backend `.venv/bin/python -m pytest`: 123 passed, 6 xfailed; `.venv/bin/ruff check .`: All checks passed. Frontend `npm run lint`: passed; `npm test`: 6 files, 26 tests passed; `npm run build`: passed (large-chunk warning on Plotly). OpenAPI export verified (`docs/openapi.json` unchanged).
