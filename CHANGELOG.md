@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-05: Shared calibration module and selection-set evaluation (T-022)
+- Added: shared `backend/app/ml/calibration.py` module (`ProbabilityCalibrator`, `fit_and_select_calibrator`,
+  deterministic fixed-bin calibration curves, and backend Plotly figure generation) evaluating
+  `uncalibrated`, `platt`, and (at/above `calibration_isotonic_min_rows = 1000` in `thresholds.json`)
+  `isotonic` on the calibration split and selecting the lowest selection-set Brier score, saving
+  `calibrator.joblib` only when calibrated and falling back to `score_type = "relative"` with a
+  limitation note otherwise.
+- Updated: temporary validation adapter in `backend/app/ml/contracts.py` splits the 20% validation set
+  50/50 stratified into disjoint calibration and selection splits; model selection and baselines run
+  strictly on the selection split (`validation_selection`); test set remains touched once with the
+  winning model's calibrator applied; `Metrics` includes `log_loss`; `ExperimentRecord`, `ModelResult`,
+  and `docs/openapi.json` include additive `CalibrationReport` fields.
+- Updated: Models page displays selection-split log loss, calibration curve rendered from backend Plotly
+  JSON, per-candidate Brier/log-loss table, model switcher, and a plain-language Calibration vs.
+  confidence explanation.
+- Verified: backend `pytest` 399 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
+  lint, 56 Vitest tests, and production build passed.
+
 ## 2026-12-03: Model comparison endpoint and Models page (T-023)
 - Added: `GET /sessions/{session_id}/models` (`compare_models` tool) assembling `ModelComparison`
   from local session artifacts with required `random_ranking` and `prior_rate` baselines,
