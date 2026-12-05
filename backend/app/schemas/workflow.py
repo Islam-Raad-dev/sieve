@@ -45,6 +45,24 @@ class SessionConfigRequest(BaseModel):
     )
     primary_metric: PrimaryMetric = PrimaryMetric.PR_AUC
     k: int | None = Field(default=None, ge=1, description="K for Precision@K (asked from user).")
+    group_column: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description=(
+            "Optional column whose rows belong together (e.g. account ID); the split keeps each "
+            "group in one part. Cannot be combined with time_column yet."
+        ),
+    )
+    time_column: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description=(
+            "Optional date column for a time-based split (older rows train, newer rows "
+            "evaluate). Cannot be combined with group_column yet."
+        ),
+    )
 
 
 class SessionConfigResponse(SessionConfigRequest):

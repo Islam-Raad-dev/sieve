@@ -19,6 +19,7 @@ from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
 from app.data.upload import parse_csv
+from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Severity
 from app.schemas.session import DatasetInspection
@@ -143,6 +144,27 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
     if config.k is not None and config.k > len(dataframe):
         raise ValidationFailed("The request is invalid: k must not exceed the row count.")
 
+    for field in ("group_column", "time_column"):
+        split_column = getattr(config, field)
+        if split_column is None:
+            continue
+        if split_column not in dataframe.columns:
+            raise ValidationFailed(f"The request is invalid: {field} must name a dataset column.")
+        if split_column == config.target_column:
+            raise ValidationFailed(
+                f"The request is invalid: {field} must not be the target_column."
+            )
+        # [ASSUMPTION] A split column is not also a model input (to confirm with A2).
+        if split_column in config.confirmed_features:
+            raise ValidationFailed(
+                f"The request is invalid: {field} must not be in confirmed_features."
+            )
+    if config.group_column is not None and config.time_column is not None:
+        raise ValidationFailed(
+            "The request is invalid: group_column and time_column cannot be combined yet; "
+            "choose one."
+        )
+
     response = SessionConfigResponse(
         **config.model_dump(exclude={"positive_label"}),
         positive_label=positive_label,
@@ -224,6 +246,10 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     return JobResponse.model_validate(record.model_dump())
 
 
+def _compare_models(ctx: ToolContext, inp: SessionInput) -> ModelComparison:
+    return compare_models(ctx.store, inp.session_id)
+
+
 # --- stubs ---------------------------------------------------------------------------
 def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
     raise NotImplementedError
@@ -280,6 +306,15 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "compare_models",
+            "Model comparison with random and prior-rate baselines.",
+            SessionInput,
+            ModelComparison,
+            _compare_models,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "export_report",
             "Build the exportable report from local session artifacts.",
             SessionInput,
@@ -295,14 +330,6 @@ def build_registry() -> ToolRegistry:
             SessionInput,
             EdaReport,
             "T-017",
-            True,
-        ),
-        (
-            "compare_models",
-            "Model comparison with random and prior-rate baselines.",
-            SessionInput,
-            ModelComparison,
-            "T-023",
             True,
         ),
         (
