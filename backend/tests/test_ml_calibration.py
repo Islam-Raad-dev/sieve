@@ -17,6 +17,7 @@ from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
 from app.config.thresholds import get_thresholds
+from app.core.errors import ValidationFailed
 from app.main import create_app
 from app.ml.calibration import (
     DEFAULT_CALIBRATION_BINS,
@@ -167,6 +168,373 @@ def test_temporary_partition_accepts_a2_style_prepared_split_and_preserves_exist
     # Already-partitioned split is returned unchanged (so future A2 partition is never overwritten)
     already = temporary_partition_validation_split(partitioned)
     assert already is partitioned
+
+
+# --- D2 split strategies: group, chronological, group+time rejection -----------------
+def _build_grouped_leads_df(n_groups: int, rows_per_group: int, seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    n_rows = n_groups * rows_per_group
+    groups = [f"acct_{g:03d}" for g in range(n_groups) for _ in range(rows_per_group)]
+    # Guarantee each group has both positive and negative rows when rows_per_group >= 2
+    y = np.zeros(n_rows, dtype=np.int64)
+    for g in range(n_groups):
+        start = g * rows_per_group
+        y[start] = 1
+        for offset in range(2, rows_per_group):
+            y[start + offset] = int(rng.random() < 0.35)
+    pages = rng.normal(loc=8.0 + 4.0 * y, scale=2.5, size=n_rows)
+    sources = rng.choice(["website", "partner", "event"], size=n_rows)
+    order = rng.permutation(n_rows)
+    return pd.DataFrame(
+        {
+            "account_id": np.asarray(groups)[order],
+            "pages_visited": pages[order],
+            "lead_source": sources[order],
+            "converted": y[order],
+        }
+    )
+
+
+def _build_chronological_leads_df(n_rows: int, seed: int, *, with_ties: bool) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    if with_ties:
+        day_offsets = np.repeat(np.arange(n_rows // 2 + 1), 2)[:n_rows]
+    else:
+        day_offsets = np.arange(n_rows)
+    timestamps = pd.Timestamp("2025-01-01") + pd.to_timedelta(day_offsets, unit="D")
+    # Alternate/mix labels across time so every chronological slice contains both classes
+    y = np.array([(i % 3 == 0) for i in range(n_rows)], dtype=np.int64)
+    pages = rng.normal(loc=10.0 + 3.0 * y, scale=2.0, size=n_rows)
+    sources = rng.choice(["website", "partner", "referral"], size=n_rows)
+    # Shuffle CSV row order to prove chronological sorting preserves original row indices
+    perm = rng.permutation(n_rows)
+    return pd.DataFrame(
+        {
+            "created_at": [timestamps[i].strftime("%Y-%m-%d") for i in perm],
+            "pages_visited": pages[perm],
+            "lead_source": sources[perm],
+            "converted": y[perm],
+        }
+    )
+
+
+@h_settings(max_examples=12, deadline=None)
+@given(
+    n_groups=st.integers(min_value=10, max_value=24),
+    rows_per_group=st.integers(min_value=4, max_value=7),
+    seed=st.integers(min_value=0, max_value=5000),
+)
+def test_group_split_isolates_groups_across_train_cal_sel_test_and_preserves_indices(
+    n_groups: int, rows_per_group: int, seed: int
+):
+    df = _build_grouped_leads_df(n_groups, rows_per_group, seed=seed + 3)
+    features = ["pages_visited", "lead_source"]
+
+    split_a = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=seed,
+        group_column="account_id",
+    )
+    split_b = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=seed,
+        group_column="account_id",
+    )
+
+    assert split_a.split_strategy == "group"
+    assert split_a.cal_indices is not None and split_a.sel_indices is not None
+    assert split_a.X_cal is not None and split_a.X_sel is not None
+    assert split_a.train_indices == split_b.train_indices
+    assert split_a.cal_indices == split_b.cal_indices
+    assert split_a.sel_indices == split_b.sel_indices
+    assert split_a.test_indices == split_b.test_indices
+
+    # Row-index disjointness and exact union of validation partition
+    assert set(split_a.cal_indices) | set(split_a.sel_indices) == set(split_a.valid_indices)
+    assert set(split_a.cal_indices).isdisjoint(set(split_a.sel_indices))
+    pd.testing.assert_frame_equal(
+        split_a.X_cal.reset_index(drop=True),
+        df.loc[split_a.cal_indices, features].reset_index(drop=True),
+    )
+    pd.testing.assert_frame_equal(
+        split_a.X_sel.reset_index(drop=True),
+        df.loc[split_a.sel_indices, features].reset_index(drop=True),
+    )
+
+    # No group appears in more than one part (including calibration vs selection!)
+    train_groups = set(df.loc[split_a.train_indices, "account_id"])
+    cal_groups = set(df.loc[split_a.cal_indices, "account_id"])
+    sel_groups = set(df.loc[split_a.sel_indices, "account_id"])
+    test_groups = set(df.loc[split_a.test_indices, "account_id"])
+
+    assert cal_groups and sel_groups
+    assert cal_groups.isdisjoint(sel_groups)
+    assert train_groups.isdisjoint(cal_groups)
+    assert train_groups.isdisjoint(sel_groups)
+    assert train_groups.isdisjoint(test_groups)
+    assert cal_groups.isdisjoint(test_groups)
+    assert sel_groups.isdisjoint(test_groups)
+
+
+@h_settings(max_examples=12, deadline=None)
+@given(
+    n_rows=st.integers(min_value=60, max_value=140),
+    seed=st.integers(min_value=0, max_value=5000),
+    with_ties=st.booleans(),
+)
+def test_chronological_split_orders_train_cal_sel_test_strictly_and_preserves_indices(
+    n_rows: int, seed: int, with_ties: bool
+):
+    df = _build_chronological_leads_df(n_rows, seed=seed + 9, with_ties=with_ties)
+    features = ["pages_visited", "lead_source"]
+
+    split_a = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=seed,
+        time_column="created_at",
+    )
+    split_b = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=seed,
+        time_column="created_at",
+    )
+
+    assert split_a.split_strategy == "chronological"
+    assert split_a.cal_indices is not None and split_a.sel_indices is not None
+    assert split_a.X_cal is not None and split_a.X_sel is not None
+    assert split_a.cal_indices == split_b.cal_indices
+    assert split_a.sel_indices == split_b.sel_indices
+
+    # Original CSV row indices preserved despite shuffled input
+    assert set(split_a.cal_indices) | set(split_a.sel_indices) == set(split_a.valid_indices)
+    assert set(split_a.cal_indices).isdisjoint(set(split_a.sel_indices))
+    pd.testing.assert_frame_equal(
+        split_a.X_cal.reset_index(drop=True),
+        df.loc[split_a.cal_indices, features].reset_index(drop=True),
+    )
+    pd.testing.assert_frame_equal(
+        split_a.X_sel.reset_index(drop=True),
+        df.loc[split_a.sel_indices, features].reset_index(drop=True),
+    )
+
+    # Strict chronological ordering: train < calibration < selection < test
+    parsed_times = pd.to_datetime(df["created_at"])
+    train_t = parsed_times.loc[split_a.train_indices]
+    cal_t = parsed_times.loc[split_a.cal_indices]
+    sel_t = parsed_times.loc[split_a.sel_indices]
+    test_t = parsed_times.loc[split_a.test_indices]
+
+    assert train_t.max() < cal_t.min()
+    assert cal_t.max() < sel_t.min()
+    assert sel_t.max() < test_t.min()
+
+
+def test_group_and_time_together_rejected_with_standard_error():
+    df = _build_chronological_leads_df(80, seed=17, with_ties=False)
+    df["account_id"] = [f"acct_{i % 10:02d}" for i in range(len(df))]
+
+    with pytest.raises(ValidationFailed) as exc_info:
+        temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["pages_visited", "lead_source"],
+            seed=42,
+            group_column="account_id",
+            time_column="created_at",
+        )
+    assert exc_info.value.code == "VALIDATION_ERROR"
+    assert exc_info.value.status_code == 422
+    assert "group_column" in exc_info.value.message and "time_column" in exc_info.value.message
+
+    # Also rejected in temporary_partition_validation_split when both series are passed
+    base = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=["pages_visited", "lead_source"],
+        seed=42,
+    )
+    unpartitioned = PreparedSplit(
+        X_train=base.X_train,
+        X_valid=base.X_valid,
+        X_test=base.X_test,
+        y_train=base.y_train,
+        y_valid=base.y_valid,
+        y_test=base.y_test,
+        train_indices=base.train_indices,
+        valid_indices=base.valid_indices,
+        test_indices=base.test_indices,
+        split_strategy="stratified",
+        split_class_balance=base.split_class_balance,
+        input_columns=base.input_columns,
+        input_dtypes=base.input_dtypes,
+        excluded_columns=base.excluded_columns,
+        numeric_columns=base.numeric_columns,
+        categorical_columns=base.categorical_columns,
+        target_column=base.target_column,
+        positive_label=base.positive_label,
+        classes=base.classes,
+        seed=base.seed,
+        warnings=base.warnings,
+    )
+    with pytest.raises(ValidationFailed) as part_exc:
+        temporary_partition_validation_split(
+            unpartitioned,
+            valid_groups=df.loc[base.valid_indices, "account_id"],
+            valid_times=df.loc[base.valid_indices, "created_at"],
+        )
+    assert part_exc.value.code == "VALIDATION_ERROR"
+    assert part_exc.value.status_code == 422
+
+
+def test_fewer_than_two_groups_in_validation_raises_standard_error():
+    df = _build_grouped_leads_df(n_groups=3, rows_per_group=10, seed=21)
+    # 3 distinct groups -> outer 60/20/20 gives only 1 group to validation -> must fail (< 2 groups)
+    with pytest.raises(ValidationFailed) as exc_info:
+        temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["pages_visited", "lead_source"],
+            seed=42,
+            group_column="account_id",
+        )
+    assert exc_info.value.code == "VALIDATION_ERROR"
+    assert exc_info.value.status_code == 422
+    assert "2" in exc_info.value.message and "group" in exc_info.value.message.lower()
+
+    # Also test temporary_partition_validation_split directly with 1 group in validation
+    base = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=["pages_visited", "lead_source"],
+        seed=42,
+    )
+    unpartitioned = PreparedSplit(
+        X_train=base.X_train,
+        X_valid=base.X_valid,
+        X_test=base.X_test,
+        y_train=base.y_train,
+        y_valid=base.y_valid,
+        y_test=base.y_test,
+        train_indices=base.train_indices,
+        valid_indices=base.valid_indices,
+        test_indices=base.test_indices,
+        split_strategy="group",
+        split_class_balance=base.split_class_balance,
+        input_columns=base.input_columns,
+        input_dtypes=base.input_dtypes,
+        excluded_columns=base.excluded_columns,
+        numeric_columns=base.numeric_columns,
+        categorical_columns=base.categorical_columns,
+        target_column=base.target_column,
+        positive_label=base.positive_label,
+        classes=base.classes,
+        seed=base.seed,
+        warnings=base.warnings,
+    )
+    single_group = pd.Series(["only_one_account"] * len(base.X_valid))
+    with pytest.raises(ValidationFailed) as part_exc:
+        temporary_partition_validation_split(unpartitioned, valid_groups=single_group)
+    assert part_exc.value.code == "VALIDATION_ERROR"
+    assert part_exc.value.status_code == 422
+
+
+def test_train_models_job_honors_group_and_time_columns_from_session_config(
+    settings, fixture_bytes
+):
+    with TestClient(create_app(settings, get_thresholds())) as client:
+        state = client.app.state.sieve
+
+        # 1. Group split via session config on duplicate_entities.csv
+        up_grp = client.post(
+            "/api/v1/sessions",
+            files={
+                "file": (
+                    "duplicate_entities.csv",
+                    fixture_bytes("duplicate_entities.csv"),
+                    "text/csv",
+                )
+            },
+        )
+        assert up_grp.status_code == 201
+        sid_grp = up_grp.json()["session_id"]
+        cfg_grp = client.put(
+            f"/api/v1/sessions/{sid_grp}/config",
+            json={
+                "target_column": "converted",
+                "positive_label": "1",
+                "prediction_moment": "before demo",
+                "confirmed_features": [
+                    "industry",
+                    "company_size",
+                    "pages_visited",
+                    "emails_opened",
+                ],
+                "primary_metric": "pr_auc",
+                "group_column": "account_id",
+            },
+        )
+        assert cfg_grp.status_code == 200, cfg_grp.text
+        res_grp = client.post(
+            f"/api/v1/sessions/{sid_grp}/train",
+            json={"models": ["logistic_regression"], "seed": 42},
+        )
+        assert res_grp.status_code == 202
+        state.jobs.wait(res_grp.json()["job_id"], timeout=20)
+        job_grp = client.get(f"/api/v1/sessions/{sid_grp}/jobs/{res_grp.json()['job_id']}").json()
+        assert job_grp["status"] == "SUCCEEDED", job_grp
+        assert job_grp["result"]["split_strategy"] == "group"
+
+        # 2. Chronological split via session config on clean_leads.csv
+        up_time = client.post(
+            "/api/v1/sessions",
+            files={"file": ("clean_leads.csv", fixture_bytes("clean_leads.csv"), "text/csv")},
+        )
+        assert up_time.status_code == 201
+        sid_time = up_time.json()["session_id"]
+        cfg_time = client.put(
+            f"/api/v1/sessions/{sid_time}/config",
+            json={
+                "target_column": "converted",
+                "positive_label": "1",
+                "prediction_moment": "before demo",
+                "confirmed_features": [
+                    "industry",
+                    "company_size",
+                    "pages_visited",
+                    "emails_opened",
+                ],
+                "primary_metric": "pr_auc",
+                "time_column": "created_at",
+            },
+        )
+        assert cfg_time.status_code == 200, cfg_time.text
+        res_time = client.post(
+            f"/api/v1/sessions/{sid_time}/train",
+            json={"models": ["logistic_regression"], "seed": 42},
+        )
+        assert res_time.status_code == 202
+        state.jobs.wait(res_time.json()["job_id"], timeout=20)
+        job_time = client.get(
+            f"/api/v1/sessions/{sid_time}/jobs/{res_time.json()['job_id']}"
+        ).json()
+        assert job_time["status"] == "SUCCEEDED", job_time
+        assert job_time["result"]["split_strategy"] == "chronological"
 
 
 # --- Calibration curve & log loss properties -----------------------------------------
