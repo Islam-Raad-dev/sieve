@@ -1,11 +1,11 @@
-"""Evaluation protocol and metrics (A3, T-021).
+"""Evaluation protocol and metrics (A3, T-021, T-022).
 
 Implements:
-- `compute_metrics`: deterministic precision, recall, F1, ROC-AUC, PR-AUC, Precision@K, Brier.
-- `select_best_model`: validation-only model selection using the pre-declared primary metric.
+- `compute_metrics`: deterministic precision, recall, F1, ROC-AUC, PR-AUC, Precision@K, Brier,
+  and log loss.
+- `select_best_model`: selection-set-only model selection using the pre-declared primary metric.
 - `SingleTouchTestEvaluator`: enforces that the test split is evaluated at most once, for the
-  single validation-selected model, without refitting preprocessing.
-TODO(T-022): calibration curve and calibration-aware score_type updates.
+  single selection-set winner, without refitting preprocessing or calibration.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from sklearn.metrics import (
 )
 
 from app.core.errors import ValidationFailed
+from app.ml.calibration import apply_calibrator, compute_log_loss
 from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
 
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
@@ -116,14 +117,17 @@ def compute_metrics(
         pr_auc=pr_auc,
         precision_at_k=precision_at_k,
         brier=float(brier_score_loss(y, clipped_scores)),
+        log_loss=compute_log_loss(y, clipped_scores),
     )
 
 
 def select_best_model(
     candidates: Sequence[SelectionCandidate],
     primary_metric: str,
+    *,
+    selection_basis: str = "validation_selection",
 ) -> SelectionDecision:
-    """Select the winning model strictly from validation metrics using primary_metric.
+    """Select the winning model strictly from selection-set metrics using primary_metric.
 
     Deterministic tie-breaking: primary_metric -> pr_auc -> roc_auc -> fixed model order.
     """
@@ -157,7 +161,7 @@ def select_best_model(
         selected_run_id=winner.run_id,
         selected_model=winner.model_name,
         primary_metric=primary_metric,
-        selection_basis="validation",
+        selection_basis=selection_basis,
         candidate_scores=candidate_scores,
     )
 
@@ -191,8 +195,9 @@ class SingleTouchTestEvaluator:
         run_id: str,
         k: int | None,
         threshold: float = 0.5,
+        calibrator: Any | None = None,
     ) -> tuple[Metrics, list[str]]:
-        """Score the selected model on the test set once without refitting preprocessing."""
+        """Score the selected model on the test set once without refitting anything."""
         if self._touch_count >= 1:
             raise RuntimeError(
                 "Test set has already been evaluated once; refusing a second test-set evaluation."
@@ -201,7 +206,8 @@ class SingleTouchTestEvaluator:
         self._evaluated_run_id = run_id
 
         X_test_t = pipeline.transform(self._X_test)
-        y_test_score = model.predict_proba(X_test_t)[:, -1]
+        y_test_raw = model.predict_proba(X_test_t)[:, -1]
+        y_test_score = apply_calibrator(y_test_raw, calibrator)
         metrics = compute_metrics(self._y_test, y_test_score, k=k, threshold=threshold)
 
         warnings: list[str] = []
