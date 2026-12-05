@@ -401,15 +401,30 @@ def train_models_job(
     )
 
     progress(0.15, "Preparing shared split (train / calibration / selection / test)")
-    prepared = temporary_partition_validation_split(
-        split_builder(
-            df,
-            target_column=config.target_column,
-            positive_label=config.positive_label,
-            confirmed_features=list(config.confirmed_features),
-            seed=seed,
-        ),
+    raw_prepared = split_builder(
+        df,
+        target_column=config.target_column,
+        positive_label=config.positive_label,
+        confirmed_features=list(config.confirmed_features),
         seed=seed,
+        group_column=config.group_column,
+        time_column=config.time_column,
+    )
+    valid_groups = (
+        df.iloc[raw_prepared.valid_indices][config.group_column].reset_index(drop=True)
+        if raw_prepared.X_cal is None and config.group_column is not None
+        else None
+    )
+    valid_times = (
+        df.iloc[raw_prepared.valid_indices][config.time_column].reset_index(drop=True)
+        if raw_prepared.X_cal is None and config.time_column is not None
+        else None
+    )
+    prepared = temporary_partition_validation_split(
+        raw_prepared,
+        seed=seed,
+        valid_groups=valid_groups,
+        valid_times=valid_times,
     )
     assert prepared.y_sel is not None
 

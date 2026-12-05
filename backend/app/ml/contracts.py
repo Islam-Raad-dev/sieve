@@ -8,7 +8,7 @@ the typed `PreparedSplit` and `PreprocessorBundle` interfaces.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from numbers import Real
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -162,18 +162,112 @@ def _class_balance(y: np.ndarray) -> dict[str, int]:
     return {"0": int(np.sum(y == 0)), "1": int(np.sum(y == 1))}
 
 
+def _parse_time_keys(series: pd.Series) -> np.ndarray:
+    """Convert a time column into deterministic sortable numeric keys."""
+    if series.isna().any():
+        raise ValidationFailed("The configured time_column contains missing values.")
+    if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+        values = series.to_numpy(dtype=np.float64)
+        if not np.all(np.isfinite(values)):
+            raise ValidationFailed("The configured time_column contains non-finite values.")
+        return values
+    parsed = pd.to_datetime(series, errors="coerce", format="mixed")
+    if parsed.isna().any():
+        raise ValidationFailed("The configured time_column contains unparseable timestamps.")
+    return parsed.astype("int64").to_numpy()
+
+
+def _validate_group_series(series: pd.Series) -> np.ndarray:
+    if series.isna().any():
+        raise ValidationFailed("The configured group_column contains missing values.")
+    return series.astype(str).to_numpy()
+
+
+def _partition_validation_group(
+    val_positions: np.ndarray,
+    y_valid: np.ndarray,
+    group_arr: np.ndarray,
+    *,
+    seed: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    unique_groups = pd.unique(group_arr)
+    if len(unique_groups) < 2:
+        raise ValidationFailed(
+            "The validation split contains fewer than 2 distinct groups and cannot be divided "
+            "into disjoint calibration and selection sets."
+        )
+
+    cal_pos: np.ndarray | None = None
+    sel_pos: np.ndarray | None = None
+
+    try:
+        sgkf = StratifiedGroupKFold(n_splits=2, shuffle=True, random_state=seed + 2)
+        fold_a, fold_b = next(sgkf.split(val_positions, y_valid, group_arr))
+        if (
+            len(fold_a) > 0
+            and len(fold_b) > 0
+            and len(np.unique(y_valid[fold_a])) == 2
+            and len(np.unique(y_valid[fold_b])) == 2
+        ):
+            cal_pos, sel_pos = fold_a, fold_b
+    except ValueError:
+        cal_pos = None
+
+    if cal_pos is None or sel_pos is None:
+        gss = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 2)
+        cal_pos, sel_pos = next(gss.split(val_positions, y_valid, group_arr))
+
+    if not set(group_arr[cal_pos]).isdisjoint(set(group_arr[sel_pos])):
+        raise ValidationFailed("Group isolation failed between calibration and selection splits.")
+    return cal_pos, sel_pos
+
+
+def _partition_validation_chronological(
+    y_valid: np.ndarray,
+    time_keys: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    n_valid = len(y_valid)
+    order = np.argsort(time_keys, kind="mergesort")
+    sorted_keys = time_keys[order]
+    cuts = [i for i in range(1, n_valid) if sorted_keys[i] > sorted_keys[i - 1]]
+    if not cuts:
+        raise ValidationFailed(
+            "The validation split has fewer than 2 distinct timestamps and cannot be ordered "
+            "into an earlier calibration set and a later selection set."
+        )
+
+    ranked_cuts = sorted(cuts, key=lambda idx: (abs(idx - n_valid / 2.0), idx))
+    chosen_cut = ranked_cuts[0]
+    for candidate in ranked_cuts:
+        if (
+            len(np.unique(y_valid[order[:candidate]])) == 2
+            and len(np.unique(y_valid[order[candidate:]])) == 2
+        ):
+            chosen_cut = candidate
+            break
+    return order[:chosen_cut], order[chosen_cut:]
+
+
 # TEMPORARY: replace with A2 code when T-016 adds the 50/50 calibration/selection validation split
 def temporary_partition_validation_split(
     prepared: PreparedSplit,
     *,
     seed: int | None = None,
+    valid_groups: Sequence[Any] | pd.Series | None = None,
+    valid_times: Sequence[Any] | pd.Series | None = None,
 ) -> PreparedSplit:
     """TEMPORARY: replace with A2 code when T-016 adds the calibration/selection partition.
 
-    Splits the validation split 50/50 stratified (fixed seed, original row indices preserved)
-    into disjoint calibration and selection sets. If A2 already populated X_cal/X_sel, returns
-    `prepared` unchanged.
+    Splits the validation split 50/50 into disjoint calibration and selection sets using the
+    same split rule as the outer 60/20/20 split (group-disjoint, strictly chronological, or
+    stratified random with fixed seed), preserving original CSV row indices. If A2 already
+    populated X_cal/X_sel, returns `prepared` unchanged.
     """
+    if valid_groups is not None and valid_times is not None:
+        raise ValidationFailed(
+            "group_column and time_column cannot be combined in the MVP; choose one."
+        )
+
     if (
         prepared.X_cal is not None
         and prepared.X_sel is not None
@@ -199,18 +293,56 @@ def temporary_partition_validation_split(
 
     effective_seed = prepared.seed if seed is None else seed
     val_positions = np.arange(n_valid)
-    try:
-        cal_pos, sel_pos, y_cal, y_sel = train_test_split(
-            val_positions,
-            y_valid,
-            test_size=0.5,
-            random_state=effective_seed + 2,
-            stratify=y_valid,
+
+    if valid_groups is not None:
+        group_series = (
+            valid_groups.reset_index(drop=True)
+            if isinstance(valid_groups, pd.Series)
+            else pd.Series(list(valid_groups))
         )
-    except ValueError as exc:
-        raise ValidationFailed(
-            "Could not stratify the validation set into calibration and selection splits."
-        ) from exc
+        if len(group_series) != n_valid:
+            raise ValidationFailed("Validation group values must match the validation row count.")
+        group_arr = _validate_group_series(group_series)
+        cal_pos, sel_pos = _partition_validation_group(
+            val_positions, y_valid, group_arr, seed=effective_seed
+        )
+        y_cal = y_valid[cal_pos]
+        y_sel = y_valid[sel_pos]
+    elif valid_times is not None:
+        time_series = (
+            valid_times.reset_index(drop=True)
+            if isinstance(valid_times, pd.Series)
+            else pd.Series(list(valid_times))
+        )
+        if len(time_series) != n_valid:
+            raise ValidationFailed("Validation timestamps must match the validation row count.")
+        time_keys = _parse_time_keys(time_series)
+        cal_pos, sel_pos = _partition_validation_chronological(y_valid, time_keys)
+        y_cal = y_valid[cal_pos]
+        y_sel = y_valid[sel_pos]
+    else:
+        if prepared.split_strategy == "group":
+            raise ValidationFailed(
+                "Validation group values are required to partition a group split into "
+                "calibration and selection sets."
+            )
+        if prepared.split_strategy == "chronological":
+            raise ValidationFailed(
+                "Validation timestamps are required to partition a chronological split into "
+                "calibration and selection sets."
+            )
+        try:
+            cal_pos, sel_pos, y_cal, y_sel = train_test_split(
+                val_positions,
+                y_valid,
+                test_size=0.5,
+                random_state=effective_seed + 2,
+                stratify=y_valid,
+            )
+        except ValueError as exc:
+            raise ValidationFailed(
+                "Could not stratify the validation set into calibration and selection splits."
+            ) from exc
 
     for part_y in (y_cal, y_sel):
         if len(np.unique(part_y)) < 2:
@@ -239,6 +371,97 @@ def temporary_partition_validation_split(
     )
 
 
+def _split_outer_group(
+    positions: np.ndarray,
+    y: np.ndarray,
+    group_arr: np.ndarray,
+    *,
+    seed: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    unique_groups = pd.unique(group_arr)
+    if len(unique_groups) < 3:
+        raise ValidationFailed(
+            "At least 3 distinct groups are required to create train, validation, and test splits."
+        )
+
+    if len(unique_groups) >= 5:
+        try:
+            sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+            folds = [test_idx for _, test_idx in sgkf.split(positions, y, group_arr)]
+            if len(folds) == 5 and all(len(f) > 0 for f in folds):
+                train_pos = np.concatenate([folds[0], folds[1], folds[2]])
+                valid_pos = folds[3]
+                test_pos = folds[4]
+                if (
+                    len(np.unique(y[train_pos])) == 2
+                    and len(np.unique(y[valid_pos])) == 2
+                    and len(np.unique(y[test_pos])) == 2
+                ):
+                    return train_pos, valid_pos, test_pos
+        except ValueError:
+            pass
+
+    gss_outer = GroupShuffleSplit(n_splits=1, test_size=0.4, random_state=seed)
+    train_pos, temp_pos = next(gss_outer.split(positions, y, group_arr))
+    temp_groups = group_arr[temp_pos]
+    if len(pd.unique(temp_groups)) < 2:
+        raise ValidationFailed(
+            "Not enough distinct groups remain for separate validation and test splits."
+        )
+    gss_inner = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 1)
+    valid_rel, test_rel = next(gss_inner.split(temp_pos, y[temp_pos], temp_groups))
+    return train_pos, temp_pos[valid_rel], temp_pos[test_rel]
+
+
+def _split_outer_chronological(
+    y: np.ndarray,
+    time_keys: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    n = len(y)
+    order = np.argsort(time_keys, kind="mergesort")
+    sorted_keys = time_keys[order]
+    cuts = [i for i in range(1, n) if sorted_keys[i] > sorted_keys[i - 1]]
+    if len(cuts) < 2:
+        raise ValidationFailed(
+            "At least 3 distinct timestamps are required for a chronological split."
+        )
+
+    target_train = 0.6 * n
+    target_valid_end = 0.8 * n
+
+    # Fast O(n) selection: evaluate the closest distinct-timestamp cuts near 60% and 80%.
+    y_sorted = y[order]
+    pos_prefix = np.concatenate(([0], np.cumsum(y_sorted)))
+
+    def _has_both(start: int, end: int) -> bool:
+        total = end - start
+        if total < 2:
+            return False
+        positives = int(pos_prefix[end] - pos_prefix[start])
+        return 0 < positives < total
+
+    c1_candidates = sorted(cuts[:-1], key=lambda c: (abs(c - target_train), c))[:25]
+    c2_candidates = sorted(cuts[1:], key=lambda c: (abs(c - target_valid_end), c))[:25]
+
+    best_valid: tuple[float, int, int] | None = None
+    best_fallback: tuple[float, int, int] | None = None
+    for c1 in c1_candidates:
+        for c2 in c2_candidates:
+            if c2 <= c1:
+                continue
+            cost = abs(c1 - target_train) + abs(c2 - target_valid_end)
+            item = (cost, c1, c2)
+            if best_fallback is None or item < best_fallback:
+                best_fallback = item
+            if _has_both(0, c1) and _has_both(c1, c2) and _has_both(c2, n):
+                if best_valid is None or item < best_valid:
+                    best_valid = item
+
+    chosen = best_valid or best_fallback or (0.0, cuts[0], cuts[-1])
+    _, best_c1, best_c2 = chosen
+    return order[:best_c1], order[best_c1:best_c2], order[best_c2:]
+
+
 # TEMPORARY: replace with A2 code when T-015/T-016 are merged
 def temporary_prepare_split(
     df: pd.DataFrame,
@@ -247,11 +470,18 @@ def temporary_prepare_split(
     positive_label: str,
     confirmed_features: list[str],
     seed: int,
+    group_column: str | None = None,
+    time_column: str | None = None,
 ) -> PreparedSplit:
     """TEMPORARY: replace with A2 code when T-015/T-016 are merged.
 
-    Builds a deterministic stratified 60/20/20 train/valid/test split on confirmed features.
+    Builds a deterministic 60/20/20 train/valid/test split plus a 50/50 calibration/selection
+    validation partition following the session config rule (group, chronological, or stratified).
     """
+    if group_column is not None and time_column is not None:
+        raise ValidationFailed(
+            "group_column and time_column cannot be combined in the MVP; choose one."
+        )
     if target_column not in df.columns:
         raise ValidationFailed("The configured target_column is not present in the dataset.")
 
@@ -264,15 +494,42 @@ def temporary_prepare_split(
     if missing_cols:
         raise ValidationFailed("Confirmed features must name columns in the dataset.")
 
+    for field_name, split_col in (("group_column", group_column), ("time_column", time_column)):
+        if split_col is None:
+            continue
+        if split_col not in df.columns:
+            raise ValidationFailed(f"The configured {field_name} is not present in the dataset.")
+        if split_col == target_column:
+            raise ValidationFailed(f"The configured {field_name} must not be the target column.")
+        if split_col in features:
+            raise ValidationFailed(
+                f"The configured {field_name} must not be included in confirmed_features."
+            )
+
+    def _exclusion_reason(col: str) -> str:
+        if col == group_column:
+            return "split column (group_column)"
+        if col == time_column:
+            return "split column (time_column)"
+        return "not in confirmed_features"
+
     excluded = [
-        ExcludedColumn(name=str(col), reason="not in confirmed_features")
+        ExcludedColumn(name=str(col), reason=_exclusion_reason(str(col)))
         for col in df.columns
         if col != target_column and col not in features
     ]
 
     y, valid_index, dropped_missing = encode_binary_target(df[target_column], positive_label)
+    split_strategy = (
+        "group"
+        if group_column is not None
+        else "chronological"
+        if time_column is not None
+        else "stratified"
+    )
     warnings: list[str] = [
-        "Using temporary stratified 60/20/20 split adapter until A2 splitting (T-016) is merged."
+        f"Using temporary {split_strategy} 60/20/20 split adapter (with 50/50 "
+        "calibration/selection validation partition) until A2 splitting (T-016) is merged."
     ]
     if dropped_missing > 0:
         warnings.append(f"Dropped {dropped_missing} row(s) with missing target values.")
@@ -285,17 +542,33 @@ def temporary_prepare_split(
             "Not enough examples of both classes to create train, validation, and test splits."
         )
 
-    try:
-        train_pos, temp_pos, y_train, y_temp = train_test_split(
-            positions, y, test_size=0.4, random_state=seed, stratify=y
-        )
-        valid_pos, test_pos, y_valid, y_test = train_test_split(
-            temp_pos, y_temp, test_size=0.5, random_state=seed + 1, stratify=y_temp
-        )
-    except ValueError as exc:
-        raise ValidationFailed(
-            "Could not stratify the dataset into train, validation, and test splits."
-        ) from exc
+    valid_groups: pd.Series | None = None
+    valid_times: pd.Series | None = None
+
+    if group_column is not None:
+        group_series = df.loc[valid_index, group_column].reset_index(drop=True)
+        group_arr = _validate_group_series(group_series)
+        train_pos, valid_pos, test_pos = _split_outer_group(positions, y, group_arr, seed=seed)
+        y_train, y_valid, y_test = y[train_pos], y[valid_pos], y[test_pos]
+        valid_groups = group_series.iloc[valid_pos].reset_index(drop=True)
+    elif time_column is not None:
+        time_series = df.loc[valid_index, time_column].reset_index(drop=True)
+        time_keys = _parse_time_keys(time_series)
+        train_pos, valid_pos, test_pos = _split_outer_chronological(y, time_keys)
+        y_train, y_valid, y_test = y[train_pos], y[valid_pos], y[test_pos]
+        valid_times = time_series.iloc[valid_pos].reset_index(drop=True)
+    else:
+        try:
+            train_pos, temp_pos, y_train, y_temp = train_test_split(
+                positions, y, test_size=0.4, random_state=seed, stratify=y
+            )
+            valid_pos, test_pos, y_valid, y_test = train_test_split(
+                temp_pos, y_temp, test_size=0.5, random_state=seed + 1, stratify=y_temp
+            )
+        except ValueError as exc:
+            raise ValidationFailed(
+                "Could not stratify the dataset into train, validation, and test splits."
+            ) from exc
 
     for split_y in (y_train, y_valid, y_test):
         if len(np.unique(split_y)) < 2:
@@ -324,7 +597,7 @@ def temporary_prepare_split(
         train_indices=[int(valid_index[i]) for i in train_pos],
         valid_indices=[int(valid_index[i]) for i in valid_pos],
         test_indices=[int(valid_index[i]) for i in test_pos],
-        split_strategy="stratified",
+        split_strategy=split_strategy,
         split_class_balance={
             "train": _class_balance(y_train),
             "valid": _class_balance(y_valid),
@@ -341,7 +614,12 @@ def temporary_prepare_split(
         seed=seed,
         warnings=warnings,
     )
-    return temporary_partition_validation_split(base_split, seed=seed)
+    return temporary_partition_validation_split(
+        base_split,
+        seed=seed,
+        valid_groups=valid_groups,
+        valid_times=valid_times,
+    )
 
 
 # TEMPORARY: replace with A2 code when T-015/T-016 are merged
