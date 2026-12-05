@@ -4,6 +4,7 @@ import { useSession } from '../../app/SessionContext.jsx';
 import { useApi } from '../../hooks/useApi.js';
 import { InspectionView } from '../../components/InspectionView.jsx';
 import { ErrorState, LoadingState } from '../../components/StateViews.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 
 export const DELETE_CONFIRMATION =
   'Delete this session and all its data from this computer? This cannot be undone.';
@@ -79,8 +80,11 @@ export default function UploadPage() {
 
   return (
     <div>
-      <h1>Upload historical leads</h1>
-      <p>Upload a CSV export of past leads that includes whether each lead converted.</p>
+      <PageHeading
+        step="Step 1"
+        title="Upload historical leads"
+        description="Upload a CSV export of past leads that includes whether each lead converted."
+      />
       <p className="notice">{LOCAL_STORAGE_NOTE}</p>
 
       <form onSubmit={upload} className="upload-form">

@@ -12,7 +12,6 @@ from app.main import create_app
 
 STUB_CALLS = [
     ("get", "/eda", {}),
-    ("get", "/models", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),

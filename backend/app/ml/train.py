@@ -1,8 +1,9 @@
-"""Model training (A3, T-019).
+"""Model training (A3, T-019, T-020, T-021).
 
-Implements Logistic Regression, random-ranking and prior-rate baselines, per-run
-ExperimentRecord + run-folder persistence, and background training job execution.
-TODO(T-020): XGBoost. TODO(T-024): TabPFN (optional; skipped with reason when unavailable).
+Implements Logistic Regression, XGBoost, random-ranking and prior-rate baselines,
+validation-only selection, single-touch test-set evaluation, per-run ExperimentRecord +
+atomic run-folder persistence, and background training job execution.
+TODO(T-024): TabPFN (optional; skipped with reason when unavailable).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
 from app.data.upload import parse_csv
-from app.ml.baselines import evaluate_baselines
+from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.contracts import (
     PreparedSplit,
     PreprocessorBuilder,
@@ -34,14 +35,27 @@ from app.ml.contracts import (
     temporary_build_preprocessor,
     temporary_prepare_split,
 )
-from app.ml.evaluate import compute_metrics
-from app.ml.storage import new_run_id, save_baselines_record, save_run_artifacts
+from app.ml.evaluate import (
+    SelectionCandidate,
+    SingleTouchTestEvaluator,
+    compute_metrics,
+    k_clamp_warning,
+    select_best_model,
+    validate_metric_config,
+)
+from app.ml.storage import (
+    new_run_id,
+    save_baselines_record,
+    save_evaluation_record,
+    save_run_artifacts,
+)
 from app.ml.tabpfn_support import tabpfn_status
 from app.schemas.experiment import DatasetFingerprint, ExperimentRecord, FeatureDecision
 from app.schemas.workflow import ModelName, SessionConfigResponse
 
 TRAIN_JOB_KIND = "train"
 LR_MODEL_VERSION = "1.0"
+XGB_MODEL_VERSION = "1.0"
 _TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost")
 
 
@@ -67,10 +81,14 @@ def collect_library_versions() -> dict[str, str]:
     return versions
 
 
-def train_logistic_regression_run(
+def _fit_and_build_run(
+    *,
+    model_name: ModelName,
+    model_version: str,
+    model: Any,
+    hyperparameters: dict[str, Any],
     prepared: PreparedSplit,
     preprocessor: PreprocessorBundle,
-    *,
     dataset: DatasetFingerprint,
     prediction_moment: str,
     primary_metric: str,
@@ -79,9 +97,10 @@ def train_logistic_regression_run(
     extra_warnings: list[str] | None = None,
     run_id: str | None = None,
 ) -> TrainedRun:
-    """Fit preprocessing + Logistic Regression on train only and evaluate on validation only.
+    """Fit preprocessing + model on train only and evaluate on validation only.
 
-    The test split is intentionally never accessed here (test-set touch happens once in T-021).
+    The test split is intentionally never accessed here; final test evaluation is handled
+    once for the validation-selected winner via `SingleTouchTestEvaluator`.
     """
     pipeline = preprocessor.pipeline
     X_train_t = pipeline.fit_transform(prepared.X_train)
@@ -92,14 +111,6 @@ def train_logistic_regression_run(
     )
     if len(feature_names_out) != X_train_t.shape[1]:
         raise RuntimeError("Transformed feature count does not match extracted feature names.")
-
-    hyperparameters: dict[str, Any] = {
-        "C": 1.0,
-        "max_iter": 1000,
-        "solver": "lbfgs",
-        "random_state": prepared.seed,
-    }
-    model = LogisticRegression(**hyperparameters)
 
     train_start = time.perf_counter()
     model.fit(X_train_t, prepared.y_train)
@@ -114,15 +125,18 @@ def train_logistic_regression_run(
     inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
     validation_metrics = compute_metrics(prepared.y_valid, y_valid_score, k=k)
-    resolved_run_id = run_id or new_run_id("logistic_regression")
+    resolved_run_id = run_id or new_run_id(model_name)
 
     all_warnings = list(prepared.warnings)
+    clamp_warn = k_clamp_warning(k, len(prepared.y_valid), "validation")
+    if clamp_warn:
+        all_warnings.append(clamp_warn)
     if extra_warnings:
         all_warnings.extend(extra_warnings)
 
     metadata = RunMetadata(
         run_id=resolved_run_id,
-        model_type="logistic_regression",
+        model_type=model_name,
         score_type="relative",
         target=prepared.target_column,
         positive_label=prepared.positive_label,
@@ -149,11 +163,14 @@ def train_logistic_regression_run(
         seed=prepared.seed,
         split_class_balance=prepared.split_class_balance,
         preprocessing_config=dict(preprocessor.config),
-        model_name="logistic_regression",
-        model_version=LR_MODEL_VERSION,
+        model_name=model_name,
+        model_version=model_version,
         score_type="relative",
         hyperparameters=hyperparameters,
         primary_metric=primary_metric,
+        selection_basis="validation",
+        selected_for_test=False,
+        test_evaluation_count=0,
         validation_metrics=validation_metrics,
         test_metrics=None,
         training_time_s=training_time_s,
@@ -168,6 +185,87 @@ def train_logistic_regression_run(
         pipeline=pipeline,
         metadata=metadata,
         experiment_record=record,
+    )
+
+
+def train_logistic_regression_run(
+    prepared: PreparedSplit,
+    preprocessor: PreprocessorBundle,
+    *,
+    dataset: DatasetFingerprint,
+    prediction_moment: str,
+    primary_metric: str,
+    k: int | None,
+    user_overrides: list[str] | None = None,
+    extra_warnings: list[str] | None = None,
+    run_id: str | None = None,
+) -> TrainedRun:
+    """Fit preprocessing + Logistic Regression on train only and evaluate on validation only."""
+    hyperparameters: dict[str, Any] = {
+        "C": 1.0,
+        "max_iter": 1000,
+        "solver": "lbfgs",
+        "random_state": prepared.seed,
+    }
+    return _fit_and_build_run(
+        model_name="logistic_regression",
+        model_version=LR_MODEL_VERSION,
+        model=LogisticRegression(**hyperparameters),
+        hyperparameters=hyperparameters,
+        prepared=prepared,
+        preprocessor=preprocessor,
+        dataset=dataset,
+        prediction_moment=prediction_moment,
+        primary_metric=primary_metric,
+        k=k,
+        user_overrides=user_overrides,
+        extra_warnings=extra_warnings,
+        run_id=run_id,
+    )
+
+
+def train_xgboost_run(
+    prepared: PreparedSplit,
+    preprocessor: PreprocessorBundle,
+    *,
+    dataset: DatasetFingerprint,
+    prediction_moment: str,
+    primary_metric: str,
+    k: int | None,
+    user_overrides: list[str] | None = None,
+    extra_warnings: list[str] | None = None,
+    run_id: str | None = None,
+) -> TrainedRun:
+    """Fit per-model preprocessing + deterministic XGBoost on train only (T-020)."""
+    from xgboost import XGBClassifier
+
+    hyperparameters: dict[str, Any] = {
+        "n_estimators": 100,
+        "max_depth": 4,
+        "learning_rate": 0.1,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 1.0,
+        "objective": "binary:logistic",
+        "eval_metric": "logloss",
+        "tree_method": "hist",
+        "n_jobs": 1,
+        "random_state": prepared.seed,
+    }
+    return _fit_and_build_run(
+        model_name="xgboost",
+        model_version=XGB_MODEL_VERSION,
+        model=XGBClassifier(**hyperparameters),
+        hyperparameters=hyperparameters,
+        prepared=prepared,
+        preprocessor=preprocessor,
+        dataset=dataset,
+        prediction_moment=prediction_moment,
+        primary_metric=primary_metric,
+        k=k,
+        user_overrides=user_overrides,
+        extra_warnings=extra_warnings,
+        run_id=run_id,
     )
 
 
@@ -191,6 +289,7 @@ def _load_session_config(store: SessionStore, session_id: str) -> SessionConfigR
         raise ValidationFailed("At least one feature must be confirmed before training.")
     if config.positive_label is None:
         raise ValidationFailed("A positive_label must be configured before training.")
+    validate_metric_config(config.primary_metric.value, config.k)
     return config
 
 
@@ -202,7 +301,11 @@ def train_models_job(
     split_builder: SplitBuilder = temporary_prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
 ) -> dict[str, Any]:
-    """Job function registered as kind 'train'. Returns run IDs and baseline summaries."""
+    """Job function registered as kind 'train'.
+
+    Trains requested models on one shared split and seed, selects the winner strictly on
+    validation primary_metric, and evaluates the test set once for the winning model only.
+    """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
     raw_models: list[ModelName] = list(dict.fromkeys(params.get("models") or []))
@@ -220,7 +323,7 @@ def train_models_job(
         columns=int(df.shape[1]),
     )
 
-    progress(0.2, "Preparing shared train/validation/test split")
+    progress(0.15, "Preparing shared train/validation/test split")
     prepared = split_builder(
         df,
         target_column=config.target_column,
@@ -229,30 +332,27 @@ def train_models_job(
         seed=seed,
     )
 
-    progress(0.35, "Evaluating random-ranking and prior-rate baselines")
+    progress(0.25, "Evaluating random-ranking and prior-rate baselines on validation")
     baselines = evaluate_baselines(prepared.y_train, prepared.y_valid, seed=seed, k=config.k)
-    baselines_payload = {
-        "schema_version": 1,
-        "seed": seed,
-        "primary_metric": config.primary_metric.value,
-        "k": config.k,
-        "split_strategy": prepared.split_strategy,
-        "baselines": [b.model_dump(mode="json") for b in baselines],
-    }
-    save_baselines_record(session_store, session_id, baselines_payload)
 
+    trained_runs: dict[str, TrainedRun] = {}
     run_ids: list[str] = []
     model_summaries: list[dict[str, Any]] = []
     total_models = len(raw_models)
 
     for idx, model_name in enumerate(raw_models, start=1):
-        step_progress = 0.4 + 0.55 * (idx / total_models)
-        if model_name == "logistic_regression":
-            progress(step_progress - 0.1, "Training logistic_regression")
+        step_progress = 0.3 + 0.45 * (idx / total_models)
+        if model_name in ("logistic_regression", "xgboost"):
+            progress(step_progress - 0.1, f"Training {model_name}")
             preprocessor = preprocessor_builder(
-                "logistic_regression", prepared.numeric_columns, prepared.categorical_columns
+                model_name, prepared.numeric_columns, prepared.categorical_columns
             )
-            trained = train_logistic_regression_run(
+            trainer = (
+                train_logistic_regression_run
+                if model_name == "logistic_regression"
+                else train_xgboost_run
+            )
+            trained = trainer(
                 prepared,
                 preprocessor,
                 dataset=fingerprint,
@@ -261,15 +361,7 @@ def train_models_job(
                 k=config.k,
                 user_overrides=list(config.acknowledged_warnings),
             )
-            save_run_artifacts(
-                session_store,
-                session_id,
-                trained.run_id,
-                model=trained.model,
-                pipeline=trained.pipeline,
-                metadata=trained.metadata,
-                experiment_record=trained.experiment_record,
-            )
+            trained_runs[trained.run_id] = trained
             run_ids.append(trained.run_id)
             model_summaries.append(
                 {
@@ -277,15 +369,6 @@ def train_models_job(
                     "status": "ok",
                     "run_id": trained.run_id,
                     "reason": None,
-                }
-            )
-        elif model_name == "xgboost":
-            model_summaries.append(
-                {
-                    "model_name": model_name,
-                    "status": "skipped",
-                    "run_id": None,
-                    "reason": "XGBoost training is not implemented yet (T-020).",
                 }
             )
         elif model_name == "tabpfn":
@@ -305,14 +388,106 @@ def train_models_job(
             )
         progress(step_progress, f"Finished {model_name}")
 
+    selected_model: ModelName | None = None
+    selected_run_id: str | None = None
+    test_evaluation_count = 0
+
+    if trained_runs:
+        progress(0.8, "Selecting best model on validation metrics")
+        candidates = [
+            SelectionCandidate(
+                run_id=run.run_id,
+                model_name=run.metadata.model_type,
+                validation_metrics=run.experiment_record.validation_metrics,
+            )
+            for run in trained_runs.values()
+        ]
+        decision = select_best_model(candidates, config.primary_metric.value)
+        selected_model = decision.selected_model
+        selected_run_id = decision.selected_run_id
+
+        progress(0.88, f"Evaluating selected model ({selected_model}) once on test set")
+        evaluator = SingleTouchTestEvaluator(prepared.X_test, prepared.y_test)
+        winner = trained_runs[selected_run_id]
+        test_metrics, test_warnings = evaluator.evaluate_once(
+            winner.model,
+            winner.pipeline,
+            run_id=winner.run_id,
+            k=config.k,
+        )
+        test_evaluation_count = evaluator.touch_count
+        updated_record = winner.experiment_record.model_copy(
+            update={
+                "selected_for_test": True,
+                "test_evaluation_count": test_evaluation_count,
+                "test_metrics": test_metrics,
+                "warnings": [*winner.experiment_record.warnings, *test_warnings],
+            }
+        )
+        trained_runs[selected_run_id] = TrainedRun(
+            run_id=winner.run_id,
+            model=winner.model,
+            pipeline=winner.pipeline,
+            metadata=winner.metadata,
+            experiment_record=updated_record,
+        )
+        baselines = attach_baseline_test_metrics(
+            baselines, prepared.y_train, prepared.y_test, seed=seed, k=config.k
+        )
+
+    progress(0.95, "Saving model artifacts, experiment records, and evaluation summary")
+    for run in trained_runs.values():
+        save_run_artifacts(
+            session_store,
+            session_id,
+            run.run_id,
+            model=run.model,
+            pipeline=run.pipeline,
+            metadata=run.metadata,
+            experiment_record=run.experiment_record,
+        )
+
+    serialized_baselines = [b.model_dump(mode="json") for b in baselines]
+    save_baselines_record(
+        session_store,
+        session_id,
+        {
+            "schema_version": 1,
+            "seed": seed,
+            "primary_metric": config.primary_metric.value,
+            "k": config.k,
+            "split_strategy": prepared.split_strategy,
+            "baselines": serialized_baselines,
+        },
+    )
+    evaluation_summary: dict[str, Any] = {
+        "schema_version": 1,
+        "primary_metric": config.primary_metric.value,
+        "k": config.k,
+        "seed": seed,
+        "split_strategy": prepared.split_strategy,
+        "selection_basis": "validation",
+        "selected_model": selected_model,
+        "selected_run_id": selected_run_id,
+        "test_evaluation_count": test_evaluation_count,
+        "run_ids": run_ids,
+        "models": model_summaries,
+        "baselines": serialized_baselines,
+    }
+    save_evaluation_record(session_store, session_id, evaluation_summary)
+
     return {
         "run_ids": run_ids,
+        "selected_model": selected_model,
+        "selected_run_id": selected_run_id,
+        "selection_basis": "validation",
+        "test_evaluation_count": test_evaluation_count,
         "primary_metric": config.primary_metric.value,
         "k": config.k,
         "seed": seed,
         "split_strategy": prepared.split_strategy,
         "models": model_summaries,
-        "baselines": [b.model_dump(mode="json") for b in baselines],
+        "baselines": serialized_baselines,
     }
 
 

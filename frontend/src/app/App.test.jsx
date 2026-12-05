@@ -43,6 +43,15 @@ describe('App in mock mode', () => {
     expect(screen.getByText('Mock data')).toBeInTheDocument();
   });
 
+  it('keeps the workflow navigation accessible with named steps', () => {
+    renderAt('/');
+    const navigation = screen.getByRole('navigation', { name: 'Workflow' });
+    expect(navigation).toHaveTextContent('Your workflow');
+    expect(navigation).toHaveTextContent('Dashboard');
+    expect(screen.getByRole('link', { name: '1. Upload' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '8. Export' })).toBeInTheDocument();
+  });
+
   it('shows an empty state when no dataset is loaded', async () => {
     render(
       <MemoryRouter initialEntries={['/quality']}>

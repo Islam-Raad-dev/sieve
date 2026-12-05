@@ -90,26 +90,143 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
+## A1 session (2026-12-05)
+- **Date / author:** 2026-12-02 to 2026-12-05, Heba (area A1, branch `heba.dev`).
+- **Done:** T-011 optional `group_column` / `time_column` in the session config (merged in
+  PR #10). T-006/T-008 audit fixes: one-column uploads rejected (`TOO_FEW_COLUMNS`); a damaged
+  stored dataset gives 409 `SESSION_CORRUPTED` on get, config and quality; the Upload page
+  confirms before deleting and forgets an expired or missing session with a message. Synced with
+  `main` after PR #10 and PR #12.
+- **Tests:** see the T-006 / T-008 rows in `TASKS.md` for the post-merge run. Manual check
+  against the real backend (Heba, 2026-12-02): upload, reload, delete, error messages,
+  plain-text `<script>`, delete confirmation, expired/deleted session messages and one-column
+  rejection. All passed.
+- **Files changed:** `backend/app/{tools/builtin.py,data/upload.py,api/v1/sessions.py}`,
+  `backend/tests/test_api.py`, `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`,
+  this file.
+- **Next step:** Get the T-006/T-008 PR reviewed and merged; then T-014 (acknowledgement and
+  override recording) and the team decisions from the 3 Dec review (D1, D5, D7).
+- **Open issues:** Whether a group column and a time column may be combined (D1) is still open;
+  PR #10 rejects the combination for now. A split column may not also be a confirmed feature
+  (`[ASSUMPTION]`, matches A2's note that split columns stay separate from model inputs).
+  `app/ml/train.py` (A3), `app/core/export.py` (A6) and `app/scoring/loader.py` (A4) still read
+  the stored dataset with `parse_csv`, so a damaged dataset there gives an upload-style error,
+  not `SESSION_CORRUPTED`; `read_session_csv` in `app/data/upload.py` is the drop-in fix.
+
+
+## A4 local backend (T-025, T-027)
+
+The deterministic Python services implement local scoring and explanations for saved
+Logistic Regression v1.0 runs with `relative` scores. API, tool and agent wiring, background
+jobs, and Explain and Score page integration are pending.
+
+### Supported artifacts and validation
+
+- The loader supports `RunMetadata` and `ExperimentRecord` schema version 1 and the fitted
+  temporary `ColumnTransformer` layout. Numeric columns use median imputation and scaling.
+  Categorical columns use string conversion, constant imputation, and one-hot encoding
+  with unknown categories ignored by the encoder.
+- Before loading binaries, the loader checks model version, run identity, ordered input schema,
+  score type, seed, and consistency of the saved target and positive label. It checks fitted
+  class order `[0, 1]`, feature dimensions, and the ordered transformed feature names and groups
+  against the fitted pipeline. Joblib binaries must come from trusted training storage.
+- Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
+  balance. Exact original row identity requires persisted indices or stable row references.
+
+### Scoring
+
+- New leads must supply the saved model's required input columns. The service uses the fitted
+  pipeline in transform-only mode. Invalid numeric text and infinities are rejected.
+  Supported missing values pass to the fitted imputer. Extra columns are ignored and reported
+  as `EXTRA_COLUMN` (INFO). Unseen categories produce `UNSEEN_CATEGORY` (WARNING).
+  Columns with more than 50% missing values produce `HIGH_MISSING` (WARNING).
+- The service validates transformed dimensions and binary prediction shape, finiteness,
+  range, and row sums. It returns raw class-1 model outputs labeled `relative_score` and sorts
+  them in descending order. Exact ties use the original input position. Distinct near-equal
+  scores retain raw-score ordering, and duplicate leads retain their own positions and ranks.
+- By default, the service attempts factors for the top 20 ranked leads, with up to three
+  factors per lead. It selects signed grouped contributions by absolute magnitude, with
+  feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
+  Factor failures preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a
+  fixed message without exception details.
+
+### Explainability and errors
+
+- Global importance is the mean absolute grouped SHAP contribution. Encoding-level
+  contributions are summed back to their original input feature, and local contributions retain
+  their signs. The LR base value and contributions are in log-odds. The local score is the
+  uncalibrated raw class-1 model output.
+- Standalone global and local explanations use reconstructed validation data. The local
+  `row_index` is a zero-based position within that validation set. Scoring factors explain new
+  leads using the same validation background. The service samples up to 100 background rows
+  and 500 global explanation rows using the saved seed. The global plot and local contribution
+  list each show up to 10 features. Both public explanations include `CAUSAL_DISCLAIMER`.
+- The runtime checks SHAP dimensions, finite contributions, a finite scalar base value, and
+  preservation of each row's contribution sum after grouping. Regression tests separately
+  verify that the base value plus the complete grouped sum before truncation matches
+  `decision_function` within `atol=1e-6` and `rtol=0`.
+- Invalid requests raise `ValidationFailed`. Incompatible artifacts and invalid transformation,
+  prediction, or explanation results raise `SessionCorrupted`. Library exceptions at these
+  boundaries are translated to fixed messages with their underlying exception chain suppressed.
+
+### Verification
+
+- Independently verified 102 A4 cases and 19 A3 training regression cases for 121 combined
+  passes. The run reported one existing Starlette/`httpx` deprecation warning. Ruff passed
+  across the backend and scripts.
+- A read-only saved-run smoke check verified LR v1.0 compatibility with seven original
+  features and 23 transformed features. Three scored leads retained duplicates, ranked
+  correctly with relative scores, and returned optional SHAP factors. Global and local
+  explanations passed, including public base-value and model-score consistency, grouped
+  additivity across three validation rows, both causal disclaimers, and rejection of an
+  invalid local row position.
+
+### Pending integration
+
+- A2/A3 need persisted split indices or stable row references tied to the dataset fingerprint
+  and training run, historical split configuration for group and time split integration, and
+  compatibility with the final preprocessing and feature metadata contracts.
+- A3 needs XGBoost and TreeExplainer integration, a calibration artifact and inference
+  contract, and an agreed selected-model source to replace the temporary latest-run assumption.
+- Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
+  safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
+
 ## Last session
-- **Date / author:** 2026-12-02, Heba (area A1, branch `heba.dev`).
-- **Done:** T-011: optional `group_column` / `time_column` in the session config (PR #10, open).
-  T-006/T-008 audit fixes: one-column uploads rejected (`TOO_FEW_COLUMNS`); a damaged stored
-  dataset gives 409 `SESSION_CORRUPTED` on get, config and quality; the Upload page confirms
-  before deleting and forgets an expired or missing session with a message.
-- **Tests:** `cd backend; .venv/bin/python -m pytest`: 273 passed, 2 xfailed (T-016, T-030);
-  `ruff check . ../scripts` clean. `cd frontend; npm test`: 51 passed; `npm run lint` and
-  `npm run build` passed. Manual check against the real backend (Heba, 2026-12-02): upload,
-  reload, delete, error messages, plain-text `<script>`; after the fixes, the delete confirmation,
-  expired/deleted session messages and one-column rejection. All passed.
-- **Files changed:** `backend/app/{schemas/workflow.py,tools/builtin.py,data/upload.py,
-  api/v1/sessions.py}`, `backend/tests/{test_session_config,test_api}.py`, `docs/openapi.json`,
-  `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`, this file.
-- **Next step:** Get PR #10 reviewed and merged; then T-014 (acknowledgement and override
-  recording).
-- **Open issues:** `[ASSUMPTION]` a split column may not also be a confirmed feature (confirm
-  with A2). `app/core/export.py` (A6) and `app/ml/train.py` (A3) still parse the stored dataset
-  with `parse_csv`, so a damaged dataset there gives an upload-style error, not
-  `SESSION_CORRUPTED`; `read_session_csv` in `app/data/upload.py` is the drop-in fix.
+- **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
+  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
+  motion; marked merged T-033/T-034 complete.
+- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
+  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
+  `git diff --check` passed.
+- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
+  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
+  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
+  T-028, while T-040 awaits the WBS template.
+- **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
+- **Date / author:** 2026-12-03, Islam (area A3, branch `islam.dev`).
+- **Done:** Implemented PR-3 (T-023 model comparison endpoint and Models page). Added `backend/app/ml/compare.py` (`compare_models`) reading saved local artifacts (`evaluation.json`, `baselines.json`, `experiment_record.json`), wired `compare_models` in `backend/app/tools/builtin.py` behind `GET /api/v1/sessions/{id}/models`, and enforced required `random_ranking` and `prior_rate` baselines (AC-007), 404 `NO_TRAINED_MODELS` before training, 409 `SESSION_CORRUPTED` on invalid saved artifacts, and explicit uncalibrated/baseline-comparison limitations. Updated `frontend/src/pages/Models/ModelsPage.jsx` with model selection checkboxes, background training job polling (including error/interrupted recovery), validation comparison table with timings/score types/baselines, and single-touch holdout test panel for the selected model only, plus Vitest coverage in `ModelsPage.test.jsx`. T-023 set to `NEEDS_REVIEW`; T-021 kept `NEEDS_REVIEW` pending team confirmation; T-019/T-020 remain `IN_PROGRESS` pending A2 T-015/T-016.
+- **Tests:** Backend `.venv/bin/python -m pytest`: 371 passed, 2 xfailed (T-016, T-030), 1 warning; `.venv/bin/ruff check . ../scripts`: All checks passed; `ruff format --check`: 4 files already formatted. OpenAPI export verified (`docs/openapi.json` unchanged, 14 paths). Frontend `npm run lint`: passed; `npm test`: 11 files, 54 passed; `npm run build`: passed (existing Plotly large-chunk warning).
+- **Files changed:** `backend/app/ml/compare.py`, `backend/app/tools/builtin.py` (A5, minimal wiring), `backend/tests/test_ml_compare.py`, `backend/tests/test_api.py`, `frontend/src/pages/Models/ModelsPage.jsx`, `frontend/src/pages/Models/ModelsPage.test.jsx`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
+- **Next step:** Open, review, and merge PR-3 (`islam.dev` -> `main`), then sync `islam.dev` with `origin/main` and begin PR-4 (T-024 TabPFN spike).
+- **Open issues:** T-015/T-016 (A2) not merged yet (temporary adapter in `backend/app/ml/contracts.py` still in place); split storage location (`split_artifact_ref`) pending A2 confirmation; A3 reviewer unassigned.
+
+- **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
+- **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
+  grouped SHAP services for T-025 and T-027.
+- **Tests before synchronization:** Full backend suite: 295 passed, 4 xfailed.
+  Backend and scripts Ruff passed. Read-only saved-run scoring and explanation checks passed.
+- **Synchronization:** Merged `origin/main` at `58f9187` into `kareem.dev` (`c090fc7`),
+  preserved the incoming T-013 changes, resolved the changelog conflict, and verified
+  that all eight A4 source and test files remained unchanged.
+- **Tests after synchronization:** Full backend suite: 348 passed, 2 xfailed
+  (T-016 and T-030), and one existing Starlette/httpx deprecation warning in 66.50s.
+  Pytest and backend/scripts Ruff both exited with code 0. The working tree remained
+  clean, and the Git diff whitespace check passed.
+- **Next step:** Push `kareem.dev` and open the A4 pull request into `main` for review.
+- **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
+  and API, agent, job, and frontend integration remain pending.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

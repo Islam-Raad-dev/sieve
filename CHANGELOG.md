@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-03: Model comparison endpoint and Models page (T-023)
+- Added: `GET /sessions/{session_id}/models` (`compare_models` tool) assembling `ModelComparison`
+  from local session artifacts with required `random_ranking` and `prior_rate` baselines,
+  training/inference timings, calibration labels, honest baseline-comparison limitations,
+  404 `NO_TRAINED_MODELS` before training, and 409 `SESSION_CORRUPTED` validation.
+- Updated: Models page with model selection, background training job polling and error recovery,
+  validation comparison table with baselines, and single-touch holdout test panel for the
+  validation-selected model only, plus Vitest coverage.
+- Verified: backend `pytest` 371 passed, 2 xfailed; Ruff clean; OpenAPI unchanged (14 paths);
+  frontend lint, 54 Vitest tests, and production build passed.
+
 ## 2026-12-02: Upload and session fixes (T-006, T-008) and split columns (T-011)
 - Added: optional `group_column` and `time_column` in the session config, for A2's split
   (additive contract change, PR #10).
@@ -7,7 +18,41 @@
   dataset returns 409 `SESSION_CORRUPTED` instead of an upload error.
 - Updated: the Upload page asks before deleting a session, and forgets an expired or deleted
   session with a message instead of showing an error.
-- Verified: backend 273 passed, 2 xfailed; frontend 51 passed; lint, ruff, and build passed.
+- Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
+  59 passed; lint, ruff check, and build passed.
+
+## 2026-11-29: Workspace shell refinement
+- Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
+  automatically brings the active step into view; wide screens retain the vertical workflow rail.
+- Updated: workspace identity, upload heading, file picker, and shared surfaces now use a more
+  consistent visual hierarchy. Added reduced-motion support.
+- Verified: frontend lint passed, 31 tests passed, and the production build passed with the existing
+  Plotly large-chunk warning.
+## 2026-11-29: Evaluation protocol and XGBoost training (T-021, T-020)
+- Added: validation-only model selection (`select_best_model`), single-touch holdout test
+  evaluation (`SingleTouchTestEvaluator`), Precision@K validation and split-size clamp warnings,
+  and `<session>/runs/evaluation.json` persistence (`T-021`).
+- Added: deterministic `XGBClassifier` training (`T-020`) sharing the same split and seed as
+  Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
+  metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
+  `ExperimentRecord`.
+## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+
+- Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
+  pipeline, metadata, and experiment record. Checks cover transformed feature order and
+  groups, target and positive-label consistency, and the dataset fingerprint and temporary
+  split during reconstruction.
+- Added new-lead schema and numeric validation, controlled transformation and prediction
+  failures, and binary probability checks. Relative scores rank in descending raw-score
+  order, with exact ties broken by input position and duplicate leads retained.
+- Added global and local grouped SHAP explanations with causal disclaimers, SHAP output
+  validation, and an optional-factor fallback that keeps rankings available and logs a
+  fixed message.
+- Verified 121 A4 and A3 regression cases, including public SHAP base-value consistency
+  and grouped additivity against the model margin.
+- Verified the full backend suite after synchronization with `main`: 348 passed,
+  2 xfailed (T-016 and T-030), and one existing deprecation warning. Backend and
+  scripts Ruff checks passed.
 
 ## 2026-11-30: Leakage and personal-data detection (T-013)
 - Added: the quality report flags suspected leakage (a column that predicts the outcome almost
