@@ -7,15 +7,18 @@
   `isotonic` on the calibration split and selecting the lowest selection-set Brier score, saving
   `calibrator.joblib` only when calibrated and falling back to `score_type = "relative"` with a
   limitation note otherwise.
-- Updated: temporary validation adapter in `backend/app/ml/contracts.py` splits the 20% validation set
-  50/50 stratified into disjoint calibration and selection splits; model selection and baselines run
-  strictly on the selection split (`validation_selection`); test set remains touched once with the
-  winning model's calibrator applied; `Metrics` includes `log_loss`; `ExperimentRecord`, `ModelResult`,
+- Updated: temporary split adapter in `backend/app/ml/contracts.py` honors `group_column`
+  (disjoint groups, rejecting `< 2` validation groups), `time_column` (strictly earlier
+  calibration vs later selection), or stratified random with fixed seed for both the 60/20/20
+  split and 50/50 calibration/selection partition, and rejects `group_column` + `time_column`
+  together with the standard error format; model selection and baselines run strictly on the
+  selection split (`validation_selection`); test set remains touched once with the winning
+  model's calibrator applied; `Metrics` includes `log_loss`; `ExperimentRecord`, `ModelResult`,
   and `docs/openapi.json` include additive `CalibrationReport` fields.
 - Updated: Models page displays selection-split log loss, calibration curve rendered from backend Plotly
   JSON, per-candidate Brier/log-loss table, model switcher, and a plain-language Calibration vs.
   confidence explanation.
-- Verified: backend `pytest` 399 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
+- Verified: backend `pytest` 404 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
   lint, 56 Vitest tests, and production build passed.
 
 ## 2026-12-03: Model comparison endpoint and Models page (T-023)
