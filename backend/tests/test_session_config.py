@@ -172,6 +172,7 @@ def test_request_without_split_fields_matches_old_shape(client, session_id):
         "acknowledged_warnings",
         "group_column",
         "time_column",
+        "personal_data_columns",
         "session_id",
         "updated_at",
     }
@@ -217,3 +218,35 @@ def test_group_and_time_columns_cannot_be_combined(client, session_id):
 
     _assert_error(response)
     assert "cannot be combined" in response.json()["error"]["message"]
+
+
+# --- personal-data review (T-013, FR-006) ----------------------------------------------
+def test_personal_data_columns_default_to_empty(client, session_id):
+    response = _put_config(client, session_id, _config())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["personal_data_columns"] == []
+
+
+def test_personal_data_columns_are_saved_and_returned(client, session_id):
+    columns = ["account_id", "country"]
+    response = _put_config(client, session_id, _config(personal_data_columns=columns))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["personal_data_columns"] == columns
+    raw = json.loads(
+        client.app.state.sieve.store.resolve_in_session(session_id, "session.json").read_text()
+    )
+    assert raw["config"]["personal_data_columns"] == columns
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [["not_a_column"], ["converted"], ["industry"], ["country", "lead_source"]],
+    ids=["unknown", "target", "confirmed_feature", "one_confirmed"],
+)
+def test_invalid_personal_data_columns_are_rejected(client, session_id, columns):
+    response = _put_config(client, session_id, _config(personal_data_columns=columns))
+
+    _assert_error(response)
+    assert client.app.state.sieve.store.load(session_id).config is None

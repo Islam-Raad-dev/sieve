@@ -159,6 +159,21 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
             raise ValidationFailed(
                 f"The request is invalid: {field} must not be in confirmed_features."
             )
+    personal = config.personal_data_columns
+    if any(column not in dataframe.columns for column in personal):
+        raise ValidationFailed(
+            "The request is invalid: personal_data_columns must name dataset columns."
+        )
+    if config.target_column in personal:
+        raise ValidationFailed(
+            "The request is invalid: personal_data_columns must not include target_column."
+        )
+    # Personal data is never a model input (FR-006, T-013).
+    if set(personal) & set(config.confirmed_features):
+        raise ValidationFailed(
+            "The request is invalid: a column cannot be both personal data and a confirmed feature."
+        )
+
     # Team decision 2026-12-03 (docs/ARCHITECTURE.md D-7): a group split and a time split are
     # not combined in the MVP, so the session config accepts at most one split column.
     if config.group_column is not None and config.time_column is not None:

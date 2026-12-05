@@ -6,6 +6,7 @@
   "prediction_moment": "After the lead is created, before the first sales call.",
   "confirmed_features": ["industry", "lead_source", "pages_visited"],
   "acknowledged_warnings": [],
+  "personal_data_columns": ["notes"],
   "primary_metric": "pr_auc",
   "k": 30
 }
