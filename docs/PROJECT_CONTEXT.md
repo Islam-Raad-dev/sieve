@@ -105,9 +105,10 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
   `backend/tests/test_api.py`, `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`,
   this file.
 - **Next step:** Get the T-006/T-008 PR reviewed and merged; then T-014 (acknowledgement and
-  override recording) and the team decisions from the 3 Dec review (D1, D5, D7).
-- **Open issues:** Whether a group column and a time column may be combined (D1) is still open;
-  PR #10 rejects the combination for now. A split column may not also be a confirmed feature
+  override recording) and the remaining decisions from the 3 Dec review (D5, D7).
+- **Decided (2026-12-03):** a group column and a time column are never combined (ARCHITECTURE
+  D-7); `PUT /config` already rejects both, so no code change was needed.
+- **Open issues:** A split column may not also be a confirmed feature
   (`[ASSUMPTION]`, matches A2's note that split columns stay separate from model inputs).
   `app/ml/train.py` (A3), `app/core/export.py` (A6) and `app/scoring/loader.py` (A4) still read
   the stored dataset with `parse_csv`, so a damaged dataset there gives an upload-style error,

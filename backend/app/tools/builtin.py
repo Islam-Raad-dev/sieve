@@ -159,6 +159,8 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
             raise ValidationFailed(
                 f"The request is invalid: {field} must not be in confirmed_features."
             )
+    # Team decision 2026-12-03 (docs/ARCHITECTURE.md D-7): a group split and a time split are
+    # not combined in the MVP, so the session config accepts at most one split column.
     if config.group_column is not None and config.time_column is not None:
         raise ValidationFailed(
             "The request is invalid: group_column and time_column cannot be combined yet; "
