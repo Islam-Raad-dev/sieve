@@ -2570,6 +2570,34 @@
             ],
             "title": "K",
             "description": "K for Precision@K (asked from user)."
+          },
+          "group_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Column",
+            "description": "Optional column whose rows belong together (e.g. account ID); the split keeps each group in one part. Cannot be combined with time_column yet."
+          },
+          "time_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Column",
+            "description": "Optional date column for a time-based split (older rows train, newer rows evaluate). Cannot be combined with group_column yet."
           }
         },
         "additionalProperties": false,
@@ -2638,6 +2666,34 @@
             ],
             "title": "K",
             "description": "K for Precision@K (asked from user)."
+          },
+          "group_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Column",
+            "description": "Optional column whose rows belong together (e.g. account ID); the split keeps each group in one part. Cannot be combined with time_column yet."
+          },
+          "time_column": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Column",
+            "description": "Optional date column for a time-based split (older rows train, newer rows evaluate). Cannot be combined with group_column yet."
           },
           "session_id": {
             "type": "string",
