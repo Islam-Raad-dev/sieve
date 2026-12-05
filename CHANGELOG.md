@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-03: Model comparison endpoint and Models page (T-023)
+- Added: `GET /sessions/{session_id}/models` (`compare_models` tool) assembling `ModelComparison`
+  from local session artifacts with required `random_ranking` and `prior_rate` baselines,
+  training/inference timings, calibration labels, honest baseline-comparison limitations,
+  404 `NO_TRAINED_MODELS` before training, and 409 `SESSION_CORRUPTED` validation.
+- Updated: Models page with model selection, background training job polling and error recovery,
+  validation comparison table with baselines, and single-touch holdout test panel for the
+  validation-selected model only, plus Vitest coverage.
+- Verified: backend `pytest` 371 passed, 2 xfailed; Ruff clean; OpenAPI unchanged (14 paths);
+  frontend lint, 54 Vitest tests, and production build passed.
+
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
   automatically brings the active step into view; wide screens retain the vertical workflow rail.
