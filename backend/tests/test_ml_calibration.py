@@ -11,11 +11,13 @@ import joblib
 import numpy as np
 import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
 from app.config.thresholds import get_thresholds
+from app.main import create_app
 from app.ml.calibration import (
     DEFAULT_CALIBRATION_BINS,
     UNCALIBRATED_FALLBACK_LIMITATION,
@@ -27,11 +29,21 @@ from app.ml.calibration import (
 )
 from app.ml.contracts import (
     PreparedSplit,
+    temporary_build_preprocessor,
     temporary_partition_validation_split,
     temporary_prepare_split,
 )
 from app.ml.evaluate import SingleTouchTestEvaluator, compute_metrics
-from tests.test_ml_train import _build_synthetic_leads_df
+from app.ml.storage import (
+    CALIBRATOR_FILENAME,
+    RUNS_DIRNAME,
+    load_experiment_record,
+    load_run_metadata,
+)
+from app.ml.train import train_logistic_regression_run, train_xgboost_run
+from app.schemas.experiment import DatasetFingerprint
+from app.schemas.workflow import ModelComparison
+from tests.test_ml_train import _build_synthetic_leads_df, _ForbiddenTestSplit
 
 
 def test_thresholds_include_calibration_isotonic_min_rows():
@@ -471,3 +483,232 @@ def test_fit_and_select_calibrator_properties_and_determinism(
         assert out_a.limitation_note == UNCALIBRATED_FALLBACK_LIMITATION
 
 
+# --- End-to-end training + calibration + comparison tests ----------------------------
+def test_calibrated_training_never_touches_test_and_isolates_cal_from_sel():
+    df = _build_synthetic_leads_df(160, seed=91, include_missing=True)
+    features = ["pages_visited", "emails_opened", "lead_source", "industry"]
+    split = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=42,
+    )
+    assert split.X_cal is not None and split.X_sel is not None
+    assert split.y_cal is not None and split.y_sel is not None
+
+    guarded = PreparedSplit(
+        X_train=split.X_train,
+        X_valid=split.X_valid,
+        X_test=_ForbiddenTestSplit(),  # type: ignore[arg-type]
+        y_train=split.y_train,
+        y_valid=split.y_valid,
+        y_test=_ForbiddenTestSplit(),  # type: ignore[arg-type]
+        train_indices=split.train_indices,
+        valid_indices=split.valid_indices,
+        test_indices=split.test_indices,
+        split_strategy=split.split_strategy,
+        split_class_balance=split.split_class_balance,
+        input_columns=split.input_columns,
+        input_dtypes=split.input_dtypes,
+        excluded_columns=split.excluded_columns,
+        numeric_columns=split.numeric_columns,
+        categorical_columns=split.categorical_columns,
+        target_column=split.target_column,
+        positive_label=split.positive_label,
+        classes=split.classes,
+        seed=split.seed,
+        warnings=split.warnings,
+        X_cal=split.X_cal,
+        X_sel=split.X_sel,
+        y_cal=split.y_cal,
+        y_sel=split.y_sel,
+        cal_indices=split.cal_indices,
+        sel_indices=split.sel_indices,
+    )
+    fp = DatasetFingerprint(sha256="f" * 64, rows=len(df), columns=df.shape[1])
+
+    lr_run = train_logistic_regression_run(
+        guarded,
+        temporary_build_preprocessor(
+            "logistic_regression", split.numeric_columns, split.categorical_columns
+        ),
+        dataset=fp,
+        prediction_moment="before call",
+        primary_metric="pr_auc",
+        k=10,
+        calibrate=True,
+    )
+    xgb_run = train_xgboost_run(
+        guarded,
+        temporary_build_preprocessor("xgboost", split.numeric_columns, split.categorical_columns),
+        dataset=fp,
+        prediction_moment="before call",
+        primary_metric="pr_auc",
+        k=10,
+        calibrate=True,
+    )
+
+    for run in (lr_run, xgb_run):
+        rec = run.experiment_record
+        assert rec.test_metrics is None
+        assert rec.selection_basis == "validation_selection"
+        assert rec.calibration is not None
+        assert rec.calibration.calibration_set_size == len(split.y_cal)
+        assert rec.calibration.selection_set_size == len(split.y_sel)
+        assert rec.validation_metrics.log_loss is not None
+        assert run.metadata.score_type == rec.score_type
+        assert run.metadata.calibration_method == rec.calibration.selected_method
+        assert (run.calibrator is not None) == (rec.score_type == "calibrated")
+
+
+def test_full_api_train_and_models_include_calibration_report_and_artifacts(
+    settings, fixture_bytes
+):
+    with TestClient(create_app(settings, get_thresholds())) as client:
+        state = client.app.state.sieve
+        upload = client.post(
+            "/api/v1/sessions",
+            files={"file": ("clean_leads.csv", fixture_bytes("clean_leads.csv"), "text/csv")},
+        )
+        assert upload.status_code == 201
+        session_id = upload.json()["session_id"]
+
+        cfg = client.put(
+            f"/api/v1/sessions/{session_id}/config",
+            json={
+                "target_column": "converted",
+                "positive_label": "1",
+                "prediction_moment": "after first contact, before demo",
+                "confirmed_features": [
+                    "industry",
+                    "company_size",
+                    "lead_source",
+                    "country",
+                    "pages_visited",
+                    "emails_opened",
+                    "days_since_first_touch",
+                ],
+                "primary_metric": "pr_auc",
+                "k": 15,
+            },
+        )
+        assert cfg.status_code == 200
+
+        res = client.post(
+            f"/api/v1/sessions/{session_id}/train",
+            json={"models": ["logistic_regression", "xgboost"], "seed": 42},
+        )
+        assert res.status_code == 202
+        job_id = res.json()["job_id"]
+        state.jobs.wait(job_id, timeout=20)
+        job = client.get(f"/api/v1/sessions/{session_id}/jobs/{job_id}").json()
+        assert job["status"] == "SUCCEEDED", job
+        result = job["result"]
+        assert result["selection_basis"] == "validation_selection"
+        assert result["test_evaluation_count"] == 1
+
+        # Verify persisted run artifacts and calibrator.joblib consistency
+        for entry in result["models"]:
+            run_id = entry["run_id"]
+            rec = load_experiment_record(state.store, session_id, run_id)
+            meta = load_run_metadata(state.store, session_id, run_id)
+            run_dir = state.store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+            cal_path = run_dir / CALIBRATOR_FILENAME
+
+            assert rec.calibration is not None
+            assert rec.selection_basis == "validation_selection"
+            assert meta.score_type == rec.score_type
+            assert meta.calibration_method == rec.calibration.selected_method
+            assert "calibration" in rec.split_class_balance
+            assert "selection" in rec.split_class_balance
+            if rec.score_type == "calibrated":
+                assert cal_path.is_file()
+                cal = joblib.load(cal_path)
+                assert isinstance(cal, ProbabilityCalibrator)
+                assert cal.method == meta.calibration_method
+                probs = cal.calibrate(np.array([0.2, 0.5, 0.8]))
+                assert probs.shape == (3,)
+                assert np.all((probs >= 0.0) & (probs <= 1.0))
+            else:
+                assert not cal_path.exists()
+                assert rec.calibration.selected_method == "uncalibrated"
+
+        # GET /models exposes calibration report, candidate metrics, and Plotly curve JSON
+        cmp_res = client.get(f"/api/v1/sessions/{session_id}/models")
+        assert cmp_res.status_code == 200, cmp_res.text
+        cmp = ModelComparison.model_validate(cmp_res.json())
+        assert cmp.selection_basis == "validation_selection"
+        assert [b.name for b in cmp.baselines] == ["random_ranking", "prior_rate"]
+
+        for m in cmp.models:
+            assert m.status == "ok"
+            assert m.calibration is not None
+            assert m.calibrated == (m.calibration.score_type == "calibrated")
+            assert m.calibration.plot is not None
+            assert "data" in m.calibration.plot and "layout" in m.calibration.plot
+            assert len(m.calibration.curve) == DEFAULT_CALIBRATION_BINS
+            assert {c.method for c in m.calibration.candidates} == {
+                "uncalibrated",
+                "platt",
+                "isotonic",
+            }
+            if not m.calibrated:
+                assert any("relative rankings" in note for note in m.limitations)
+
+
+def test_train_models_job_evaluates_isotonic_when_calibration_meets_threshold(store, fixture_bytes):
+    from app.ml.train import train_models_job
+    from app.schemas.workflow import SessionConfigResponse
+
+    session = store.create(fixture_bytes("clean_leads.csv"))
+    meta = store.load(session.session_id)
+    cfg = SessionConfigResponse(
+        session_id=session.session_id,
+        updated_at=meta.created_at,
+        target_column="converted",
+        positive_label="1",
+        prediction_moment="after first contact",
+        confirmed_features=["industry", "company_size", "pages_visited", "emails_opened"],
+        primary_metric="pr_auc",
+        k=10,
+    )
+    store.save_metadata(meta.model_copy(update={"config": cfg.model_dump(mode="json")}))
+
+    # clean_leads.csv has 30 calibration rows; set isotonic_min_rows=20 to exercise both
+    # Platt and isotonic end-to-end inside train_models_job without a massive CSV.
+    result_a = train_models_job(
+        {
+            "session_id": session.session_id,
+            "models": ["logistic_regression", "xgboost"],
+            "seed": 42,
+        },
+        lambda _p, _m: None,
+        store=store,
+        isotonic_min_rows=20,
+    )
+    result_b = train_models_job(
+        {
+            "session_id": session.session_id,
+            "models": ["logistic_regression", "xgboost"],
+            "seed": 42,
+        },
+        lambda _p, _m: None,
+        store=store,
+        isotonic_min_rows=20,
+    )
+    assert result_a["selected_model"] == result_b["selected_model"]
+    assert result_a["test_evaluation_count"] == 1
+    assert result_a["baselines"] == result_b["baselines"]
+
+    for m_a, m_b in zip(result_a["models"], result_b["models"], strict=True):
+        rec_a = load_experiment_record(store, session.session_id, m_a["run_id"])
+        rec_b = load_experiment_record(store, session.session_id, m_b["run_id"])
+        assert rec_a.calibration is not None and rec_b.calibration is not None
+        assert rec_a.calibration == rec_b.calibration
+        assert rec_a.validation_metrics == rec_b.validation_metrics
+        assert rec_a.test_metrics == rec_b.test_metrics
+        by_method = {c.method: c for c in rec_a.calibration.candidates}
+        assert by_method["uncalibrated"].status == "evaluated"
+        assert by_method["platt"].status == "evaluated"
+        assert by_method["isotonic"].status == "evaluated"

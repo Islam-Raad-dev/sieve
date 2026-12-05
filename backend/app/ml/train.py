@@ -1,8 +1,9 @@
-"""Model training (A3, T-019, T-020, T-021).
+"""Model training (A3, T-019, T-020, T-021, T-022).
 
 Implements Logistic Regression, XGBoost, random-ranking and prior-rate baselines,
-validation-only selection, single-touch test-set evaluation, per-run ExperimentRecord +
-atomic run-folder persistence, and background training job execution.
+shared probability calibration (Platt/isotonic fitted on the calibration split),
+selection-set-only model selection, single-touch test-set evaluation, per-run
+ExperimentRecord + atomic run-folder persistence, and background training job execution.
 TODO(T-024): TabPFN (optional; skipped with reason when unavailable).
 """
 
@@ -15,16 +16,22 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sklearn.linear_model import LogisticRegression
 
+from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
+from app.ml.calibration import (
+    ProbabilityCalibrator,
+    apply_calibrator,
+    fit_and_select_calibrator,
+)
 from app.ml.contracts import (
     PreparedSplit,
     PreprocessorBuilder,
@@ -33,6 +40,7 @@ from app.ml.contracts import (
     SplitBuilder,
     extract_feature_metadata,
     temporary_build_preprocessor,
+    temporary_partition_validation_split,
     temporary_prepare_split,
 )
 from app.ml.evaluate import (
@@ -51,11 +59,17 @@ from app.ml.storage import (
 )
 from app.ml.tabpfn_support import tabpfn_status
 from app.schemas.experiment import DatasetFingerprint, ExperimentRecord, FeatureDecision
-from app.schemas.workflow import ModelName, SessionConfigResponse
+from app.schemas.workflow import (
+    CalibrationMethod,
+    CalibrationReport,
+    ModelName,
+    SessionConfigResponse,
+)
 
 TRAIN_JOB_KIND = "train"
 LR_MODEL_VERSION = "1.0"
 XGB_MODEL_VERSION = "1.0"
+SELECTION_BASIS = "validation_selection"
 _TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost")
 
 
@@ -68,6 +82,7 @@ class TrainedRun:
     pipeline: Any
     metadata: RunMetadata
     experiment_record: ExperimentRecord
+    calibrator: ProbabilityCalibrator | None = None
 
 
 def collect_library_versions() -> dict[str, str]:
@@ -79,6 +94,12 @@ def collect_library_versions() -> dict[str, str]:
         except importlib.metadata.PackageNotFoundError:
             continue
     return versions
+
+
+def _append_unique(target: list[str], items: list[str]) -> None:
+    for item in items:
+        if item and item not in target:
+            target.append(item)
 
 
 def _fit_and_build_run(
@@ -96,15 +117,22 @@ def _fit_and_build_run(
     user_overrides: list[str] | None = None,
     extra_warnings: list[str] | None = None,
     run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
 ) -> TrainedRun:
-    """Fit preprocessing + model on train only and evaluate on validation only.
+    """Fit preprocessing + model on train only, calibrate on cal only, evaluate on selection only.
 
     The test split is intentionally never accessed here; final test evaluation is handled
-    once for the validation-selected winner via `SingleTouchTestEvaluator`.
+    once for the selection-set winner via `SingleTouchTestEvaluator`.
     """
+    split = temporary_partition_validation_split(prepared)
+    assert split.X_cal is not None and split.X_sel is not None
+    assert split.y_cal is not None and split.y_sel is not None
+
     pipeline = preprocessor.pipeline
-    X_train_t = pipeline.fit_transform(prepared.X_train)
-    X_valid_t = pipeline.transform(prepared.X_valid)
+    X_train_t = pipeline.fit_transform(split.X_train)
+    X_cal_t = pipeline.transform(split.X_cal)
+    X_sel_t = pipeline.transform(split.X_sel)
 
     feature_names_out, feature_groups = extract_feature_metadata(
         pipeline, preprocessor.numeric_columns, preprocessor.categorical_columns
@@ -113,62 +141,95 @@ def _fit_and_build_run(
         raise RuntimeError("Transformed feature count does not match extracted feature names.")
 
     train_start = time.perf_counter()
-    model.fit(X_train_t, prepared.y_train)
+    model.fit(X_train_t, split.y_train)
     training_time_s = max(0.0, time.perf_counter() - train_start)
 
     classes = [int(c) for c in model.classes_]
     if classes != [0, 1] or classes[-1] != 1:
         raise RuntimeError("Positive class must be the last column of predict_proba.")
 
+    raw_cal_scores = model.predict_proba(X_cal_t)[:, -1]
     infer_start = time.perf_counter()
-    y_valid_score = model.predict_proba(X_valid_t)[:, -1]
+    raw_sel_scores = model.predict_proba(X_sel_t)[:, -1]
     inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
-    validation_metrics = compute_metrics(prepared.y_valid, y_valid_score, k=k)
+    score_type: Literal["relative", "calibrated"] = "relative"
+    calibration_method: CalibrationMethod = "uncalibrated"
+    calibrator: ProbabilityCalibrator | None = None
+    calibration_report: CalibrationReport | None = None
+    sel_scores = raw_sel_scores
+    cal_warnings: list[str] = []
+
+    if calibrate:
+        cal_outcome = fit_and_select_calibrator(
+            raw_cal_scores,
+            split.y_cal,
+            raw_sel_scores,
+            split.y_sel,
+            isotonic_min_rows=isotonic_min_rows,
+            seed=split.seed,
+        )
+        score_type = cal_outcome.score_type
+        calibration_method = cal_outcome.selected_method
+        calibrator = cal_outcome.calibrator
+        calibration_report = cal_outcome.report
+        sel_scores = cal_outcome.selection_scores
+        cal_warnings.extend(cal_outcome.report.warnings)
+        if cal_outcome.limitation_note:
+            cal_warnings.append(cal_outcome.limitation_note)
+        if calibrator is not None:
+            infer_start = time.perf_counter()
+            apply_calibrator(model.predict_proba(X_sel_t)[:, -1], calibrator)
+            inference_time_s = max(0.0, time.perf_counter() - infer_start)
+
+    validation_metrics = compute_metrics(split.y_sel, sel_scores, k=k)
     resolved_run_id = run_id or new_run_id(model_name)
 
-    all_warnings = list(prepared.warnings)
-    clamp_warn = k_clamp_warning(k, len(prepared.y_valid), "validation")
+    all_warnings: list[str] = []
+    _append_unique(all_warnings, list(split.warnings))
+    clamp_warn = k_clamp_warning(k, len(split.y_sel), "selection")
     if clamp_warn:
-        all_warnings.append(clamp_warn)
+        _append_unique(all_warnings, [clamp_warn])
+    _append_unique(all_warnings, cal_warnings)
     if extra_warnings:
-        all_warnings.extend(extra_warnings)
+        _append_unique(all_warnings, list(extra_warnings))
 
     metadata = RunMetadata(
         run_id=resolved_run_id,
         model_type=model_name,
-        score_type="relative",
-        target=prepared.target_column,
-        positive_label=prepared.positive_label,
+        score_type=score_type,
+        calibration_method=calibration_method,
+        target=split.target_column,
+        positive_label=split.positive_label,
         classes=classes,
-        input_columns=list(prepared.input_columns),
-        input_dtypes=dict(prepared.input_dtypes),
-        excluded_columns=list(prepared.excluded_columns),
+        input_columns=list(split.input_columns),
+        input_dtypes=dict(split.input_dtypes),
+        excluded_columns=list(split.excluded_columns),
         feature_names_out=feature_names_out,
         feature_groups=feature_groups,
-        seed=prepared.seed,
+        seed=split.seed,
     )
     record = ExperimentRecord(
         run_id=resolved_run_id,
         timestamp=datetime.now(UTC),
         dataset=dataset,
-        target_definition=f"{prepared.target_column} == {prepared.positive_label}",
+        target_definition=f"{split.target_column} == {split.positive_label}",
         prediction_moment=prediction_moment,
-        features_used=list(prepared.input_columns),
+        features_used=list(split.input_columns),
         features_excluded=[
-            FeatureDecision(feature=col.name, reason=col.reason)
-            for col in prepared.excluded_columns
+            FeatureDecision(feature=col.name, reason=col.reason) for col in split.excluded_columns
         ],
-        split_strategy=prepared.split_strategy,
-        seed=prepared.seed,
-        split_class_balance=prepared.split_class_balance,
+        split_strategy=split.split_strategy,
+        seed=split.seed,
+        split_class_balance=split.split_class_balance,
         preprocessing_config=dict(preprocessor.config),
         model_name=model_name,
         model_version=model_version,
-        score_type="relative",
+        score_type=score_type,
+        calibration=calibration_report,
         hyperparameters=hyperparameters,
         primary_metric=primary_metric,
-        selection_basis="validation",
+        selection_basis=SELECTION_BASIS,
         selected_for_test=False,
         test_evaluation_count=0,
         validation_metrics=validation_metrics,
@@ -185,6 +246,7 @@ def _fit_and_build_run(
         pipeline=pipeline,
         metadata=metadata,
         experiment_record=record,
+        calibrator=calibrator,
     )
 
 
@@ -199,8 +261,10 @@ def train_logistic_regression_run(
     user_overrides: list[str] | None = None,
     extra_warnings: list[str] | None = None,
     run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
 ) -> TrainedRun:
-    """Fit preprocessing + Logistic Regression on train only and evaluate on validation only."""
+    """Fit preprocessing + Logistic Regression on train only and evaluate on selection split."""
     hyperparameters: dict[str, Any] = {
         "C": 1.0,
         "max_iter": 1000,
@@ -221,6 +285,8 @@ def train_logistic_regression_run(
         user_overrides=user_overrides,
         extra_warnings=extra_warnings,
         run_id=run_id,
+        calibrate=calibrate,
+        isotonic_min_rows=isotonic_min_rows,
     )
 
 
@@ -235,6 +301,8 @@ def train_xgboost_run(
     user_overrides: list[str] | None = None,
     extra_warnings: list[str] | None = None,
     run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
 ) -> TrainedRun:
     """Fit per-model preprocessing + deterministic XGBoost on train only (T-020)."""
     from xgboost import XGBClassifier
@@ -266,6 +334,8 @@ def train_xgboost_run(
         user_overrides=user_overrides,
         extra_warnings=extra_warnings,
         run_id=run_id,
+        calibrate=calibrate,
+        isotonic_min_rows=isotonic_min_rows,
     )
 
 
@@ -300,11 +370,13 @@ def train_models_job(
     store: SessionStore | None = None,
     split_builder: SplitBuilder = temporary_prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
+    isotonic_min_rows: int | None = None,
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared split and seed, selects the winner strictly on
-    validation primary_metric, and evaluates the test set once for the winning model only.
+    Trains requested models on one shared split and seed, fits calibrators strictly on the
+    calibration split, selects the winner strictly on selection-set primary_metric, and
+    evaluates the test set once for the winning model only.
     """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
@@ -312,6 +384,11 @@ def train_models_job(
     if not raw_models:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
     seed = int(params.get("seed", 42))
+    resolved_isotonic_min_rows = (
+        get_thresholds().calibration_isotonic_min_rows
+        if isotonic_min_rows is None
+        else int(isotonic_min_rows)
+    )
 
     progress(0.05, "Loading session config and dataset")
     config = _load_session_config(session_store, session_id)
@@ -323,17 +400,21 @@ def train_models_job(
         columns=int(df.shape[1]),
     )
 
-    progress(0.15, "Preparing shared train/validation/test split")
-    prepared = split_builder(
-        df,
-        target_column=config.target_column,
-        positive_label=config.positive_label,
-        confirmed_features=list(config.confirmed_features),
+    progress(0.15, "Preparing shared split (train / calibration / selection / test)")
+    prepared = temporary_partition_validation_split(
+        split_builder(
+            df,
+            target_column=config.target_column,
+            positive_label=config.positive_label,
+            confirmed_features=list(config.confirmed_features),
+            seed=seed,
+        ),
         seed=seed,
     )
+    assert prepared.y_sel is not None
 
-    progress(0.25, "Evaluating random-ranking and prior-rate baselines on validation")
-    baselines = evaluate_baselines(prepared.y_train, prepared.y_valid, seed=seed, k=config.k)
+    progress(0.25, "Evaluating random-ranking and prior-rate baselines on selection split")
+    baselines = evaluate_baselines(prepared.y_train, prepared.y_sel, seed=seed, k=config.k)
 
     trained_runs: dict[str, TrainedRun] = {}
     run_ids: list[str] = []
@@ -343,7 +424,7 @@ def train_models_job(
     for idx, model_name in enumerate(raw_models, start=1):
         step_progress = 0.3 + 0.45 * (idx / total_models)
         if model_name in ("logistic_regression", "xgboost"):
-            progress(step_progress - 0.1, f"Training {model_name}")
+            progress(step_progress - 0.1, f"Training and calibrating {model_name}")
             preprocessor = preprocessor_builder(
                 model_name, prepared.numeric_columns, prepared.categorical_columns
             )
@@ -360,6 +441,8 @@ def train_models_job(
                 primary_metric=config.primary_metric.value,
                 k=config.k,
                 user_overrides=list(config.acknowledged_warnings),
+                calibrate=True,
+                isotonic_min_rows=resolved_isotonic_min_rows,
             )
             trained_runs[trained.run_id] = trained
             run_ids.append(trained.run_id)
@@ -369,6 +452,8 @@ def train_models_job(
                     "status": "ok",
                     "run_id": trained.run_id,
                     "reason": None,
+                    "score_type": trained.metadata.score_type,
+                    "calibration_method": trained.metadata.calibration_method,
                 }
             )
         elif model_name == "tabpfn":
@@ -393,7 +478,7 @@ def train_models_job(
     test_evaluation_count = 0
 
     if trained_runs:
-        progress(0.8, "Selecting best model on validation metrics")
+        progress(0.8, "Selecting best model on selection-set metrics")
         candidates = [
             SelectionCandidate(
                 run_id=run.run_id,
@@ -402,7 +487,11 @@ def train_models_job(
             )
             for run in trained_runs.values()
         ]
-        decision = select_best_model(candidates, config.primary_metric.value)
+        decision = select_best_model(
+            candidates,
+            config.primary_metric.value,
+            selection_basis=SELECTION_BASIS,
+        )
         selected_model = decision.selected_model
         selected_run_id = decision.selected_run_id
 
@@ -414,6 +503,7 @@ def train_models_job(
             winner.pipeline,
             run_id=winner.run_id,
             k=config.k,
+            calibrator=winner.calibrator,
         )
         test_evaluation_count = evaluator.touch_count
         updated_record = winner.experiment_record.model_copy(
@@ -430,12 +520,13 @@ def train_models_job(
             pipeline=winner.pipeline,
             metadata=winner.metadata,
             experiment_record=updated_record,
+            calibrator=winner.calibrator,
         )
         baselines = attach_baseline_test_metrics(
             baselines, prepared.y_train, prepared.y_test, seed=seed, k=config.k
         )
 
-    progress(0.95, "Saving model artifacts, experiment records, and evaluation summary")
+    progress(0.95, "Saving model artifacts, calibrators, records, and evaluation summary")
     for run in trained_runs.values():
         save_run_artifacts(
             session_store,
@@ -445,6 +536,7 @@ def train_models_job(
             pipeline=run.pipeline,
             metadata=run.metadata,
             experiment_record=run.experiment_record,
+            calibrator=run.calibrator,
         )
 
     serialized_baselines = [b.model_dump(mode="json") for b in baselines]
@@ -457,6 +549,7 @@ def train_models_job(
             "primary_metric": config.primary_metric.value,
             "k": config.k,
             "split_strategy": prepared.split_strategy,
+            "selection_basis": SELECTION_BASIS,
             "baselines": serialized_baselines,
         },
     )
@@ -466,7 +559,7 @@ def train_models_job(
         "k": config.k,
         "seed": seed,
         "split_strategy": prepared.split_strategy,
-        "selection_basis": "validation",
+        "selection_basis": SELECTION_BASIS,
         "selected_model": selected_model,
         "selected_run_id": selected_run_id,
         "test_evaluation_count": test_evaluation_count,
@@ -480,7 +573,7 @@ def train_models_job(
         "run_ids": run_ids,
         "selected_model": selected_model,
         "selected_run_id": selected_run_id,
-        "selection_basis": "validation",
+        "selection_basis": SELECTION_BASIS,
         "test_evaluation_count": test_evaluation_count,
         "primary_metric": config.primary_metric.value,
         "k": config.k,

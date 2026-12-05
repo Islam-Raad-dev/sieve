@@ -308,9 +308,7 @@ def fit_and_select_calibrator(
             iso_scores = iso_cal.calibrate(raw_sel_arr)
             fitted_calibrators["isotonic"] = iso_cal
             candidate_scores["isotonic"] = iso_scores
-            candidates.append(
-                _evaluate_candidate("isotonic", y_sel_arr, iso_scores, n_bins=n_bins)
-            )
+            candidates.append(_evaluate_candidate("isotonic", y_sel_arr, iso_scores, n_bins=n_bins))
         else:
             candidates.append(
                 CalibrationCandidateMetrics(
