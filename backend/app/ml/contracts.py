@@ -9,7 +9,7 @@ the typed `PreparedSplit` and `PreprocessorBundle` interfaces.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from numbers import Real
 from typing import Any, Literal
@@ -25,7 +25,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from app.core.errors import ValidationFailed
-from app.schemas.workflow import ModelName
+from app.schemas.workflow import CalibrationMethod, ModelName
 
 RUN_METADATA_SCHEMA_VERSION = 1
 
@@ -46,6 +46,7 @@ class RunMetadata(BaseModel):
     run_id: str
     model_type: ModelName
     score_type: Literal["relative", "calibrated"] = "relative"
+    calibration_method: CalibrationMethod = "uncalibrated"
     target: str
     positive_label: str
     classes: list[int]
@@ -82,6 +83,12 @@ class PreparedSplit:
     classes: list[int]
     seed: int
     warnings: list[str] = field(default_factory=list)
+    X_cal: pd.DataFrame | None = None
+    X_sel: pd.DataFrame | None = None
+    y_cal: np.ndarray | None = None
+    y_sel: np.ndarray | None = None
+    cal_indices: list[int] | None = None
+    sel_indices: list[int] | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +160,83 @@ def encode_binary_target(
 
 def _class_balance(y: np.ndarray) -> dict[str, int]:
     return {"0": int(np.sum(y == 0)), "1": int(np.sum(y == 1))}
+
+
+# TEMPORARY: replace with A2 code when T-016 adds the 50/50 calibration/selection validation split
+def temporary_partition_validation_split(
+    prepared: PreparedSplit,
+    *,
+    seed: int | None = None,
+) -> PreparedSplit:
+    """TEMPORARY: replace with A2 code when T-016 adds the calibration/selection partition.
+
+    Splits the validation split 50/50 stratified (fixed seed, original row indices preserved)
+    into disjoint calibration and selection sets. If A2 already populated X_cal/X_sel, returns
+    `prepared` unchanged.
+    """
+    if (
+        prepared.X_cal is not None
+        and prepared.X_sel is not None
+        and prepared.y_cal is not None
+        and prepared.y_sel is not None
+        and prepared.cal_indices is not None
+        and prepared.sel_indices is not None
+    ):
+        return prepared
+
+    y_valid = np.asarray(prepared.y_valid, dtype=np.int64)
+    n_valid = len(prepared.X_valid)
+    if (
+        n_valid != len(y_valid)
+        or n_valid != len(prepared.valid_indices)
+        or n_valid < 4
+        or min(int(np.sum(y_valid == 0)), int(np.sum(y_valid == 1))) < 2
+    ):
+        raise ValidationFailed(
+            "Not enough examples of both classes in the validation split to create "
+            "calibration and selection sets."
+        )
+
+    effective_seed = prepared.seed if seed is None else seed
+    val_positions = np.arange(n_valid)
+    try:
+        cal_pos, sel_pos, y_cal, y_sel = train_test_split(
+            val_positions,
+            y_valid,
+            test_size=0.5,
+            random_state=effective_seed + 2,
+            stratify=y_valid,
+        )
+    except ValueError as exc:
+        raise ValidationFailed(
+            "Could not stratify the validation set into calibration and selection splits."
+        ) from exc
+
+    for part_y in (y_cal, y_sel):
+        if len(np.unique(part_y)) < 2:
+            raise ValidationFailed(
+                "Both calibration and selection splits must contain positive and negative examples."
+            )
+
+    X_cal = prepared.X_valid.iloc[cal_pos].reset_index(drop=True)
+    X_sel = prepared.X_valid.iloc[sel_pos].reset_index(drop=True)
+    cal_indices = [int(prepared.valid_indices[i]) for i in cal_pos]
+    sel_indices = [int(prepared.valid_indices[i]) for i in sel_pos]
+
+    updated_balance = dict(prepared.split_class_balance)
+    updated_balance["calibration"] = _class_balance(y_cal)
+    updated_balance["selection"] = _class_balance(y_sel)
+
+    return replace(
+        prepared,
+        X_cal=X_cal,
+        X_sel=X_sel,
+        y_cal=np.asarray(y_cal, dtype=np.int64),
+        y_sel=np.asarray(y_sel, dtype=np.int64),
+        cal_indices=cal_indices,
+        sel_indices=sel_indices,
+        split_class_balance=updated_balance,
+    )
 
 
 # TEMPORARY: replace with A2 code when T-015/T-016 are merged
@@ -230,7 +314,7 @@ def temporary_prepare_split(
     ]
     categorical_cols = [c for c in features if c not in numeric_cols]
 
-    return PreparedSplit(
+    base_split = PreparedSplit(
         X_train=X_train,
         X_valid=X_valid,
         X_test=X_test,
@@ -257,6 +341,7 @@ def temporary_prepare_split(
         seed=seed,
         warnings=warnings,
     )
+    return temporary_partition_validation_split(base_split, seed=seed)
 
 
 # TEMPORARY: replace with A2 code when T-015/T-016 are merged

@@ -10,6 +10,7 @@
   "severe_imbalance_minority_ratio": 0.05,
   "leakage_single_feature_auc": 0.95,
   "pii_value_match_fraction": 0.3,
+  "calibration_isotonic_min_rows": 1000,
   "max_upload_mb": 50,
   "session_expiry_hours": 72
 }
