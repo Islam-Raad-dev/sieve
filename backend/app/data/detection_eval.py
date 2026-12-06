@@ -34,6 +34,13 @@ MOMENTS = (BEFORE, AFTER)
 SEEDS = (0, 1, 2, 3, 4)
 ROWS = 400
 BANK_TARGET = "y"
+# Leakage that silently invalidates a model: copies of the outcome, fields filled in after the
+# outcome, and contact activity when predicting before contact. Recall on these must stay 100%.
+CRITICAL_GROUPS = frozenset(
+    {"copy of the outcome", "filled in after the outcome", "contact activity"}
+)
+RISK_LEVEL = {"low": 1, "medium": 2, "high": 3}
+TIERS = (("high", 3), ("medium or higher", 2), ("any risk", 1))
 
 
 @dataclass(frozen=True)
@@ -54,6 +61,10 @@ class Case:
 
     def is_leak(self, moment: str) -> bool:
         return self.leak_before if moment == BEFORE else self.leak_after
+
+    @property
+    def is_critical(self) -> bool:
+        return self.leak_group in CRITICAL_GROUPS
 
 
 # --- seeded synthetic datasets ---------------------------------------------------------
@@ -403,6 +414,256 @@ BANK_CASES: list[Case] = [
 ]
 
 
+# --- held-out leakage set ----------------------------------------------------------------
+# Frozen on 2026-12-06, BEFORE the risk-level rules were written, and never used to tune them.
+# Realistic, harder leakage than the seeded set: fields filled in only after a win, record
+# update times, scores built from later activity, and sales follow-up counts. Any change made
+# after looking at these results must be reported as post-hoc. To be reviewed by a teammate.
+HELDOUT_SEEDS = (0, 1, 2, 3, 4)
+HELDOUT_ROWS = 500
+
+
+def heldout_dataset(seed: int, rows: int = HELDOUT_ROWS) -> tuple[pd.DataFrame, list[Case]]:
+    """Held-out leakage scenarios (leakage labels only) around a binary target."""
+    rng = np.random.default_rng(1000 + seed)
+    n = rows
+    y = (rng.random(n) < 0.25).astype(int)
+    base = pd.Timestamp("2025-01-01")
+
+    def signal(strength: float) -> np.ndarray:
+        return rng.normal(0, 1, n) + strength * y
+
+    def only_if(mask: np.ndarray, values: Iterable[object]) -> list[object]:
+        return [v if m else None for v, m in zip(values, mask, strict=True)]
+
+    def dates(shift_converted: int = 0) -> list[str]:
+        days = rng.integers(0, 300, n) + shift_converted * y
+        return [(base + pd.Timedelta(days=int(d))).strftime("%Y-%m-%d") for d in days]
+
+    def filled(p_converted: float, p_other: float) -> np.ndarray:
+        return rng.random(n) < np.where(y == 1, p_converted, p_other)
+
+    after = "filled in after the outcome"
+    spec: list[tuple[Case, Callable[[], object]]] = [
+        (
+            Case(
+                "lead_status",
+                "CRM status such as Closed Won, Closed Lost or Open",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: list(
+                np.where(
+                    y == 1,
+                    rng.choice(["Closed Won", "Open"], n, p=[0.8, 0.2]),
+                    rng.choice(["Closed Lost", "Open"], n, p=[0.7, 0.3]),
+                )
+            ),
+        ),
+        (
+            Case(
+                "is_customer",
+                "a renamed copy of the outcome with 2% noise",
+                leak_before=True,
+                leak_after=True,
+                leak_group="copy of the outcome",
+            ),
+            lambda: np.where(rng.random(n) < 0.02, 1 - y, y),
+        ),
+        (
+            Case(
+                "last_modified_date",
+                "when the record was last edited, later for won deals",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: dates(120),
+        ),
+        (
+            Case(
+                "updated_at",
+                "row update time, set after the outcome",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: dates(90),
+        ),
+        (
+            Case(
+                "days_to_close",
+                "only filled in once a deal closes",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: only_if(filled(0.95, 0.35), rng.integers(5, 120, n)),
+        ),
+        (
+            Case(
+                "demo_completed_date",
+                "only filled in for leads that got a demo",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: only_if(filled(0.9, 0.15), dates()),
+        ),
+        (
+            Case(
+                "contract_value",
+                "only filled in when a contract is signed",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: only_if(y == 1, np.round(rng.uniform(1_000, 50_000, n))),
+        ),
+        (
+            Case(
+                "account_manager",
+                "assigned after conversion, mostly empty otherwise",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: only_if(filled(0.85, 0.05), rng.choice(["AM-1", "AM-2", "AM-3"], n)),
+        ),
+        (
+            Case(
+                "customer_tier",
+                "tier given after purchase",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: list(
+                np.where(
+                    y == 1,
+                    rng.choice(["gold", "silver", "none"], n, p=[0.45, 0.45, 0.1]),
+                    rng.choice(["none", "silver"], n, p=[0.85, 0.15]),
+                )
+            ),
+        ),
+        (
+            Case(
+                "onboarding_progress",
+                "percent of onboarding completed",
+                leak_before=True,
+                leak_after=True,
+                leak_group=after,
+            ),
+            lambda: np.where(y == 1, rng.integers(10, 100, n), 0) + rng.integers(0, 5, n),
+        ),
+        (
+            Case(
+                "crm_score",
+                "vendor score computed with later activity, AUC about 0.9",
+                leak_before=True,
+                leak_after=True,
+                leak_group="score built from later data",
+            ),
+            lambda: signal(1.8),
+        ),
+        (
+            Case(
+                "engagement_score_v3",
+                "internal score partly using post-call data, AUC about 0.8",
+                leak_before=True,
+                leak_after=True,
+                leak_group="score built from later data",
+            ),
+            lambda: signal(1.2),
+        ),
+        (
+            Case(
+                "num_followups",
+                "follow-ups sent by sales",
+                leak_before=True,
+                leak_group="contact activity",
+            ),
+            lambda: rng.poisson(1 + y),
+        ),
+        (
+            Case(
+                "email_reply_count",
+                "replies to sales emails",
+                leak_before=True,
+                leak_group="contact activity",
+            ),
+            lambda: rng.poisson(0.5 + y),
+        ),
+        (
+            Case(
+                "total_touchpoints",
+                "sales touches so far",
+                leak_before=True,
+                leak_group="contact activity",
+            ),
+            lambda: rng.poisson(2 + y),
+        ),
+        (
+            Case(
+                "call_outcome",
+                "result of the sales call",
+                leak_before=True,
+                leak_group="contact activity",
+            ),
+            lambda: list(
+                np.where(
+                    y == 1,
+                    rng.choice(["interested", "callback"], n),
+                    rng.choice(["no answer", "not interested", "callback"], n),
+                )
+            ),
+        ),
+        (
+            Case("company_status", "company registration status, active or inactive"),
+            lambda: list(rng.choice(["active", "inactive"], n, p=[0.9, 0.1])),
+        ),
+        (
+            Case("company_stage", "the company's funding stage"),
+            lambda: list(rng.choice(["seed", "series_a", "growth"], n)),
+        ),
+        (
+            Case("annual_revenue", "the company's yearly revenue"),
+            lambda: np.round(rng.lognormal(13, 1, n)),
+        ),
+        (
+            Case("preferred_contact_method", "how the lead asked to be contacted"),
+            lambda: list(rng.choice(["email", "phone"], n)),
+        ),
+        (
+            Case("campaign_name", "the marketing campaign that brought the lead"),
+            lambda: list(rng.choice(["spring_promo", "webinar", "ads"], n)),
+        ),
+        (
+            Case("signup_month", "month the lead signed up on the website"),
+            lambda: list(rng.choice(["jan", "feb", "mar", "apr"], n)),
+        ),
+        (
+            Case("web_demo_requested", "the lead ticked 'request a demo' on the web form"),
+            lambda: rng.integers(0, 2, n).astype(bool),
+        ),
+        (
+            Case("website_visits", "site visits before signing up, mildly linked to conversion"),
+            lambda: rng.poisson(3 + y),
+        ),
+        (Case("employees", "company head count"), lambda: rng.integers(1, 500, n)),
+        (Case("region", "sales region"), lambda: list(rng.choice(["north", "south", "east"], n))),
+        (Case("created_date", "lead creation date"), lambda: dates()),
+        (
+            Case("last_name", "the contact's last name"),
+            lambda: list(rng.choice(["Haddad", "Saleh", "Aziz"], n)),
+        ),
+    ]
+    data = {case.column: make() for case, make in spec}
+    data[TARGET] = y
+    return pd.DataFrame(data), [case for case, _ in spec]
+
+
 # --- counting --------------------------------------------------------------------------
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     """95% Wilson score interval for k successes out of n (None when n is 0)."""
@@ -460,6 +721,14 @@ class Tally:
         return 2 * p * r / (p + r)
 
     @property
+    def f2(self) -> float | None:
+        """F-score that weights recall twice as much as precision (recall comes first here)."""
+        p, r = self.precision, self.recall
+        if p is None or r is None or p + r == 0:
+            return None
+        return 5 * p * r / (4 * p + r)
+
+    @property
     def precision_ci(self) -> tuple[float, float] | None:
         return wilson(self.caught, self.flagged)
 
@@ -490,29 +759,40 @@ class DetectorReport:
     by_group: dict[str, Tally] = field(default_factory=dict)  # recall breakdown, true columns
     by_signal: dict[str, Tally] = field(default_factory=dict)
     notes: dict[str, str] = field(default_factory=dict)  # column -> plain description
+    critical: Tally = field(default_factory=Tally)  # leakage that silently breaks a model
+    tiers: dict[str, Tally] = field(default_factory=dict)  # tally per minimum risk level
+    risk: dict[str, int] = field(default_factory=dict)  # column -> risk level when flagged
 
 
 def _evaluate(
     report: DetectorReport,
     items: list[tuple[pd.DataFrame, list[Case]]],
-    flag: Callable[[pd.DataFrame], set[str]],
+    flag: Callable[[pd.DataFrame], dict[str, int]],
     truth: Callable[[Case], bool],
     group: Callable[[Case], str],
     signal: Callable[[Case], str],
 ) -> DetectorReport:
-    counts: dict[str, int] = {}
+    """`flag` returns column -> risk level (1 low, 2 medium, 3 high) for flagged columns."""
+    levels: dict[str, list[int]] = {}
     cases: dict[str, Case] = {}
     for df, dataset_cases in items:
         flagged = flag(df)
         for case in dataset_cases:
             cases[case.column] = case
-            counts[case.column] = counts.get(case.column, 0) + (case.column in flagged)
+            levels.setdefault(case.column, []).append(flagged.get(case.column, 0))
+    report.tiers = {name: Tally() for name, _ in TIERS}
     for column, case in cases.items():
-        hits = counts[column]
+        runs = levels[column]
+        hits = sum(1 for level in runs if level)
         flagged = hits * 2 > report.runs
+        level = sorted(runs)[len(runs) // 2] if flagged else 0
         is_true = truth(case)
         report.notes[column] = case.note
         report.tally.add(is_true, flagged)
+        for name, minimum in TIERS:
+            report.tiers[name].add(is_true, flagged and level >= minimum)
+        if flagged:
+            report.risk[column] = max(level, 1)
         if 0 < hits < report.runs:
             report.unstable[column] = hits
         if is_true and not flagged:
@@ -525,9 +805,16 @@ def _evaluate(
             report.by_group.setdefault(group(case), Tally()).add(True, flagged)
             if signal(case):
                 report.by_signal.setdefault(signal(case), Tally()).add(True, flagged)
+            if case.is_critical:
+                report.critical.add(True, flagged)
     report.missed.sort()
     report.false_flags.sort()
     return report
+
+
+def _risk_level(finding: object) -> int:
+    """Risk level of a finding; findings without a risk count as high (they always warn)."""
+    return RISK_LEVEL.get(getattr(finding, "risk", None) or "high", 3)
 
 
 def evaluate_pii(
@@ -540,7 +827,7 @@ def evaluate_pii(
     return _evaluate(
         DetectorReport("Personal data", dataset, None, len(items)),
         items,
-        lambda df: {f.column for f in detect_pii(df, t)},
+        lambda df: {f.column: 3 for f in detect_pii(df, t)},
         lambda c: c.is_pii,
         lambda c: c.pii_kind or "",
         lambda c: c.pii_signal,
@@ -559,7 +846,7 @@ def evaluate_leakage(
     return _evaluate(
         DetectorReport("Leakage", dataset, moment, len(items)),
         items,
-        lambda df: {f.column for f in detect_leakage(df, target, moment, t)},
+        lambda df: {f.column: _risk_level(f) for f in detect_leakage(df, target, moment, t)},
         lambda c: c.is_leak(moment),
         lambda c: c.leak_group,
         lambda c: "",
@@ -574,6 +861,14 @@ def seeded_reports(
     reports = [evaluate_pii(datasets, name, thresholds)]
     reports += [evaluate_leakage(datasets, name, m, TARGET, thresholds) for m in MOMENTS]
     return reports
+
+
+def heldout_reports(
+    seeds: Iterable[int] = HELDOUT_SEEDS, thresholds: Thresholds | None = None
+) -> list[DetectorReport]:
+    datasets = [heldout_dataset(s) for s in seeds]
+    name = "Held-out leakage set"
+    return [evaluate_leakage(datasets, name, m, TARGET, thresholds) for m in MOMENTS]
 
 
 def bank_reports(df: pd.DataFrame, thresholds: Thresholds | None = None) -> list[DetectorReport]:
@@ -636,6 +931,23 @@ def sentences(r: DetectorReport) -> list[str]:
         )
     else:
         out.append(f"{scope}, none of the {t.total} columns is {_thing(r)}.")
+    c = r.critical
+    if c.positives:
+        out.append(
+            f"Critical leakage (copies of the outcome, fields filled in after it, contact activity "
+            f"before contact): caught {c.caught} of {c.positives}, recall {pct(c.recall)}."
+        )
+    tiers = [(name, r.tiers[name]) for name, _ in TIERS if name in r.tiers]
+    if t.positives and any(tier.caught != t.caught for _, tier in tiers):
+        out.append(
+            "By risk level, reviewing "
+            + "; ".join(
+                f"{name} flags only catches {tier.caught} of {t.positives} "
+                f"({_count(tier.flagged)} to review)"
+                for name, tier in tiers[:-1]
+            )
+            + f"; all flags catch {t.caught} ({_count(t.flagged)} to review)."
+        )
     if t.flagged:
         verb = "was" if t.caught == 1 else "were"
         out.append(
@@ -670,15 +982,33 @@ def sentences(r: DetectorReport) -> list[str]:
 def _metrics_table(r: DetectorReport) -> list[str]:
     t = r.tally
     header = (
-        "| Caught | Missed | False flags | Correctly left alone "
-        "| Precision (95% range) | Recall (95% range) | F1 |"
+        "| Caught | Missed | False flags | Correctly left alone | Recall (95% range) "
+        "| Precision (95% range) | F2 | Flags to review |"
     )
     row = (
         f"| {t.caught} | {t.missed} | {t.false_flags} | {t.left_alone} "
-        f"| {pct(t.precision)} ({ci_text(t.precision_ci)}) "
-        f"| {pct(t.recall)} ({ci_text(t.recall_ci)}) | {pct(t.f1)} |"
+        f"| {pct(t.recall)} ({ci_text(t.recall_ci)}) "
+        f"| {pct(t.precision)} ({ci_text(t.precision_ci)}) | {pct(t.f2)} | {t.flagged} |"
     )
-    return [header, "|---:|---:|---:|---:|---|---|---:|", row]
+    return [header, "|---:|---:|---:|---:|---|---|---:|---:|", row]
+
+
+def _tier_table(r: DetectorReport) -> list[str]:
+    lines = [
+        "",
+        "| Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |",
+        "|---|---|---:|---:|---:|",
+    ]
+    for name, _ in TIERS:
+        t = r.tiers[name]
+        lines.append(
+            f"| {name} | {pct(t.recall)} ({ci_text(t.recall_ci)}) | {pct(t.precision)} "
+            f"| {pct(t.f2)} | {t.flagged} |"
+        )
+    c = r.critical
+    if c.positives:
+        lines += ["", f"Critical leakage recall: {c.caught} of {c.positives} ({pct(c.recall)})."]
+    return lines
 
 
 def _breakdown(name: str, groups: dict[str, Tally]) -> list[str]:
@@ -707,6 +1037,16 @@ def render_report(
         "the share of real problems that were flagged. The 95% range (Wilson interval) shows how "
         "sure we can be with this many columns.",
         "",
+        "**Recall comes first for leakage.** A missed leaky column can make a model look good and "
+        "fail in real use; a wrongly flagged column only costs the user a review. So leakage "
+        "flags carry a risk level (high, medium, low), no rule is removed just to raise "
+        "precision, and **F2** (which weights recall twice as much as precision) replaces F1. "
+        '"Flags to review" is the cost: how many columns the user has to check per dataset.',
+        "",
+        f"The **held-out leakage set** ({len(HELDOUT_SEEDS)} datasets, {HELDOUT_ROWS} rows each) "
+        "was frozen on 2026-12-06 before the risk-level rules were written and is never used to "
+        "tune them. It still needs review by a teammate.",
+        "",
         f"Thresholds: `leakage_single_feature_auc` = {t.leakage_single_feature_auc}, "
         f"`pii_value_match_fraction` = {t.pii_value_match_fraction}. Seeded datasets: seeds "
         f"{', '.join(str(s) for s in SEEDS)}, {ROWS} rows each.",
@@ -724,6 +1064,6 @@ def render_report(
                 "Evidence", r.by_signal
             )
         else:
-            lines += _breakdown("Why it is leakage", r.by_group)
+            lines += _tier_table(r) + _breakdown("Why it is leakage", r.by_group)
     lines.append("")
     return "\n".join(lines)

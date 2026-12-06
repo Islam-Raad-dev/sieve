@@ -18,6 +18,7 @@ from app.data.detection_eval import (
     Tally,
     bank_reports,
     ci_text,
+    heldout_dataset,
     pct,
     render_report,
     seeded_dataset,
@@ -67,6 +68,15 @@ def test_seeded_dataset_is_deterministic_and_fully_labelled():
     assert len({c.column for c in cases1}) == len(cases1)
     assert all(c.note for c in cases1)
     assert not seeded_dataset(4)[0].equals(df1)
+
+
+def test_heldout_set_is_frozen_and_fully_labelled():
+    df1, cases1 = heldout_dataset(2)
+    df2, cases2 = heldout_dataset(2)
+    pd.testing.assert_frame_equal(df1, df2)
+    assert {c.column for c in cases1} == set(df1.columns) - {TARGET}
+    assert sum(c.leak_before for c in cases1) == 16  # changing the set means re-freezing it
+    assert sum(c.leak_after for c in cases1) == 12
 
 
 def test_reports_are_reproducible():

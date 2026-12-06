@@ -3,9 +3,10 @@
 Usage (from the repo root): python scripts/evaluate_detection.py
 Runs inside backend/.venv automatically if the current Python lacks pandas.
 
-Seeded synthetic datasets are always evaluated. UCI Bank Marketing is added when
-data/uci-bank/bank-additional/bank-additional-full.csv exists (download it from
-https://archive.ics.uci.edu/dataset/222/bank+marketing, CC BY 4.0; data/ is never committed).
+Seeded synthetic datasets and the frozen held-out leakage set are always evaluated. UCI Bank
+Marketing is added when data/uci-bank/bank-additional/bank-additional-full.csv exists
+(download it from https://archive.ics.uci.edu/dataset/222/bank+marketing, CC BY 4.0; data/ is
+never committed).
 The report holds column names and counts only, never cell values. Output is deterministic.
 """
 
@@ -38,9 +39,14 @@ def main() -> None:
         sys.exit(subprocess.call([str(py), __file__], env=env))
 
     sys.path.insert(0, str(BACKEND))
-    from app.data.detection_eval import bank_reports, render_report, seeded_reports
+    from app.data.detection_eval import (
+        bank_reports,
+        heldout_reports,
+        render_report,
+        seeded_reports,
+    )
 
-    reports = seeded_reports()
+    reports = seeded_reports() + heldout_reports()
     if BANK.is_file():
         reports += bank_reports(pd.read_csv(BANK, sep=";"))
         note = "Real data: " + BANK_CITATION
