@@ -90,30 +90,31 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## A1 session (2026-12-05)
-- **Date / author:** 2026-12-02 to 2026-12-05, Heba (area A1, branch `heba.dev`).
-- **Done:** T-011 optional `group_column` / `time_column` in the session config (merged in
-  PR #10). T-006/T-008 audit fixes: one-column uploads rejected (`TOO_FEW_COLUMNS`); a damaged
-  stored dataset gives 409 `SESSION_CORRUPTED` on get, config and quality; the Upload page
-  confirms before deleting and forgets an expired or missing session with a message. Synced with
-  `main` after PR #10 and PR #12.
-- **Tests:** see the T-006 / T-008 rows in `TASKS.md` for the post-merge run. Manual check
-  against the real backend (Heba, 2026-12-02): upload, reload, delete, error messages,
-  plain-text `<script>`, delete confirmation, expired/deleted session messages and one-column
-  rejection. All passed.
-- **Files changed:** `backend/app/{tools/builtin.py,data/upload.py,api/v1/sessions.py}`,
-  `backend/tests/test_api.py`, `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`,
-  this file.
-- **Next step:** Get the T-006/T-008 PR reviewed and merged; then T-014 (acknowledgement and
-  override recording) and the remaining decisions from the 3 Dec review (D5, D7).
-- **Decided (2026-12-03):** a group column and a time column are never combined (ARCHITECTURE
-  D-7); `PUT /config` already rejects both, so no code change was needed.
-- **Open issues:** A split column may not also be a confirmed feature
-  (`[ASSUMPTION]`, matches A2's note that split columns stay separate from model inputs).
-  `app/ml/train.py` (A3), `app/core/export.py` (A6) and `app/scoring/loader.py` (A4) still read
-  the stored dataset with `parse_csv`, so a damaged dataset there gives an upload-style error,
-  not `SESSION_CORRUPTED`; `read_session_csv` in `app/data/upload.py` is the drop-in fix.
-
+## A1 session (2026-12-06)
+- **Date / author:** 2026-12-05 to 2026-12-06, Heba (area A1, branch `heba.dev`).
+- **Done:** T-013 follow-up.
+  - `backend/app/data/detection_eval.py` + `scripts/evaluate_detection.py` →
+    `docs/detection_evaluation.md`: seeded benchmark, frozen held-out leakage set (committed in
+    63a06e7 before any rule change), UCI Bank Marketing.
+  - Recall-first leakage risk levels in `leakage.py` (`Finding.risk`).
+  - Personal-data review step in Setup (`personal_data_columns`).
+  - Earlier: T-006/T-008 fixes in PR #15.
+- **Tests:** `cd backend; .venv/bin/python -m pytest`: 476 passed, 2 xfailed; `ruff check . ../scripts`
+  clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
+  identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
+  levels with `leaky_leads.csv`.
+- **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
+  The Bank Marketing tests are skipped when the file is absent (CI).
+- **Next step:** PR for T-013 after PR #15 merges; a teammate reviews the held-out set; add
+  LeadForge `opportunity_*` columns to the evaluation once T-041 downloads it; then T-014.
+- **Open issues:**
+  - Single-column AUC is in-sample, so columns with about 100 distinct values can look
+    "unusually strong" by chance (`phone`, `postcode` in 2 of 5 seeded datasets).
+  - Bank Marketing truth labels for `month`, `day_of_week`, `campaign` are an interpretation of
+    the dataset notes.
+  - A split column may not also be a confirmed feature (`[ASSUMPTION]`).
+  - `train.py` (A3), `export.py` (A6) and `scoring/loader.py` (A4) still read the stored
+    dataset with `parse_csv`.
 
 ## A4 local backend (T-025, T-027)
 

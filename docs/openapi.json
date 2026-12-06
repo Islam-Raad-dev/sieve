@@ -1845,6 +1845,23 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Details"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk",
+            "description": "How likely the problem is real, for findings that are suspicions (leakage). High and medium are WARNINGs; low is INFO, listed for the user to review. None elsewhere."
           }
         },
         "type": "object",

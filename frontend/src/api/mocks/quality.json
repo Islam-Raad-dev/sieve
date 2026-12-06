@@ -9,7 +9,8 @@
       "title": "May be known only after the outcome",
       "message": "The name of this column suggests it is updated after a lead is won or lost. Check that it is known at the prediction moment.",
       "column": "deal_stage",
-      "details": {}
+      "details": {},
+      "risk": "high"
     },
     {
       "id": "HIGH_CARDINALITY:lead_id",

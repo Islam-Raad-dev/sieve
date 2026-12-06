@@ -12,21 +12,21 @@ Thresholds: `leakage_single_feature_auc` = 0.95, `pii_value_match_fraction` = 0.
 
 ## Summary
 
-**Seeded synthetic data: Personal data.** In 5 generated datasets with the same 47 test columns, 18 columns really held personal data and Sieve flagged 15 of them: recall 83% (95% range 61% to 94%). Of the 18 columns it flagged, 15 were right: precision 83% (95% range 61% to 94%). Missed: `backup_line` (7-digit phone numbers without + or brackets under a neutral name); `misc_info` (emails in only 20% of rows under a neutral name); `owner` (the sales rep's full name). Wrongly flagged: `crm_ref` (10-digit CRM reference numbers stored as text); `email_domain` (company email domains, without any address); `phone_calls_count` (a count of sales calls made). Every column got the same result in all datasets.
+**Seeded synthetic data: Personal data.** In 5 generated datasets with the same 47 test columns, 18 columns really held personal data and Sieve flagged 17 of them: recall 94% (95% range 74% to 99%). Of the 20 columns it flagged, 17 were right: precision 85% (95% range 64% to 95%). Missed: `backup_line` (7-digit phone numbers without + or brackets under a neutral name). Wrongly flagged: `crm_ref` (10-digit CRM reference numbers stored as text); `email_domain` (company email domains, without any address); `phone_calls_count` (a count of sales calls made). Every column got the same result in all datasets.
 
-**Seeded synthetic data: Leakage, predicting before contacting the client.** In 5 generated datasets with the same 47 test columns, 12 columns were really leaky and Sieve flagged 11 of them: recall 92% (95% range 65% to 99%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 11 of 11, recall 100%. Of the 18 columns it flagged, 11 were right: precision 61% (95% range 39% to 80%). Missed: `score_v2` (a leaky score with a neutral name, AUC about 0.85). Wrongly flagged: `alt_contact` (emails in 35% of rows under a neutral name); `contact_info` (emails under a neutral name); `contact_role` (the contact's job role); `demo_requested` (whether the lead asked for a demo on the web form); `employment_status` (the contact's employment status); `revenue_band` (the company's yearly revenue band); `stage_of_company` (the company's funding stage). Every column got the same result in all datasets.
+**Seeded synthetic data: Leakage, predicting before contacting the client.** In 5 generated datasets with the same 47 test columns, 12 columns were really leaky and Sieve flagged 12 of them: recall 100% (95% range 76% to 100%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 11 of 11, recall 100%. By risk level, reviewing high flags only catches 10 of 12 (10 columns to review); medium or higher flags only catches 12 of 12 (12 columns to review); all flags catch 12 (19 columns to review). Of the 19 columns it flagged, 12 were right: precision 63% (95% range 41% to 81%). It missed none. Wrongly flagged: `alt_contact` (emails in 35% of rows under a neutral name); `contact_info` (emails under a neutral name); `contact_role` (the contact's job role); `demo_requested` (whether the lead asked for a demo on the web form); `employment_status` (the contact's employment status); `revenue_band` (the company's yearly revenue band); `stage_of_company` (the company's funding stage). Results changed between datasets for: `phone` (flagged in 2 of 5); `postcode` (flagged in 2 of 5).
 
-**Seeded synthetic data: Leakage, predicting after the first sales call.** In 5 generated datasets with the same 47 test columns, 8 columns were really leaky and Sieve flagged 7 of them: recall 88% (95% range 53% to 98%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 7 of 7, recall 100%. Of the 10 columns it flagged, 7 were right: precision 70% (95% range 40% to 89%). Missed: `score_v2` (a leaky score with a neutral name, AUC about 0.85). Wrongly flagged: `employment_status` (the contact's employment status); `revenue_band` (the company's yearly revenue band); `stage_of_company` (the company's funding stage). Every column got the same result in all datasets.
+**Seeded synthetic data: Leakage, predicting after the first sales call.** In 5 generated datasets with the same 47 test columns, 8 columns were really leaky and Sieve flagged 8 of them: recall 100% (95% range 68% to 100%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 7 of 7, recall 100%. By risk level, reviewing high flags only catches 6 of 8 (6 columns to review); medium or higher flags only catches 8 of 8 (8 columns to review); all flags catch 8 (11 columns to review). Of the 11 columns it flagged, 8 were right: precision 73% (95% range 43% to 90%). It missed none. Wrongly flagged: `employment_status` (the contact's employment status); `revenue_band` (the company's yearly revenue band); `stage_of_company` (the company's funding stage). Results changed between datasets for: `phone` (flagged in 2 of 5); `postcode` (flagged in 2 of 5).
 
-**Held-out leakage set: Leakage, predicting before contacting the client.** In 5 generated datasets with the same 28 test columns, 16 columns were really leaky and Sieve flagged 7 of them: recall 44% (95% range 23% to 67%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 7 of 14, recall 50%. Of the 12 columns it flagged, 7 were right: precision 58% (95% range 32% to 81%). Missed: `account_manager` (assigned after conversion, mostly empty otherwise); `crm_score` (vendor score computed with later activity, AUC about 0.9); `customer_tier` (tier given after purchase); `email_reply_count` (replies to sales emails); `engagement_score_v3` (internal score partly using post-call data, AUC about 0.8); `last_modified_date` (when the record was last edited, later for won deals); `num_followups` (follow-ups sent by sales); `total_touchpoints` (sales touches so far); `updated_at` (row update time, set after the outcome). Wrongly flagged: `annual_revenue` (the company's yearly revenue); `company_stage` (the company's funding stage); `company_status` (company registration status, active or inactive); `preferred_contact_method` (how the lead asked to be contacted); `web_demo_requested` (the lead ticked 'request a demo' on the web form). Every column got the same result in all datasets.
+**Held-out leakage set: Leakage, predicting before contacting the client.** In 5 generated datasets with the same 28 test columns, 16 columns were really leaky and Sieve flagged 16 of them: recall 100% (95% range 81% to 100%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 14 of 14, recall 100%. By risk level, reviewing high flags only catches 8 of 16 (8 columns to review); medium or higher flags only catches 16 of 16 (16 columns to review); all flags catch 16 (22 columns to review). Of the 22 columns it flagged, 16 were right: precision 73% (95% range 52% to 87%). It missed none. Wrongly flagged: `annual_revenue` (the company's yearly revenue); `company_stage` (the company's funding stage); `company_status` (company registration status, active or inactive); `preferred_contact_method` (how the lead asked to be contacted); `signup_month` (month the lead signed up on the website); `web_demo_requested` (the lead ticked 'request a demo' on the web form). Results changed between datasets for: `engagement_score_v3` (flagged in 3 of 5).
 
-**Held-out leakage set: Leakage, predicting after the first sales call.** In 5 generated datasets with the same 28 test columns, 12 columns were really leaky and Sieve flagged 5 of them: recall 42% (95% range 19% to 68%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 5 of 10, recall 50%. Of the 9 columns it flagged, 5 were right: precision 56% (95% range 27% to 81%). Missed: `account_manager` (assigned after conversion, mostly empty otherwise); `crm_score` (vendor score computed with later activity, AUC about 0.9); `customer_tier` (tier given after purchase); `demo_completed_date` (only filled in for leads that got a demo); `engagement_score_v3` (internal score partly using post-call data, AUC about 0.8); `last_modified_date` (when the record was last edited, later for won deals); `updated_at` (row update time, set after the outcome). Wrongly flagged: `annual_revenue` (the company's yearly revenue); `call_outcome` (result of the sales call); `company_stage` (the company's funding stage); `company_status` (company registration status, active or inactive). Every column got the same result in all datasets.
+**Held-out leakage set: Leakage, predicting after the first sales call.** In 5 generated datasets with the same 28 test columns, 12 columns were really leaky and Sieve flagged 12 of them: recall 100% (95% range 76% to 100%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 10 of 10, recall 100%. By risk level, reviewing high flags only catches 7 of 12 (8 columns to review); medium or higher flags only catches 12 of 12 (13 columns to review); all flags catch 12 (16 columns to review). Of the 16 columns it flagged, 12 were right: precision 75% (95% range 51% to 90%). It missed none. Wrongly flagged: `annual_revenue` (the company's yearly revenue); `call_outcome` (result of the sales call); `company_stage` (the company's funding stage); `company_status` (company registration status, active or inactive). Results changed between datasets for: `engagement_score_v3` (flagged in 3 of 5).
 
 **UCI Bank Marketing (real data): Personal data.** In this dataset, none of the 20 columns is personal data, and Sieve flagged none of them: no false flags.
 
-**UCI Bank Marketing (real data): Leakage, predicting before contacting the client.** In this dataset, 4 columns were really leaky and Sieve flagged 1 of them: recall 25% (95% range 5% to 70%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 1 of 1, recall 100%. Of the 2 columns it flagged, 1 was right: precision 50% (95% range 9% to 91%). Caught: `duration` (length of the last call; the dataset notes say it is not known before the call). Missed: `campaign` (number of contacts in this campaign, including the last one); `day_of_week` (weekday of the last contact); `month` (month of the last contact). Wrongly flagged: `contact` (phone type of the contact, cellular or telephone).
+**UCI Bank Marketing (real data): Leakage, predicting before contacting the client.** In this dataset, 4 columns were really leaky and Sieve flagged 4 of them: recall 100% (95% range 51% to 100%). Critical leakage (copies of the outcome, fields filled in after it, contact activity before contact): caught 1 of 1, recall 100%. By risk level, reviewing high flags only catches 1 of 4 (1 column to review); medium or higher flags only catches 2 of 4 (2 columns to review); all flags catch 4 (5 columns to review). Of the 5 columns it flagged, 4 were right: precision 80% (95% range 38% to 96%). Caught: `campaign` (number of contacts in this campaign, including the last one); `day_of_week` (weekday of the last contact); `duration` (length of the last call; the dataset notes say it is not known before the call); `month` (month of the last contact). It missed none. Wrongly flagged: `contact` (phone type of the contact, cellular or telephone).
 
-**UCI Bank Marketing (real data): Leakage, predicting after the first sales call.** In this dataset, none of the 20 columns is leaky, and Sieve flagged none of them: no false flags.
+**UCI Bank Marketing (real data): Leakage, predicting after the first sales call.** In this dataset, none of the 20 columns is leaky. Of the 1 column it flagged, 0 were right: precision 0% (95% range 0% to 79%). Wrongly flagged: `duration` (length of the last call; the dataset notes say it is not known before the call).
 
 Real data: UCI Bank Marketing, `bank-additional-full.csv` (41,188 rows; CC BY 4.0). Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. Truth labels follow the dataset's own attribute notes; it has no direct identifiers, so every personal-data flag on it would be a false flag.
 
@@ -34,35 +34,35 @@ Real data: UCI Bank Marketing, `bank-additional-full.csv` (41,188 rows; CC BY 4.
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 15 | 3 | 3 | 26 | 83% (61% to 94%) | 83% (61% to 94%) | 83% | 18 |
+| 17 | 1 | 3 | 26 | 94% (74% to 99%) | 85% (64% to 95%) | 92% | 20 |
 
 | Kind of personal data | Caught | Missed | Recall |
 |---|---:|---:|---:|
 | address | 2 | 0 | 100% |
-| email | 3 | 1 | 75% |
+| email | 4 | 0 | 100% |
 | free text | 1 | 0 | 100% |
 | identity | 1 | 0 | 100% |
 | online | 2 | 0 | 100% |
-| person name | 2 | 1 | 67% |
+| person name | 3 | 0 | 100% |
 | phone | 4 | 1 | 80% |
 
 | Evidence | Caught | Missed | Recall |
 |---|---:|---:|---:|
 | name | 8 | 0 | 100% |
 | name and values | 3 | 0 | 100% |
-| values | 4 | 3 | 57% |
+| values | 6 | 1 | 86% |
 
 ## Seeded synthetic data: Leakage, predicting before contacting the client
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 11 | 1 | 7 | 28 | 92% (65% to 99%) | 61% (39% to 80%) | 83% | 18 |
+| 12 | 0 | 7 | 28 | 100% (76% to 100%) | 63% (41% to 81%) | 90% | 19 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
-| high | 92% (65% to 99%) | 61% | 83% | 18 |
-| medium or higher | 92% (65% to 99%) | 61% | 83% | 18 |
-| any risk | 92% (65% to 99%) | 61% | 83% | 18 |
+| high | 83% (55% to 95%) | 100% | 86% | 10 |
+| medium or higher | 100% (76% to 100%) | 100% | 100% | 12 |
+| any risk | 100% (76% to 100%) | 63% | 90% | 19 |
 
 Critical leakage recall: 11 of 11 (100%).
 
@@ -71,19 +71,19 @@ Critical leakage recall: 11 of 11 (100%).
 | contact activity | 4 | 0 | 100% |
 | copy of the outcome | 3 | 0 | 100% |
 | filled in after the outcome | 4 | 0 | 100% |
-| hidden behind a neutral name | 0 | 1 | 0% |
+| hidden behind a neutral name | 1 | 0 | 100% |
 
 ## Seeded synthetic data: Leakage, predicting after the first sales call
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 7 | 1 | 3 | 36 | 88% (53% to 98%) | 70% (40% to 89%) | 83% | 10 |
+| 8 | 0 | 3 | 36 | 100% (68% to 100%) | 73% (43% to 90%) | 93% | 11 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
-| high | 88% (53% to 98%) | 70% | 83% | 10 |
-| medium or higher | 88% (53% to 98%) | 70% | 83% | 10 |
-| any risk | 88% (53% to 98%) | 70% | 83% | 10 |
+| high | 75% (41% to 93%) | 100% | 79% | 6 |
+| medium or higher | 100% (68% to 100%) | 100% | 100% | 8 |
+| any risk | 100% (68% to 100%) | 73% | 93% | 11 |
 
 Critical leakage recall: 7 of 7 (100%).
 
@@ -91,48 +91,48 @@ Critical leakage recall: 7 of 7 (100%).
 |---|---:|---:|---:|
 | copy of the outcome | 3 | 0 | 100% |
 | filled in after the outcome | 4 | 0 | 100% |
-| hidden behind a neutral name | 0 | 1 | 0% |
+| hidden behind a neutral name | 1 | 0 | 100% |
 
 ## Held-out leakage set: Leakage, predicting before contacting the client
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 7 | 9 | 5 | 7 | 44% (23% to 67%) | 58% (32% to 81%) | 46% | 12 |
+| 16 | 0 | 6 | 6 | 100% (81% to 100%) | 73% (52% to 87%) | 93% | 22 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
-| high | 44% (23% to 67%) | 58% | 46% | 12 |
-| medium or higher | 44% (23% to 67%) | 58% | 46% | 12 |
-| any risk | 44% (23% to 67%) | 58% | 46% | 12 |
+| high | 50% (28% to 72%) | 100% | 56% | 8 |
+| medium or higher | 100% (81% to 100%) | 100% | 100% | 16 |
+| any risk | 100% (81% to 100%) | 73% | 93% | 22 |
 
-Critical leakage recall: 7 of 14 (50%).
+Critical leakage recall: 14 of 14 (100%).
 
 | Why it is leakage | Caught | Missed | Recall |
 |---|---:|---:|---:|
-| contact activity | 1 | 3 | 25% |
+| contact activity | 4 | 0 | 100% |
 | copy of the outcome | 1 | 0 | 100% |
-| filled in after the outcome | 5 | 4 | 56% |
-| score built from later data | 0 | 2 | 0% |
+| filled in after the outcome | 9 | 0 | 100% |
+| score built from later data | 2 | 0 | 100% |
 
 ## Held-out leakage set: Leakage, predicting after the first sales call
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 5 | 7 | 4 | 12 | 42% (19% to 68%) | 56% (27% to 81%) | 44% | 9 |
+| 12 | 0 | 4 | 12 | 100% (76% to 100%) | 75% (51% to 90%) | 94% | 16 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
-| high | 42% (19% to 68%) | 56% | 44% | 9 |
-| medium or higher | 42% (19% to 68%) | 56% | 44% | 9 |
-| any risk | 42% (19% to 68%) | 56% | 44% | 9 |
+| high | 58% (32% to 81%) | 88% | 63% | 8 |
+| medium or higher | 100% (76% to 100%) | 92% | 98% | 13 |
+| any risk | 100% (76% to 100%) | 75% | 94% | 16 |
 
-Critical leakage recall: 5 of 10 (50%).
+Critical leakage recall: 10 of 10 (100%).
 
 | Why it is leakage | Caught | Missed | Recall |
 |---|---:|---:|---:|
 | copy of the outcome | 1 | 0 | 100% |
-| filled in after the outcome | 4 | 5 | 44% |
-| score built from later data | 0 | 2 | 0% |
+| filled in after the outcome | 9 | 0 | 100% |
+| score built from later data | 2 | 0 | 100% |
 
 ## UCI Bank Marketing (real data): Personal data
 
@@ -144,29 +144,29 @@ Critical leakage recall: 5 of 10 (50%).
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 1 | 3 | 1 | 15 | 25% (5% to 70%) | 50% (9% to 91%) | 28% | 2 |
+| 4 | 0 | 1 | 15 | 100% (51% to 100%) | 80% (38% to 96%) | 95% | 5 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
-| high | 25% (5% to 70%) | 50% | 28% | 2 |
-| medium or higher | 25% (5% to 70%) | 50% | 28% | 2 |
-| any risk | 25% (5% to 70%) | 50% | 28% | 2 |
+| high | 25% (5% to 70%) | 100% | 29% | 1 |
+| medium or higher | 50% (15% to 85%) | 100% | 56% | 2 |
+| any risk | 100% (51% to 100%) | 80% | 95% | 5 |
 
 Critical leakage recall: 1 of 1 (100%).
 
 | Why it is leakage | Caught | Missed | Recall |
 |---|---:|---:|---:|
 | contact activity | 1 | 0 | 100% |
-| describes this campaign's contact | 0 | 3 | 0% |
+| describes this campaign's contact | 3 | 0 | 100% |
 
 ## UCI Bank Marketing (real data): Leakage, predicting after the first sales call
 
 | Caught | Missed | False flags | Correctly left alone | Recall (95% range) | Precision (95% range) | F2 | Flags to review |
 |---:|---:|---:|---:|---|---|---:|---:|
-| 0 | 0 | 0 | 20 | n/a (n/a) | n/a (n/a) | n/a | 0 |
+| 0 | 0 | 1 | 19 | n/a (n/a) | 0% (0% to 79%) | n/a | 1 |
 
 | Review flags at risk level | Recall (95% range) | Precision | F2 | Flags to review |
 |---|---|---:|---:|---:|
 | high | n/a (n/a) | n/a | n/a | 0 |
-| medium or higher | n/a (n/a) | n/a | n/a | 0 |
-| any risk | n/a (n/a) | n/a | n/a | 0 |
+| medium or higher | n/a (n/a) | 0% | n/a | 1 |
+| any risk | n/a (n/a) | 0% | n/a | 1 |

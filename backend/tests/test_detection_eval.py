@@ -19,6 +19,7 @@ from app.data.detection_eval import (
     bank_reports,
     ci_text,
     heldout_dataset,
+    heldout_reports,
     pct,
     render_report,
     seeded_dataset,
@@ -141,10 +142,36 @@ def test_report_contains_no_cell_values(reports):
 @pytest.mark.skipif(
     not BANK.is_file(), reason="UCI Bank Marketing is not downloaded (data/ is gitignored)"
 )
-def test_bank_marketing_duration_is_flagged_only_before_the_call():
+def test_bank_marketing_duration_is_high_risk_only_before_the_call():
     reports = bank_reports(pd.read_csv(BANK, sep=";"))
     before = _by(reports, "Leakage", BEFORE)
     after = _by(reports, "Leakage", AFTER)
-    assert "duration" not in before.missed  # AC-005
-    assert "duration" not in after.false_flags
+    assert before.risk.get("duration") == 3  # AC-005: high risk before the call
+    # After the call it is known; it may stay listed as an unusually strong predictor (recall
+    # first), but never as high risk.
+    assert after.risk.get("duration", 0) < 3
     assert _by(reports, "Personal data").tally.false_flags == 0
+
+
+# Leakage caught by the rules before risk levels (commit 63a06e7). Recall comes first: no change
+# may catch fewer of these at "medium or higher" (the WARNING levels).
+BASELINE_CAUGHT = {
+    ("Seeded synthetic data", BEFORE): 11,
+    ("Seeded synthetic data", AFTER): 7,
+    ("Held-out leakage set", BEFORE): 7,
+    ("Held-out leakage set", AFTER): 5,
+}
+
+
+def test_leakage_recall_never_drops_below_the_baseline(reports):
+    leakage = [r for r in reports + heldout_reports() if r.detector == "Leakage"]
+    for r in leakage:
+        warned = r.tiers["medium or higher"]
+        assert warned.caught >= BASELINE_CAUGHT[(r.dataset, r.moment)], (r.dataset, r.moment)
+        assert r.tally.caught >= warned.caught  # low-risk flags only add to recall
+
+
+def test_critical_leakage_is_always_caught_on_seeded_data(reports):
+    for r in reports:
+        if r.detector == "Leakage":
+            assert r.critical.positives and r.critical.recall == 1

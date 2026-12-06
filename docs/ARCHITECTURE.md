@@ -142,4 +142,5 @@ Target design (T-030/T-031): agent selects tools via the registry → tool outpu
 | D-4 | Thresholds in one JSON file | Single place, documented in BRD §8 | Loaded once per process |
 | D-5 | `.env` parsed by a small built-in loader | Avoids a dependency not in the agreed stack | Supports simple `KEY=VALUE` only |
 | D-6 | UTF-8 only uploads [ASSUMPTION] | Predictable parsing | Users re-save as "CSV UTF-8" |
+| D-8 | Leakage detection is recall first: rules only add flags, each flag has a risk level (high/medium WARNING, low INFO), and personal-data detection stays rule-based with a user review step (2026-12-06) | A missed leaky column invalidates a model; a false flag only costs a review. Rules are repeatable and measurable | `Finding.risk` (optional field); `docs/detection_evaluation.md` measures recall, precision and F2 on seeded, held-out and Bank Marketing columns |
 | D-7 | A dataset uses at most one split column: `group_column` or `time_column`, never both (team decision, 2026-12-03) | Keeps the MVP split simple and testable | `PUT /config` rejects both with 422 `VALIDATION_ERROR`; A2 (T-016) implements a group split or a time split, never a combined one |

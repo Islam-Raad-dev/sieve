@@ -204,7 +204,12 @@ QUALITY_THRESHOLD_KEYS = (
     "high_cardinality_max_unique",
     "severe_imbalance_minority_ratio",
     "leakage_single_feature_auc",
+    "leakage_unusual_auc",
+    "leakage_fill_pattern_auc",
+    "leakage_fill_pattern_high_auc",
     "pii_value_match_fraction",
+    "pii_email_match_fraction",
+    "pii_email_min_count",
 )
 
 
