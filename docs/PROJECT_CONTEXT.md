@@ -17,15 +17,14 @@ are present. Mock-mode results are sample fixtures, not analysis of uploaded dat
 
 ## Last session
 - **Date / author:** 2026-12-06, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Synced `kefah.dev` with its remote and `origin/main`; refreshed the implementation
-  status documentation and removed the redundant workspace-header monogram.
-- **Tests:** backend pytest: 478 passed, 1 xfailed; frontend lint passed, 59 Vitest tests passed,
-  production build passed (existing Plotly chunk-size warning); Ruff passed and `git diff --check`
-  passed.
-- **Files changed:** `README.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`,
-  `frontend/src/app/Layout.jsx`, and `frontend/src/app/app.css`.
-- **Next step:** Run verification on the synchronized branch, then push `kefah.dev`.
-- **Open issues:** The local branch contains unpublished commits; no push was performed.
+- **Done:** Fixed T-034/KI-5 so report exports carry the same quality findings as `/quality`,
+  including leakage and personal-data findings.
+- **Tests:** `backend\.venv311\Scripts\python.exe -m pytest backend\tests\test_api.py
+  -p no:cacheprovider --basetemp=backend\test-temp\ki5-api -q`: 42 passed; changed-file Ruff passed.
+- **Files changed:** `backend/app/core/export.py`, `backend/app/tools/builtin.py`,
+  `backend/tests/test_api.py`, `TASKS.md`, `CHANGELOG.md`, and this file.
+- **Next step:** Commit the verified KI-5 fix on `kefah.dev`.
+- **Open issues:** KI-4, KI-6, KI-7, and KI-8 remain in `TASKS.md`.
 
 ## Repo map
 ```

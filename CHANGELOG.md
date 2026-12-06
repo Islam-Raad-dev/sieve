@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-06: Include quality findings in export (T-034)
+- Fixed: `/export` now includes findings from the same quality, leakage, and personal-data service
+  used by `/quality`; removed the obsolete limitation that these findings may be unavailable.
+- Verified: API tests 42 passed; changed-file Ruff passed.
+
 ## 2026-12-06: Sync project status and workspace header
 - Updated: README and project context now distinguish implemented workflows from pending integration.
 - Updated: removed the redundant monogram beside the Sieve logo in the workspace header.

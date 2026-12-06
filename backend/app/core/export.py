@@ -12,11 +12,14 @@ from app.ml.storage import (
     load_baselines_record,
     load_experiment_record,
 )
+from app.schemas.common import Finding
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import BaselineResult, ExportReport, ModelComparison, ModelResult
 
 
-def build_report(store: SessionStore, session_id: str) -> ExportReport:
+def build_report(
+    store: SessionStore, session_id: str, quality_findings: list[Finding]
+) -> ExportReport:
     meta = store.load(session_id)
     data = store.dataset_path(session_id).read_bytes()
     inspection = inspect_dataframe(parse_csv(data), file_size_bytes=len(data))
@@ -61,8 +64,6 @@ def build_report(store: SessionStore, session_id: str) -> ExportReport:
 
     warning_ids = sorted({warning for record in records for warning in record.warnings})
     limitations = [
-        "Quality and leakage findings are provided when T-012/T-013 quality "
-        "services are available.",
         "Explanations describe model behavior, not causal effects.",
         "Uncalibrated scores are rankings, not real conversion probabilities.",
     ]
@@ -78,7 +79,7 @@ def build_report(store: SessionStore, session_id: str) -> ExportReport:
         generated_at=datetime.now(UTC),
         summary=summary,
         dataset={"rows": inspection.rows, "columns": inspection.columns},
-        quality_findings=[],
+        quality_findings=quality_findings,
         user_overrides=overrides,
         model_comparison=model_comparison,
         limitations=limitations,
