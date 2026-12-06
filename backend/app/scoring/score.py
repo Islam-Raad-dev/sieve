@@ -210,20 +210,27 @@ def score_leads(
     scored = score_frame(frame, bundle)
 
     factors: dict[int, list[str]] = {}
-    top_positions = [int(p) for p in scored.order[:factor_rows]]
-    try:
-        split = rebuild_split(store, session_id, bundle, record)
-        grouped = compute_grouped_shap(bundle, split.X_valid, frame.iloc[top_positions])
-        for row, position in enumerate(top_positions):
-            factors[position] = _factor_labels(grouped.values[row], grouped.columns)
-    except Exception:  # noqa: BLE001 - optional explanations must not discard a valid ranking
-        logger.warning("Scoring top factors are unavailable.")
+    factor_unavailability = None
+    if factor_rows and bundle.metadata.model_type == "xgboost":
+        factor_unavailability = "Lead explanations for XGBoost are not supported yet."
+    elif factor_rows:
+        top_positions = [int(p) for p in scored.order[:factor_rows]]
+        try:
+            split = rebuild_split(store, session_id, bundle, record)
+            grouped = compute_grouped_shap(bundle, split.X_valid, frame.iloc[top_positions])
+            for row, position in enumerate(top_positions):
+                factors[position] = _factor_labels(grouped.values[row], grouped.columns)
+        except Exception:  # noqa: BLE001 - optional explanations must not discard a valid ranking
+            logger.warning("Scoring top factors are unavailable.")
+            factor_unavailability = "The ranking is shown without the top factors for each lead."
+
+    if factor_unavailability is not None:
         findings.append(
             _finding(
                 "TOP_FACTORS_UNAVAILABLE",
                 Severity.INFO,
                 "Top factors unavailable",
-                "The ranking is shown without the top factors for each lead.",
+                factor_unavailability,
             )
         )
 

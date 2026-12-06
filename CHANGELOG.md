@@ -50,6 +50,10 @@
   `ExperimentRecord`.
 ## Unreleased — Local A4 scoring and explanations (T-025, T-027)
 
+- Added local relative scoring for saved XGBoost v1.0 runs, with fitted booster, objective,
+  binary class, feature width, and preprocessing validation. Scoring returns an informational
+  finding when XGBoost factors are requested. Both models skip SHAP when zero factors are requested.
+- Direct XGBoost explanation requests now return a validation error before loading historical rows.
 - Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
   pipeline, metadata, and experiment record. Checks cover transformed feature order and
   groups, target and positive-label consistency, and the dataset fingerprint and temporary

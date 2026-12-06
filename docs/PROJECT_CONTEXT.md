@@ -117,20 +117,23 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## A4 local backend (T-025, T-027)
 
-The deterministic Python services implement local scoring and explanations for saved
-Logistic Regression v1.0 runs with `relative` scores. API, tool and agent wiring, background
-jobs, and Explain and Score page integration are pending.
+The deterministic Python services implement local relative scoring for saved Logistic
+Regression and XGBoost v1.0 runs, with SHAP explanations for Logistic Regression. API, tool
+and agent wiring, background jobs, and Explain and Score page integration are pending.
 
 ### Supported artifacts and validation
 
 - The loader supports `RunMetadata` and `ExperimentRecord` schema version 1 and the fitted
-  temporary `ColumnTransformer` layout. Numeric columns use median imputation and scaling.
+  temporary `ColumnTransformer` layout. Numeric columns use median imputation, with scaling
+  for Logistic Regression.
   Categorical columns use string conversion, constant imputation, and one-hot encoding
   with unknown categories ignored by the encoder.
 - Before loading binaries, the loader checks model version, run identity, ordered input schema,
   score type, seed, and consistency of the saved target and positive label. It checks fitted
   class order `[0, 1]`, feature dimensions, and the ordered transformed feature names and groups
-  against the fitted pipeline. Joblib binaries must come from trusted training storage.
+  against the fitted pipeline. For XGBoost it also checks fitted booster state and the
+  `binary:logistic` objective in the wrapper and booster. Joblib binaries must come from
+  trusted training storage.
 - Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
   balance. Exact original row identity requires persisted indices or stable row references.
 
@@ -145,14 +148,18 @@ jobs, and Explain and Score page integration are pending.
   range, and row sums. It returns raw class-1 model outputs labeled `relative_score` and sorts
   them in descending order. Exact ties use the original input position. Distinct near-equal
   scores retain raw-score ordering, and duplicate leads retain their own positions and ranks.
-- By default, the service attempts factors for the top 20 ranked leads, with up to three
-  factors per lead. It selects signed grouped contributions by absolute magnitude, with
-  feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
+- For Logistic Regression, the service attempts factors for the top 20 ranked leads by default,
+  with up to three factors per lead. It selects signed grouped contributions by absolute
+  magnitude, with feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
   Factor failures preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a
   fixed message without exception details.
+- For XGBoost, requesting factors returns `TOP_FACTORS_UNAVAILABLE` (INFO) and empty factor
+  lists. XGBoost scoring and requests with `factor_rows=0` skip split reconstruction and SHAP.
 
 ### Explainability and errors
 
+- Direct global and local requests for a valid XGBoost run raise `ValidationFailed` immediately
+  after artifact loading, before reading historical rows, reconstructing the split, or invoking SHAP.
 - Global importance is the mean absolute grouped SHAP contribution. Encoding-level
   contributions are summed back to their original input feature, and local contributions retain
   their signs. The LR base value and contributions are in log-odds. The local score is the
@@ -184,11 +191,10 @@ jobs, and Explain and Score page integration are pending.
 
 ### Pending integration
 
-- A2/A3 need persisted split indices or stable row references tied to the dataset fingerprint
-  and training run, historical split configuration for group and time split integration, and
-  compatibility with the final preprocessing and feature metadata contracts.
-- A3 needs XGBoost and TreeExplainer integration, a calibration artifact and inference
-  contract, and an agreed selected-model source to replace the temporary latest-run assumption.
+- A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
+  production split persistence, and A4 still needs to consume the saved positions for SHAP.
+- A4 needs XGBoost TreeExplainer support, a calibration artifact and inference contract from
+  T-022, and an agreed selected-run policy to replace the temporary latest-run assumption.
 - Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
@@ -229,7 +235,7 @@ jobs, and Explain and Score page integration are pending.
 - **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
   and API, agent, job, and frontend integration remain pending.
 
-## Last session - A2 synchronization (T-016)
+## A2 synchronization (T-016)
 - **Synchronization:** Fast-forwarded azzahraa.dev from 58f9187 to a5cd5b3, then applied the verified safety stash without popping it.
 - **Safety backup:** ba2606cb99cbd6d207ba6baa4467456466bdb36e remains retained.
 - **Preservation:** Incoming team history and the complete A2 handoff are retained. Earlier branch counts and fetch status below are historical snapshots at `58f9187`, superseded by the successful synchronization to `a5cd5b3`.
@@ -300,6 +306,42 @@ jobs, and Explain and Score page integration are pending.
   IN_PROGRESS for external integration. At the pre-submission checkpoint, no commit,
   push, branch switch, or PR creation had been performed for the A2 changes.
 
+
+## A4 XGBoost scoring (T-027, Step 5.1-B)
+
+- **Date / branch** 2026-12-06, `kareem.dev` at `54c28d9`.
+- **Done** Added XGBoost v1.0 loading and relative scoring through the saved A3 pipeline.
+  Verified exact score equality with direct inference across 183 leads using mixed,
+  numeric-only, and categorical-only artifacts. The maximum absolute probability row-sum
+  error measured in float64 was `2.9802322387695312e-08` against a tolerance of `1e-7`.
+- **Verification** On Windows with base Python 3.13.3 and pinned XGBoost 3.2.0, focused
+  tests passed (22), A4 passed (124), A3 XGBoost and evaluation passed (13), and the full
+  backend suite had 500 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings.
+  `ruff check . ../scripts` and `pip check` passed. Ubuntu/Python 3.11 and cross-version
+  joblib compatibility remain unverified.
+- **Kareem's independent verification** Before the explanation guard, A4 had 124 passed and
+  3 warnings, A3 XGBoost and evaluation had 13 passed, and the full backend had 500 passed,
+  1 xfailed, and 3 warnings. Ruff, `pip check`, and `git diff --check` passed. Only the seven
+  expected files were modified.
+- **Files** `backend/app/scoring/{loader,score}.py`, `backend/tests/helpers/model_fixture.py`,
+  `backend/tests/test_a4_scoring_and_explain.py`, `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** Resolve the selected run before wiring default scoring. Coordinate A2 saved
+  validation rows before XGBoost SHAP integration. T-027 remains `IN_PROGRESS`.
+
+## Last session - A4 XGBoost explanation guard (T-025, Step 5.1-C)
+
+- **Date / branch** 2026-12-07, `kareem.dev` at `54c28d9`.
+- **Done** Both explanation entry points reject a loaded XGBoost run with `ValidationFailed`
+  before split reconstruction. The new global and local cases verify zero calls to split
+  reconstruction, pipeline transformation, and `LinearExplainer`.
+- **Verification** On the same Windows base Python 3.13.3 environment, focused tests had
+  2 passed and 3 warnings, A4 had 126 passed and 3 warnings, and the full backend had
+  502 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings. No failures.
+  `ruff check . ../scripts` and `pip check` passed.
+- **Files** `backend/app/explain/shap_explain.py`, `backend/tests/test_a4_scoring_and_explain.py`,
+  `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** The Step 5.1 changes are ready for manual commit. T-025 and T-027 remain
+  `IN_PROGRESS`, with XGBoost SHAP and integration still pending.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

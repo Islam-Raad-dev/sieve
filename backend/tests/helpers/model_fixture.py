@@ -1,6 +1,6 @@
 """Test helper (A4): save a REAL training run so A4 can work without waiting for A3.
 
-It calls A3's own `train_logistic_regression_run` and `save_run_artifacts`, so the files match
+It calls A3's own model trainers and `save_run_artifacts`, so the files match
 exactly what the training job writes:
 
     <session>/runs/<run_id>/model.joblib, pipeline.joblib, metadata.json, experiment_record.json
@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from app.data.upload import parse_csv
 from app.ml.contracts import (
@@ -23,7 +24,7 @@ from app.ml.contracts import (
     temporary_prepare_split,  # A2 adapter
 )
 from app.ml.storage import save_run_artifacts
-from app.ml.train import train_logistic_regression_run
+from app.ml.train import train_logistic_regression_run, train_xgboost_run
 from app.schemas.experiment import DatasetFingerprint
 
 
@@ -44,6 +45,7 @@ def build_model_run(
     features: list[str] | None = None,
     seed: int = 42,
     run_id: str = "run_lr_fixture0001",
+    model_name: Literal["logistic_regression", "xgboost"] = "logistic_regression",
 ) -> FixtureRun:
     data = store.dataset_path(session_id).read_bytes()
     frame = parse_csv(data)
@@ -57,9 +59,10 @@ def build_model_run(
         seed=seed,
     )
     preprocessor = temporary_build_preprocessor(
-        "logistic_regression", split.numeric_columns, split.categorical_columns
+        model_name, split.numeric_columns, split.categorical_columns
     )
-    trained = train_logistic_regression_run(
+    trainer = train_xgboost_run if model_name == "xgboost" else train_logistic_regression_run
+    trained = trainer(
         split,
         preprocessor,
         dataset=DatasetFingerprint(

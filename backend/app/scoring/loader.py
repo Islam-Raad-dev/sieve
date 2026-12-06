@@ -9,6 +9,7 @@ Joblib files are pickles: only load files the backend itself wrote inside the se
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.utils.validation import check_is_fitted
 
 from app.core.errors import AppError, InvalidSessionId, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
@@ -48,7 +50,7 @@ from app.ml.storage import (
 from app.schemas.experiment import ExperimentRecord
 
 # Reader compatibility is independent of the version the trainer currently writes.
-SUPPORTED_LR_MODEL_VERSION = "1.0"
+SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "xgboost": "1.0"}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
 
 
@@ -110,9 +112,7 @@ def _validate_records(run_id: str, metadata: RunMetadata, record: ExperimentReco
         or metadata.input_columns != record.features_used
     ):
         raise SessionCorrupted("This training run has inconsistent artifacts.")
-    if metadata.model_type != "logistic_regression" or (
-        record.model_version != SUPPORTED_LR_MODEL_VERSION
-    ):
+    if record.model_version != SUPPORTED_MODEL_VERSIONS.get(metadata.model_type):
         raise SessionCorrupted("This saved model version is unsupported.")
     if metadata.score_type != "relative":
         raise SessionCorrupted("This saved score type is unsupported.")
@@ -148,25 +148,25 @@ def _load_binary(path: Path) -> Any:
 
 
 def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMetadata) -> None:
-    """Verify the fitted LR v1.0 blocks using the same feature mapping as the writer."""
+    """Verify the fitted v1.0 blocks using the same feature mapping as the writer."""
     blocks = pipeline.transformers_
     block_names = tuple(name for name, _, _ in blocks)
     if block_names not in {("num",), ("cat",), ("num", "cat")}:
         raise SessionCorrupted("This fitted pipeline has an unsupported transformer layout.")
 
+    numeric_steps = (("imputer", SimpleImputer),)
+    if metadata.model_type == "logistic_regression":
+        numeric_steps += (("scaler", StandardScaler),)
+    categorical_steps = (
+        ("cast", StringCategoryCaster),
+        ("imputer", SimpleImputer),
+        ("encoder", OneHotEncoder),
+    )
     block_columns: dict[str, list[str]] = {}
     for name, transformer, columns in blocks:
         if not isinstance(transformer, Pipeline) or not isinstance(columns, list) or not columns:
             raise SessionCorrupted("This fitted pipeline has an unsupported transformer layout.")
-        expected_steps = (
-            (("imputer", SimpleImputer), ("scaler", StandardScaler))
-            if name == "num"
-            else (
-                ("cast", StringCategoryCaster),
-                ("imputer", SimpleImputer),
-                ("encoder", OneHotEncoder),
-            )
-        )
+        expected_steps = numeric_steps if name == "num" else categorical_steps
         if len(transformer.steps) != len(expected_steps) or any(
             step_name != expected_name or not isinstance(step, expected_type)
             for (step_name, step), (expected_name, expected_type) in zip(
@@ -176,6 +176,25 @@ def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMet
             raise SessionCorrupted("This fitted pipeline has an unsupported transformer layout.")
         if name == "num" and list(transformer.get_feature_names_out(columns)) != columns:
             raise SessionCorrupted("This fitted pipeline has an unexpected numeric feature order.")
+        if metadata.model_type == "xgboost":
+            imputer = transformer.named_steps["imputer"]
+            check_is_fitted(imputer, "statistics_")
+            if name == "num":
+                if imputer.strategy != "median" or not imputer.keep_empty_features:
+                    raise SessionCorrupted(
+                        "This fitted pipeline has incompatible numeric imputation."
+                    )
+            else:
+                encoder = transformer.named_steps["encoder"]
+                if (
+                    imputer.strategy != "constant"
+                    or imputer.fill_value != "__missing__"
+                    or encoder.handle_unknown != "ignore"
+                    or encoder.sparse_output
+                ):
+                    raise SessionCorrupted(
+                        "This fitted pipeline has incompatible categorical preprocessing."
+                    )
         block_columns[name] = columns
 
     numeric = block_columns.get("num", [])
@@ -200,10 +219,29 @@ def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMet
         )
 
 
+def _validate_fitted_xgboost(model: Any, metadata: RunMetadata, output_width: int) -> None:
+    from xgboost import XGBClassifier
+
+    if not isinstance(model, XGBClassifier):
+        raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+    booster = model.get_booster()
+    if booster.num_boosted_rounds() < 1:
+        raise SessionCorrupted("This XGBoost model has no fitted boosting rounds.")
+    objective = json.loads(booster.save_config())["learner"]["objective"]["name"]
+    if model.objective != "binary:logistic" or objective != "binary:logistic":
+        raise SessionCorrupted("This fitted XGBoost model has an unsupported objective.")
+    if model.n_classes_ != 2 or not np.array_equal(model.classes_, metadata.classes):
+        raise SessionCorrupted("This fitted XGBoost model has an unexpected class contract.")
+    if model.n_features_in_ != output_width or booster.num_features() != output_width:
+        raise SessionCorrupted("This fitted XGBoost model has an unexpected feature width.")
+
+
 def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata) -> None:
     input_width = len(metadata.input_columns)
     output_width = len(metadata.feature_names_out)
-    if not isinstance(model, LogisticRegression) or (
+    if metadata.model_type == "xgboost":
+        _validate_fitted_xgboost(model, metadata, output_width)
+    elif not isinstance(model, LogisticRegression) or (
         not np.array_equal(getattr(model, "classes_", None), metadata.classes)
         or getattr(model, "n_features_in_", None) != output_width
         or np.shape(getattr(model, "coef_", None)) != (1, output_width)

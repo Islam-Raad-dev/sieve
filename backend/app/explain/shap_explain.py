@@ -200,10 +200,16 @@ def _bar_plot(pairs: list[tuple[str, float]]) -> dict:
     }
 
 
+def _require_explanation_support(bundle: RunBundle) -> None:
+    if bundle.metadata.model_type == "xgboost":
+        raise ValidationFailed("XGBoost explanations are not supported yet.")
+
+
 def explain_global(
     store: SessionStore, session_id: str, *, run_id: str | None = None
 ) -> GlobalExplanation:
     bundle, record = load_run(store, session_id, run_id)
+    _require_explanation_support(bundle)
     split = rebuild_split(store, session_id, bundle, record)
     ranking = global_importance(bundle, split.X_valid, split.X_valid)
     return GlobalExplanation(
@@ -221,6 +227,7 @@ def explain_local(
 ) -> LocalExplanation:
     """Explain the positional row_index in the reconstructed validation set."""
     bundle, record = load_run(store, session_id, run_id)
+    _require_explanation_support(bundle)
     split = rebuild_split(store, session_id, bundle, record)
     if (
         not isinstance(row_index, Integral)

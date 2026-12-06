@@ -10,6 +10,7 @@ import io
 import json
 import traceback
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import joblib
 import numpy as np
@@ -17,6 +18,8 @@ import pandas as pd
 import pytest
 import shap
 from scipy.sparse import csr_matrix
+from sklearn.compose import ColumnTransformer
+from xgboost import XGBClassifier
 
 from app.core.errors import InvalidSessionId, SessionCorrupted, ValidationFailed
 from app.explain.shap_explain import (
@@ -29,7 +32,12 @@ from app.explain.shap_explain import (
 from app.schemas.common import Severity
 from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
 from app.scoring.loader import load_run, rebuild_split, select_run_id
-from app.scoring.score import score_frame, score_leads, validate_scoring_frame
+from app.scoring.score import (
+    PROBABILITY_SUM_TOLERANCE,
+    score_frame,
+    score_leads,
+    validate_scoring_frame,
+)
 from app.scoring.uploads import UPLOAD_ID_RE, read_new_leads, save_new_leads
 from tests.helpers.leads import make_leads, to_csv_bytes
 from tests.helpers.model_fixture import build_model_run
@@ -582,6 +590,234 @@ def test_ranking_survives_unavailable_factors(store, session_id, run, monkeypatc
     assert all(part not in caplog.text for part in sensitive_value.split())
 
 
+# --- XGBoost saved artifacts and relative scoring --------------------------------------
+@pytest.fixture
+def xgboost_run(store, session_id):
+    return build_model_run(store, session_id, model_name="xgboost", run_id="run_xgb_fixture0001")
+
+
+@pytest.mark.parametrize(
+    "features",
+    [
+        pytest.param(["company_size", "industry", "noise", "lead_source"], id="mixed"),
+        pytest.param(["noise", "company_size"], id="numeric"),
+        pytest.param(["lead_source", "industry"], id="categorical"),
+    ],
+)
+def test_xgboost_saved_run_scores_match_direct_inference(
+    store, features, monkeypatch, record_property
+):
+    training = make_leads()
+    training["converted"] = training["converted"].map({0: "lost", 1: "won"})
+    session_id = store.create(to_csv_bytes(training)).session_id
+    run = build_model_run(
+        store,
+        session_id,
+        positive_label="won",
+        features=features,
+        run_id="run_xgb_fixture0001",
+        model_name="xgboost",
+    )
+    if "company_size" in features and "industry" in features:
+        later_run = build_model_run(store, session_id, positive_label="won", features=features)
+        assert select_run_id(store, session_id) == later_run.run_id
+
+    bundle, record = load_run(store, session_id, run.run_id)
+    assert bundle.metadata.input_columns == features
+    assert bundle.metadata.feature_names_out == run.metadata.feature_names_out
+    assert bundle.metadata.feature_groups == run.metadata.feature_groups
+    assert bundle.metadata.positive_label == "won"
+    assert bundle.metadata.classes == [0, 1]
+    np.testing.assert_array_equal(
+        run.split.y_valid,
+        (training["converted"].iloc[run.split.valid_indices] == "won").to_numpy(dtype=int),
+    )
+    assert record.model_version == "1.0"
+    assert record.score_type == "relative"
+
+    leads = new_leads().loc[:, features[::-1]].copy()
+    if "company_size" in features:
+        leads["company_size"] = leads["company_size"].astype(float)
+        leads.loc[1, "company_size"] = np.nan
+    if "industry" in features:
+        leads.loc[2, "industry"] = pd.NA
+        leads.loc[3, "industry"] = "unseen-industry"
+    leads = pd.concat([leads, leads.iloc[[0]]])
+
+    saved_pipeline = joblib.load(run.run_dir / "pipeline.joblib")
+    saved_model = joblib.load(run.run_dir / "model.joblib")
+    probabilities = saved_model.predict_proba(saved_pipeline.transform(leads[features]))
+    assert probabilities.shape == (len(leads), 2)
+    row_sum_error = float(np.abs(probabilities.sum(axis=1, dtype=np.float64) - 1.0).max())
+    record_property("xgboost_float64_row_sum_error", row_sum_error)
+    assert row_sum_error <= PROBABILITY_SUM_TOLERANCE
+
+    fit = Mock(side_effect=AssertionError("Scoring must never fit a pipeline."))
+    fit_transform = Mock(side_effect=AssertionError("Scoring must never fit a pipeline."))
+    monkeypatch.setattr(ColumnTransformer, "fit", fit)
+    monkeypatch.setattr(ColumnTransformer, "fit_transform", fit_transform)
+    result = score_leads(store, session_id, leads, run_id=run.run_id, factor_rows=0)
+    repeat = score_leads(store, session_id, leads, run_id=run.run_id, factor_rows=0)
+    fit.assert_not_called()
+    fit_transform.assert_not_called()
+    assert result == repeat
+    assert result.model_name == "xgboost"
+    assert result.model_version == f"{run.run_id} (v1.0)"
+    assert result.score_kind == "relative_score"
+    assert result.scored_count == len(leads)
+    assert [lead.rank for lead in result.leads] == list(range(1, len(leads) + 1))
+    by_position = sorted(result.leads, key=lambda lead: lead.row_index)
+    assert [lead.row_index for lead in by_position] == list(range(len(leads)))
+    np.testing.assert_array_equal([lead.score for lead in by_position], probabilities[:, 1])
+    assert result.leads == sorted(result.leads, key=lambda lead: (-lead.score, lead.row_index))
+    assert by_position[0].score == by_position[-1].score
+    assert by_position[0].rank < by_position[-1].rank
+    assert ("UNSEEN_CATEGORY" in {finding.code for finding in result.warnings}) == (
+        "industry" in features
+    )
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("wrong_estimator", "fitted model does not match"),
+        ("unfitted", "malformed fitted artifacts"),
+        ("wrapper_objective", "unsupported objective"),
+        ("booster_objective", "unsupported objective"),
+        ("class_count", "unexpected class contract"),
+        ("feature_width", "unexpected feature width"),
+    ],
+)
+def test_xgboost_loader_rejects_incompatible_estimator(
+    store, session_id, xgboost_run, fault, message
+):
+    path = xgboost_run.run_dir / "model.joblib"
+    model = joblib.load(path)
+    if fault == "wrong_estimator":
+        model = SimpleNamespace(classes_=model.classes_)
+    elif fault == "unfitted":
+        model = XGBClassifier()
+    elif fault == "wrapper_objective":
+        model.objective = "binary:logitraw"
+    elif fault == "booster_objective":
+        model.get_booster().set_param({"objective": "binary:logitraw"})
+        assert model.objective == "binary:logistic"
+    elif fault == "class_count":
+        model.n_classes_ = 3
+    elif fault == "feature_width":
+        pipeline = joblib.load(xgboost_run.run_dir / "pipeline.joblib")
+        matrix = pipeline.transform(xgboost_run.split.X_train)
+        model.fit(matrix[:, :-1], xgboost_run.split.y_train)
+    joblib.dump(model, path)
+
+    with pytest.raises(SessionCorrupted, match=message):
+        load_run(store, session_id, xgboost_run.run_id)
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("scaled", "unsupported transformer layout"),
+        ("numeric_imputer", "incompatible numeric imputation"),
+        ("unfitted_categorical_imputer", "malformed fitted artifacts"),
+        ("categorical_encoder", "incompatible categorical preprocessing"),
+    ],
+)
+def test_xgboost_loader_rejects_incompatible_pipeline(
+    store, session_id, xgboost_run, fault, message
+):
+    path = xgboost_run.run_dir / "pipeline.joblib"
+    if fault == "scaled":
+        lr_run = build_model_run(store, session_id)
+        pipeline = joblib.load(lr_run.run_dir / "pipeline.joblib")
+    else:
+        pipeline = joblib.load(path)
+        if fault == "numeric_imputer":
+            pipeline.named_transformers_["num"].named_steps["imputer"].strategy = "mean"
+        elif fault == "unfitted_categorical_imputer":
+            del pipeline.named_transformers_["cat"].named_steps["imputer"].statistics_
+        else:
+            pipeline.named_transformers_["cat"].named_steps["encoder"].handle_unknown = "error"
+    joblib.dump(pipeline, path)
+
+    with pytest.raises(SessionCorrupted, match=message):
+        load_run(store, session_id, xgboost_run.run_id)
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("model_version", "saved model version is unsupported"),
+        ("schema_version", "unsupported schema version"),
+        ("run_identity", "inconsistent artifacts"),
+        ("unsupported_model", "saved model version is unsupported"),
+        ("calibrated_score", "saved score type is unsupported"),
+        ("calibrator_file", "unexpected calibrator"),
+    ],
+)
+def test_xgboost_loader_rejects_unsupported_records_before_joblib(
+    store, session_id, xgboost_run, monkeypatch, fault, message
+):
+    metadata_path = xgboost_run.run_dir / "metadata.json"
+    record_path = xgboost_run.run_dir / "experiment_record.json"
+    metadata = json.loads(metadata_path.read_bytes())
+    record = json.loads(record_path.read_bytes())
+    if fault == "model_version":
+        record["model_version"] = "2.0"
+    elif fault == "schema_version":
+        metadata["schema_version"] = 2
+    elif fault == "run_identity":
+        record["run_id"] = "run_xgb_wrong"
+    elif fault == "unsupported_model":
+        metadata["model_type"] = record["model_name"] = "tabpfn"
+    elif fault == "calibrated_score":
+        metadata["score_type"] = record["score_type"] = "calibrated"
+    elif fault == "calibrator_file":
+        (xgboost_run.run_dir / "calibrator.joblib").touch()
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+
+    with pytest.raises(SessionCorrupted, match=message):
+        load_run(store, session_id, xgboost_run.run_id)
+    load_binary.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("saved_run", "options", "expect_finding"),
+    [
+        pytest.param("xgboost_run", {}, True, id="xgboost-default"),
+        pytest.param("xgboost_run", {"factor_rows": 0}, False, id="xgboost-zero"),
+        pytest.param("run", {"factor_rows": 0}, False, id="lr-zero"),
+    ],
+)
+def test_scoring_skips_unrequested_or_unsupported_factors(
+    store, session_id, request, monkeypatch, caplog, saved_run, options, expect_finding
+):
+    run = request.getfixturevalue(saved_run)
+    rebuild = Mock()
+    explain = Mock()
+    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    monkeypatch.setattr("app.scoring.score.compute_grouped_shap", explain)
+
+    result = score_leads(store, session_id, new_leads(8), run_id=run.run_id, **options)
+
+    rebuild.assert_not_called()
+    explain.assert_not_called()
+    assert result.scored_count == 8
+    assert result.score_kind == "relative_score"
+    assert all(not lead.top_factors for lead in result.leads)
+    findings = [finding for finding in result.warnings if finding.code == "TOP_FACTORS_UNAVAILABLE"]
+    if expect_finding:
+        assert len(findings) == 1
+        assert findings[0].severity == Severity.INFO
+        assert findings[0].message == "Lead explanations for XGBoost are not supported yet."
+    else:
+        assert not findings
+    assert not [entry for entry in caplog.records if entry.name == "app.scoring.score"]
+
+
 # --- uploads -----------------------------------------------------------------------------
 def test_new_leads_upload_roundtrip_and_id_check(store, session_id):
     data = to_csv_bytes(new_leads(5))
@@ -715,6 +951,31 @@ def test_global_groups_dummies_and_is_deterministic(run, bundle):
 def test_noise_ranks_below_signal(run, bundle):
     names = [n for n, _ in global_importance(bundle, run.split.X_valid, run.split.X_valid)]
     assert names.index("noise") > names.index("industry")
+
+
+@pytest.mark.parametrize(
+    ("explain", "args"),
+    [
+        pytest.param(explain_global, (), id="global"),
+        pytest.param(explain_local, (0,), id="local"),
+    ],
+)
+def test_xgboost_explanations_reject_before_split_or_shap(
+    store, session_id, xgboost_run, monkeypatch, explain, args
+):
+    rebuild = Mock()
+    transform = Mock()
+    linear_explainer = Mock()
+    monkeypatch.setattr("app.explain.shap_explain.rebuild_split", rebuild)
+    monkeypatch.setattr(ColumnTransformer, "transform", transform)
+    monkeypatch.setattr(shap, "LinearExplainer", linear_explainer)
+
+    with pytest.raises(ValidationFailed, match=r"^XGBoost explanations are not supported yet\.$"):
+        explain(store, session_id, *args, run_id=xgboost_run.run_id)
+
+    rebuild.assert_not_called()
+    transform.assert_not_called()
+    linear_explainer.assert_not_called()
 
 
 def test_explain_global_matches_the_schema(store, session_id, run):
