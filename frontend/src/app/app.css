@@ -75,25 +75,11 @@ body {
 }
 
 .topbar-context {
-  gap: 0.7rem;
   padding-left: 1.15rem;
   border-left: 1px solid rgb(91 99 133 / 14%);
 }
 
-.topbar-context-mark {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border: 1px solid rgb(98 82 184 / 11%);
-  border-radius: 12px;
-  background: linear-gradient(140deg, rgb(98 82 184 / 12%), rgb(66 167 157 / 16%));
-  color: #5140a2;
-  font-size: 0.86rem;
-  font-weight: 900;
-}
-
-.topbar-context > span:last-child {
+.topbar-context > span {
   display: grid;
   gap: 0.05rem;
 }

@@ -38,9 +38,6 @@ export default function Layout() {
           <img src="/sieve-logo.png" alt="Sieve — Lead-conversion intelligence" />
         </NavLink>
         <div className="topbar-context">
-          <span className="topbar-context-mark" aria-hidden="true">
-            S
-          </span>
           <span>
             <strong>Lead intelligence</strong>
             <small>Conversion workspace</small>

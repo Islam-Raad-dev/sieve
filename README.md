@@ -5,8 +5,23 @@ leads, check data quality and leakage, compare Logistic Regression, XGBoost, and
 TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
 classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
-> Status: foundation only (milestone M0). Most workflow endpoints are stubs that return
-> 501 until their task in [TASKS.md](TASKS.md) is done. The frontend can run on mock data.
+> **Implementation status (2026-12-06):** Core upload, setup, data-quality, model-training, and
+> model-comparison workflows are available on `main`. The complete product is still in progress;
+> consult [TASKS.md](TASKS.md) for the authoritative task status.
+
+### Current implementation
+
+- **Available on `main`:** CSV upload and inspection; session management; prediction setup,
+  including target, positive label, confirmed features, primary metric, K, and optional split
+  columns; data-quality, leakage, and personal-data findings; Logistic Regression and XGBoost
+  training with baselines; validation-based model comparison and single-touch holdout evaluation;
+  and local report export.
+- **Still in progress:** Training still uses a temporary preprocessing/splitting adapter while
+  A2 integration is completed. EDA, calibration reporting, warning acknowledgement, agent-backed
+  chat, and the user-facing Explain and Score workflows are incomplete. Local Logistic Regression
+  scoring and SHAP services exist, but their API/UI integration and XGBoost support remain pending.
+- **Mock mode:** The frontend can demonstrate the workflow using sample fixtures. Model metrics,
+  rankings, and other fixture values are examples only—not results from a user's uploaded data.
 
 ## Prerequisites
 - Python 3.11 or newer

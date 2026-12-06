@@ -7,6 +7,26 @@ verified in **T-010** (exact backend pins, `frontend/package-lock.json`,
 CI `npm ci`, `docs/openapi.json`, and all backend/frontend checks pass).
 Task status lives in `TASKS.md`.
 
+The current `main` branch supports session upload/inspection/deletion, prediction setup, quality
+and leakage/PII findings, Logistic Regression and XGBoost training, model comparison, evaluation,
+and local report export. The training path still uses a temporary preprocessing/splitting adapter
+while A2 integration is completed. EDA, calibration reporting, warning acknowledgement, agent-backed
+chat, and the Explain/Score UI integrations remain unfinished; local LR scoring and SHAP services
+are present. Mock-mode results are sample fixtures, not analysis of uploaded data. See
+`TASKS.md` for task status and the README for the concise user-facing summary.
+
+## Last session
+- **Date / author:** 2026-12-06, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `kefah.dev` with its remote and `origin/main`; refreshed the implementation
+  status documentation and removed the redundant workspace-header monogram.
+- **Tests:** backend pytest: 478 passed, 1 xfailed; frontend lint passed, 59 Vitest tests passed,
+  production build passed (existing Plotly chunk-size warning); Ruff passed and `git diff --check`
+  passed.
+- **Files changed:** `README.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`,
+  `frontend/src/app/Layout.jsx`, and `frontend/src/app/app.css`.
+- **Next step:** Run verification on the synchronized branch, then push `kefah.dev`.
+- **Open issues:** The local branch contains unpublished commits; no push was performed.
+
 ## Repo map
 ```
 AGENTS.md  CLAUDE.md  README.md  TASKS.md  CHANGELOG.md  .gitignore  .env.example
@@ -194,17 +214,12 @@ jobs, and Explain and Score page integration are pending.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
-  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
-  motion; marked merged T-033/T-034 complete.
-- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
-  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
-  `git diff --check` passed.
-- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
-  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
-  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Done:** Clarified in the README and project context which capabilities are on `main`, which
+  workflow features remain incomplete, and that mock fixture results are not real model results.
+- **Tests:** Documentation-only update; tests not run.
+- **Files changed:** `README.md`, `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
-  T-028, while T-040 awaits the WBS template.
+  T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 - **Date / author:** 2026-12-03, Islam (area A3, branch `islam.dev`).
 - **Done:** Implemented PR-3 (T-023 model comparison endpoint and Models page). Added `backend/app/ml/compare.py` (`compare_models`) reading saved local artifacts (`evaluation.json`, `baselines.json`, `experiment_record.json`), wired `compare_models` in `backend/app/tools/builtin.py` behind `GET /api/v1/sessions/{id}/models`, and enforced required `random_ranking` and `prior_rate` baselines (AC-007), 404 `NO_TRAINED_MODELS` before training, 409 `SESSION_CORRUPTED` on invalid saved artifacts, and explicit uncalibrated/baseline-comparison limitations. Updated `frontend/src/pages/Models/ModelsPage.jsx` with model selection checkboxes, background training job polling (including error/interrupted recovery), validation comparison table with timings/score types/baselines, and single-touch holdout test panel for the selected model only, plus Vitest coverage in `ModelsPage.test.jsx`. T-023 set to `NEEDS_REVIEW`; T-021 kept `NEEDS_REVIEW` pending team confirmation; T-019/T-020 remain `IN_PROGRESS` pending A2 T-015/T-016.

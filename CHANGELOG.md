@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-06: Sync project status and workspace header
+- Updated: README and project context now distinguish implemented workflows from pending integration.
+- Updated: removed the redundant monogram beside the Sieve logo in the workspace header.
+- Verified: backend 478 passed, 1 xfailed; frontend lint passed, 59 tests passed, and production
+  build passed with the existing Plotly chunk-size warning.
+
 ## 2026-12-03: Leakage-aware split service and artifacts (T-016, integration pending)
 - Added: seeded stratified, explicitly selected group, and chronological splits; internal
   60/20/20 defaults, timestamp ties kept together, invalid inputs and group+time rejected.
@@ -32,6 +38,11 @@
   session with a message instead of showing an error.
 - Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
   59 passed; lint, ruff check, and build passed.
+
+## 2026-11-29: Clarify current implementation status
+- Updated: README now distinguishes working backend capabilities from mock-only demonstrations and
+  lists the major workflow features that are still incomplete on `main`.
+- Verified: documentation-only change; no tests run.
 
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
