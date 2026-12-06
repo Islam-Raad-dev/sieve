@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, UploadFile, status
 
 from app.core.logging import get_logger
 from app.core.state import AppState, get_state
-from app.data.upload import parse_csv, validate_filename, validate_size
+from app.data.upload import parse_csv, validate_columns, validate_filename, validate_size
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.session import DatasetInspection, SessionDeleted, SessionResponse
 
@@ -63,7 +63,7 @@ async def create_session(
 ) -> SessionResponse:
     validate_filename(file.filename)
     data = await _read_limited(file, state.thresholds.max_upload_bytes)
-    parse_csv(data)  # reject empty/malformed files before anything is stored
+    validate_columns(parse_csv(data))  # reject empty/malformed files before anything is stored
     meta = state.store.create(data)
     log.info("Created session %s (%d bytes)", meta.session_id, len(data))
     return _session_response(state, meta.session_id)

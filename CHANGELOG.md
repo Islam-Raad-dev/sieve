@@ -23,6 +23,16 @@
 - Verified: backend `pytest` 371 passed, 2 xfailed; Ruff clean; OpenAPI unchanged (14 paths);
   frontend lint, 54 Vitest tests, and production build passed.
 
+## 2026-12-02: Upload and session fixes (T-006, T-008) and split columns (T-011)
+- Added: optional `group_column` and `time_column` in the session config, for A2's split
+  (additive contract change, PR #10).
+- Fixed: uploads with fewer than two columns are rejected (`TOO_FEW_COLUMNS`); a damaged stored
+  dataset returns 409 `SESSION_CORRUPTED` instead of an upload error.
+- Updated: the Upload page asks before deleting a session, and forgets an expired or deleted
+  session with a message instead of showing an error.
+- Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
+  59 passed; lint, ruff check, and build passed.
+
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
   automatically brings the active step into view; wide screens retain the vertical workflow rail.
