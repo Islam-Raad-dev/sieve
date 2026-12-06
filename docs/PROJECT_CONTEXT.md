@@ -193,7 +193,7 @@ jobs, and Explain and Score page integration are pending.
 - Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
-## Last session
+## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
 - **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
   active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
@@ -229,6 +229,78 @@ jobs, and Explain and Score page integration are pending.
 - **Next step:** Push `kareem.dev` and open the A4 pull request into `main` for review.
 - **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
   and API, agent, job, and frontend integration remain pending.
+
+## Last session - A2 synchronization (T-016)
+- **Synchronization:** Fast-forwarded azzahraa.dev from 58f9187 to a5cd5b3, then applied the verified safety stash without popping it.
+- **Safety backup:** ba2606cb99cbd6d207ba6baa4467456466bdb36e remains retained.
+- **Preservation:** Incoming team history and the complete A2 handoff are retained. Earlier branch counts and fetch status below are historical snapshots at `58f9187`, superseded by the successful synchronization to `a5cd5b3`.
+
+- **Date / author:** 2026-12-03, Azzahraa (A2, `azzahraa.dev`; baseline `58f9187`).
+- **Done:** T-016 service, A3-compatible injectable builder, and per-run split artifacts.
+  A2 implementation is ready for owner integration; this does not activate production training.
+  Explicit group/time selection only; both selected is rejected. `SplitRatios` configures
+  internal 60/20/20 defaults. Positions always refer to original parsed CSV rows (`iloc`),
+  including after missing-target exclusions; equal timestamps stay together. Naive timestamps
+  are interpreted as UTC. Missing group IDs/invalid times, insufficient classes, and exact
+  raw-row copies across partitions raise safe validation errors. No automatic group inference.
+- **Artifacts / A3-A4 handoff:** Call `prepare_run_split(original_df, config, store=store,
+  session_id=session_id, run_id=run_id, seed=seed)` from `app/data/split_prepared.py` with
+  an A3-allocated run ID and original parsed session frame. It partitions once, builds the
+  existing `PreparedSplit`, saves that same split, and returns `(prepared, artifact_reference)`.
+  Train on the returned prepared data with the same run ID. `prepare_split` remains available
+  as the existing non-persisting injectable builder. No shared model schemas were changed.
+  Artifacts use existing path validation and atomic writes at `runs/<run_id>/split.json`.
+  Schema v2 preserves the raw CSV fingerprint plus a SHA-256 of ordered source columns,
+  dtypes, and typed values captured at split creation; saving rejects a changed/reordered
+  frame. Original positions include the effect of missing-target exclusions. V1 metadata
+  remains inspectable, but row recovery rejects its unverifiable source provenance.
+  `load_validation_rows(store, session_id, run_id)` checks both fingerprints and returns
+  exact original validation rows in saved order. It never regenerates split membership.
+  Raw class counts are in the artifact; `PreparedSplit` counts are encoded as 0/1.
+- **Tests / PR preparation:** Previous local verification: full backend 314 passed, 1 xfailed
+  before the final entry-point addition; final targeted split/stub/A3 suites 103 passed,
+  1 xfailed (T-030). Those used the existing ignored `.venv` (Python 3.11.15, pandas 3.0.2,
+  numpy 2.4.4, sklearn 1.8.0, httpx 0.28.1), not the repository's exact direct pins.
+  A separate ignored `backend/.venv311` was created without system site packages for
+  `pip install -r backend/requirements-dev.txt`. The initial network-enabled installation
+  timed out downloading pandas 3.1.1 (files.pythonhosted.org ReadTimeoutError). A retry
+  with a longer timeout also remained in the pandas download and was stopped; the isolated
+  environment contains only pip/setuptools. Subsequent retries with a 60-second timeout
+  and three retries also failed with a pandas download ReadTimeoutError. Local exact-pin
+  pytest was NOT RUN because of network timeouts; no dependency versions were changed.
+  Exact-pinned verification via GitHub CI is pending and the full backend CI must pass
+  before merge. CI uses Python 3.11, installs `requirements-dev.txt` (including XGBoost
+  and SHAP through `requirements.txt`), and runs the full backend `pytest` suite.
+  Post-sync A2 verification at `a5cd5b3` used the existing non-pinned environment:
+  `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_split.py tests/test_stub_contracts.py --basetemp=test-temp/sync-a5cd5b3-a2 -q`
+  returned **84 passed, 1 unrelated xfailed (T-030)**. The broader local training test
+  run failed because XGBoost was unavailable; full-suite collection was blocked by
+  missing SHAP. These local environment failures do not establish a passing full suite.
+  Ruff 0.17.6 (the pinned Ruff version) passed for all T-016 Python files in the existing
+  environment; formatting and git diff --check passed. No production code changed during
+  PR preparation. The existing environment and requirements files are unchanged.
+- **Files changed:** `app/data/split.py`, new `split_artifacts.py` and `split_prepared.py`,
+  `tests/test_split.py`, T-016's test in `test_stub_contracts.py`, own task row, changelog, this block.
+- **Next step / integration dependencies:** Current `SessionConfigRequest` lacks A1's approved
+  `group_column`/`time_column` fields (`extra="forbid"`); A1 config PR is absent from this checkout.
+  A3 `train_models_job` still defaults to `temporary_prepare_split`, forwarding no group/time
+  inputs and saving no split artifact. A3 must wire `prepare_run_split`, provide its own run
+  IDs, and keep model/baseline/evaluation membership consistent. A1 must receive/store both
+  optional split fields; their combined use is rejected only by the A2 splitting layer.
+  The newer cached `origin/main` A4 consumer (`rebuild_split`) still regenerates the temporary
+  split. A4 must consume saved positions when A3 switches to A2; identical seeds and class
+  counts alone can still yield different validation rows. Coordinate these production changes.
+  Quality blockers (including row/minority-count defaults) are not enforced by the current
+  training path; that eligibility policy/gate remains with A1/A3. No threshold was changed.
+  **Historical branch snapshot at `58f9187` (before synchronization):** HEAD was 13 commits
+  behind cached `origin/main` and 47 commits ahead of `origin/azzahraa.dev`; all 47 were
+  already reachable from cached main, with no unique unpublished commits. Live remote
+  verification failed at that historical checkpoint. These counts are not current:
+  synchronization to `a5cd5b3` succeeded and post-sync A2 tests are recorded above.
+  No A1/A3/A4-owned code, shared architecture, or API contracts changed; T-016 remains
+  IN_PROGRESS for external integration. At the pre-submission checkpoint, no commit,
+  push, branch switch, or PR creation had been performed for the A2 changes.
+
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
