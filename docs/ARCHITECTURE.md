@@ -65,15 +65,15 @@ FastAPI, so they can be tested without a server.
 | POST | `/sessions` (multipart `file`) | real |
 | GET / DELETE | `/sessions/{id}` | real |
 | GET | `/sessions/{id}/jobs/{job_id}` | real |
-| PUT | `/sessions/{id}/config` | stub T-011 |
-| GET | `/sessions/{id}/quality` | stub T-012 |
+| PUT | `/sessions/{id}/config` | real (T-011) |
+| GET | `/sessions/{id}/quality` | real (T-012) |
 | GET | `/sessions/{id}/eda` | stub T-017 |
-| POST | `/sessions/{id}/train` → job (202) | stub T-019 |
-| GET | `/sessions/{id}/models` | stub T-023 |
-| GET | `/sessions/{id}/explain/global` | stub T-025 |
-| POST | `/sessions/{id}/explain/local` | stub T-025 |
-| POST | `/sessions/{id}/score` (multipart `file`) | stub T-027 |
-| GET | `/sessions/{id}/export` | stub T-034 |
+| POST | `/sessions/{id}/train` → job (202) | real (T-019) |
+| GET | `/sessions/{id}/models` | real (T-023) |
+| GET | `/sessions/{id}/explain/global` | stub T-025 (the local SHAP service exists, not wired) |
+| POST | `/sessions/{id}/explain/local` | stub T-025 (same) |
+| POST | `/sessions/{id}/score` (multipart `file`) | stub T-027 (the local scoring service exists, not wired) |
+| GET | `/sessions/{id}/export` | real (T-034) |
 | POST | `/sessions/{id}/chat` (SSE) | fixed "not implemented" stream, T-031/T-032 |
 
 ## 4. Session on disk
@@ -91,7 +91,7 @@ storage/sessions/                 SIEVE_STORAGE_ROOT, gitignored
 - Missing folder → `SESSION_NOT_FOUND`; unreadable/invalid metadata, wrong schema version, or
   missing dataset → `SESSION_CORRUPTED`; past `expires_at` → `SESSION_EXPIRED`. Nothing is rebuilt.
 - "Delete this session and its data" removes the folder. Expiry is enforced on read;
-  automatic cleanup is T-035.
+  expired sessions are also deleted when the backend starts (T-035).
 
 ## 5. Job lifecycle
 ```mermaid

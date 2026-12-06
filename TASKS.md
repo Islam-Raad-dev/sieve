@@ -5,17 +5,15 @@ Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
 Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 
 ## Status Summary
-Updated 2026-11-30.
-- M0 foundation is merged into `main` and verified (T-010: backend tests, OpenAPI export,
-  frontend lint/tests/build all run).
-- On `main` after PR #8: backend `pytest` 193 passed, 4 xfailed; frontend `npm test` 43 passed.
-  On `heba.dev` with T-013 (not merged yet): backend 246 passed, 2 xfailed; frontend 46 passed.
-- Status counts: 9 COMPLETED, 7 NEEDS_REVIEW, 1 IN_PROGRESS, 28 NOT_STARTED.
-- Owners so far: Heba (A1: T-011..T-013), Kefah (A6: T-009, T-010, T-033..T-035), Islam (A3:
-  T-019). Other rows and all reviewers are `UNASSIGNED`.
-- Open PRs: #4 (`islam.dev`, T-020/T-021) and #7 (`kefah.dev`, T-033). Row owners should check
-  that their rows match: T-020/T-021 still say NOT_STARTED, and T-033/T-034 were partly merged in
-  PR #6. T-002 and T-006..T-008 still say tests NOT RUN, although T-010 later ran them.
+Updated 2026-12-06.
+- M0 foundation is merged into `main` and verified (T-010).
+- On `heba.dev` with the T-013 follow-up (PR #16, not merged yet): backend `pytest` 556 passed,
+  1 xfailed; frontend `npm test` 61 passed.
+- Status counts: 13 COMPLETED, 5 NEEDS_REVIEW, 6 IN_PROGRESS, 21 NOT_STARTED.
+- Area roles (Action Plan, capstone report Table 2): A1 Heba (team leader), A2 Azzahraa,
+  A3 Islam, A4 Kareem, A5 Nataly, A6 Kefah. Task owners are in the table below.
+- Open PRs: #14 (`islam.dev`, T-022) and #16 (`heba.dev`, T-013). T-022 still says NOT_STARTED.
+  T-002 and T-007 still say tests NOT RUN, although T-010 later ran them.
 
 ## Current Milestone
 `[PROPOSED]` milestones:
@@ -27,10 +25,10 @@ Updated 2026-11-30.
 | M3 | Agent + dashboard | 2026-12-13 |
 | M4 | Freeze, report, slides, demo | 2026-12-16 |
 
-Current: **M1** (walking skeleton, target 2026-12-02). Done: session config (T-011), quality
-report (T-012). In review: upload (T-006/T-008), leakage + PII (T-013). Remaining: split/preprocessing
-(T-015/T-016), Logistic Regression (T-019, in progress), scoring (T-027), one real chat tool
-call (T-030/T-031).
+Current: **M1** (walking skeleton, target 2026-12-02). Done: upload
+(T-006/T-008), session config (T-011), quality report (T-012). In review: leakage + PII (T-013),
+model comparison (T-023). In progress: split (T-016), Logistic Regression (T-019), scoring (T-027).
+Not started: preprocessing (T-015), one real chat tool call (T-030/T-031).
 
 ## Tasks
 | ID | Task | Area | Status | Priority | Depends on | Requirement IDs | Points | Owner | Reviewer | Acceptance criteria | Verification |
@@ -77,7 +75,7 @@ call (T-030/T-031).
 | T-040 | `export_wbs` script for the team's WBS Excel template | A6 | NOT_STARTED | SHOULD | T-001 | none | 2 | UNASSIGNED | UNASSIGNED | `TBD(WBS template)` | manual |
 | T-041 | Dataset download + license verification (LeadForge, UCI) | A2 | NOT_STARTED | MUST | T-001 | BRD §13 | 2 | UNASSIGNED | UNASSIGNED | Licenses verified and recorded | BRD updated |
 | T-042 | Usability check with non-technical users (research question 3) | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Report section |
-| T-043 | Capstone report | all | NOT_STARTED | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
+| T-043 | Capstone report | all | IN_PROGRESS | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Draft in `report/SIC_AI_Capstone_Project_Final_Report_DataHolics.docx`: cover page, sections 1 and 2 filled (Heba, 2026-12-06); sections 3–6 blank; yellow highlights must be updated or confirmed before submission |
 | T-044 | Slides | all | NOT_STARTED | MUST | M3 | none | 3 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
 | T-045 | Demo rehearsal | all | NOT_STARTED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Rehearsed twice |
 
@@ -90,15 +88,16 @@ call (T-030/T-031).
 - KI-6: `backend/app/ml/contracts.py` is a temporary A2 adapter until T-015/T-016 merge (T-019).
 - KI-7: quality, leakage, and PII severities the BRD does not specify, and the two T-013
   thresholds, are `[ASSUMPTION]`; the team must confirm them (BRD section 8).
-- KI-8: AC-005's UCI `duration` case is tested only on a synthetic column; the UCI dataset is
-  not in the repo (T-041).
+- KI-8 (AC-005's UCI `duration` case tested only on a synthetic column): resolved by the T-013
+  follow-up on 2026-12-06. The real-file tests are skipped when the dataset is absent (CI).
 
 ## Immediate Next Steps
-1. Open and review the T-013 PR (`heba.dev`), then review open PRs #4 and #7.
+1. Review open PRs #14 (T-022) and #16 (T-013).
 2. T-014: warning acknowledgement and override recording (needs KI-4 resolved).
 3. T-015/T-016: preprocessing and leakage-aware split, then retire the T-019 adapter (KI-6).
 4. T-027 scoring, then T-030/T-031 for the first real chat tool call to close M1.
 5. Assign owners and reviewers for the remaining `UNASSIGNED` rows.
+6. T-043: write report sections 3–6 and clear the yellow highlights in sections 1–2.
 
 ## Change Log
 | Date | Change |
@@ -108,3 +107,4 @@ call (T-030/T-031).
 | 2026-11-30 | T-012 COMPLETED (quality report backend + Quality page, PR #8). |
 | 2026-11-30 | T-013 NEEDS_REVIEW (leakage + PII detection on `heba.dev`, PR pending). |
 | 2026-11-30 | Status summary, milestone (M1), known issues, and next steps refreshed. |
+| 2026-12-06 | T-043 IN_PROGRESS (report sections 1–2 drafted); status summary, milestone, known issues, and next steps refreshed. |

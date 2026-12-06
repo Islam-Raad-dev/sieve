@@ -28,7 +28,7 @@ non-expert through data suitability, leakage, fair evaluation, and explanation.
 | Sales manager | Rank the pipeline, understand why, export results for the team |
 | Capstone evaluators / mentors | Sound methodology, clear limitations, working demo |
 
-Stakeholders: the six team members, the instructor and mentors. Team roles: `TBD(team roles)`.
+Stakeholders: the six team members, the instructor and mentors. Team roles: see `TASKS.md`.
 
 ## 5. MVP scope
 Upload and inspection, target and prediction-moment setup, data-quality/leakage/PII report,
@@ -164,7 +164,7 @@ without the LLM; report, slides, and demo delivered on time.
 ## 13. Datasets and licenses (checked 2026-11-25)
 | Dataset | Use | License | Citation / notes |
 |---|---|---|---|
-| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | VERIFY. The page's metadata tag says `mit`; the README was not checked. | Target `converted_within_90_days`; accounts repeat (group split); review `opportunity_*` / `expected_acv` for leakage |
+| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | MIT, according to the dataset card (read 2026-12-06). Confirm for the exact version downloaded (T-041). | Palachy Affek, S. LeadForge B2B Lead Scoring [Dataset]. Hugging Face. Target `converted_within_90_days`. The ready-made splits share accounts (about 93% of test accounts in the intermediate one), so make our own group split. `total_touches_all` is a deliberate leakage column; review `opportunity_*` / `expected_acv` too |
 | UCI Bank Marketing (id 222) | Secondary benchmark, different domain | CC BY 4.0, verified on the UCI page on 2026-12-05 (`bank-additional`, 2014 release) | Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. `duration` is leakage for "before contacting" |
 
 Never combine the two datasets. Datasets are downloaded by script and never committed.
@@ -175,3 +175,4 @@ Never combine the two datasets. Datasets are downloaded by script and never comm
 | 2026-11-25 | Initial draft from AGENTS.md, BOOTSTRAP_PROMPT.md, and the SOTA proposal | Bootstrap (T-001) |
 | 2026-11-25 | Decision: Streamlit replaced by React + FastAPI | Team's frontend choice. Impact: API layer, state on disk, extra frontend and integration work |
 | 2026-11-25 | Decision: uploaded data stored on local disk per session, with delete action and expiry | Needed for React + API; refines "do not persist unnecessarily" |
+| 2026-12-06 | LeadForge license and leakage notes (section 13), team-roles pointer (section 4); no requirement changed | Found while writing the capstone report (T-043) |
