@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-07: LLM input builder (T-030)
+- Added: `build_llm_input()` in `app/agent/llm_input.py`, the only place that builds what is sent
+  to the cloud LLM. Per-tool field allowlist (unknown tools withheld, raw sample rows, chart JSON,
+  per-lead values and factors never sent), small-group count suppression, and cleaned,
+  length-capped dataset text inside a delimited data block that the system prompt marks as data.
+- Removed: the T-030 xfail marker in `tests/test_stub_contracts.py`.
+
 ## 2026-12-05: Shared calibration module and selection-set evaluation (T-022)
 - Added: shared `backend/app/ml/calibration.py` module (`ProbabilityCalibrator`, `fit_and_select_calibrator`,
   deterministic fixed-bin calibration curves, and backend Plotly figure generation) evaluating
