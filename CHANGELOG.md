@@ -6,6 +6,11 @@
 - Fixed: the Setup page starts from the saved setup instead of an empty form, so saving again no
   longer overwrites it by accident.
 - Updated: the Data quality page shows which setup the checks used, and confirms a re-check.
+- Updated: the Data quality page counts blockers, warnings and info notes separately, matching the
+  dashboard's warning count.
+- Updated: plain tick boxes on the Setup page.
+- Fixed: columns left out of the model no longer get quality findings, except repeated IDs (the same
+  lead may be in the data twice).
 
 ## 2026-12-07: LLM input builder (T-030)
 - Added: `build_llm_input()` in `app/agent/llm_input.py`, the only place that builds what is sent

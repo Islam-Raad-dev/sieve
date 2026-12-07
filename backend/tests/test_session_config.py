@@ -273,3 +273,38 @@ def test_damaged_saved_config_is_reported(client, session_id):
 
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "SESSION_CORRUPTED"
+
+
+# --- the quality report follows the confirmed features (T-012) -------------------------
+def _quality(client, session_id):
+    response = client.get(f"/api/v1/sessions/{session_id}/quality")
+    assert response.status_code == 200, response.text
+    return response.json()["findings"]
+
+
+def test_unticked_columns_have_no_quality_findings(client, session_id):
+    before = {f["column"] for f in _quality(client, session_id)}
+    assert "lead_id" in before  # too many different values
+
+    _put_config(client, session_id, _config(confirmed_features=["industry", "lead_source"]))
+    columns = {f["column"] for f in _quality(client, session_id) if f["code"] != "LIKELY_PII"}
+    assert columns <= {None, "converted", "industry", "lead_source"}
+
+    _put_config(client, session_id, _config(confirmed_features=["industry", "lead_id"]))
+    assert "lead_id" in {f["column"] for f in _quality(client, session_id)}
+
+    _put_config(client, session_id, _config(confirmed_features=[]))
+    assert before <= {f["column"] for f in _quality(client, session_id)}
+
+
+def test_repeated_ids_and_personal_data_stay_for_unticked_columns(client):
+    rows = [f"L{i},p{i}@x.com,web,{i % 2}" for i in range(200)] + ["L0,p0@x.com,ads,0"]
+    data = "\n".join(["lead_id,email,source,converted", *rows]).encode()
+    session_id = client.app.state.sieve.store.create(data).session_id
+
+    _put_config(client, session_id, _config(confirmed_features=["source"]))
+
+    found = {(f["code"], f["column"]) for f in _quality(client, session_id)}
+    assert ("DUPLICATE_IDS", "lead_id") in found
+    assert ("LIKELY_PII", "email") in found  # the Setup page needs it
+    assert ("HIGH_CARDINALITY", "lead_id") not in found

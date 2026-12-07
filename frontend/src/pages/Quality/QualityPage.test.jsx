@@ -49,7 +49,7 @@ describe('QualityPage', () => {
   it('shows each finding with its column and counts', async () => {
     renderPage();
     expect(await screen.findByText('Review before continuing')).toBeInTheDocument();
-    expect(screen.getByText('5 findings')).toBeInTheDocument();
+    expect(screen.getByText('3 warnings, 2 info notes')).toBeInTheDocument();
     expect(screen.getByText('industry')).toBeInTheDocument();
     expect(screen.getByText('12 (4% of rows) · 2 distinct values')).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')).toHaveLength(3); // three WARNINGs, no BLOCKER
@@ -65,6 +65,20 @@ describe('QualityPage', () => {
     expect(screen.queryByText(/Column:/)).toBeNull();
   });
 
+  it('says there is nothing to acknowledge when every finding is an info note', async () => {
+    const note = { ...blockerReport.findings[0], severity: 'INFO' };
+    api.getQuality.mockResolvedValueOnce({
+      ...blockerReport,
+      can_continue: true,
+      findings: [note, { ...note, id: 'other' }],
+    });
+    renderPage();
+    expect(await screen.findByText('Ready to continue')).toBeInTheDocument();
+    expect(screen.getByText('2 info notes')).toBeInTheDocument();
+    expect(screen.getByText('There are no warnings to review.')).toBeInTheDocument();
+    expect(screen.queryByText(/acknowledging/)).toBeNull();
+  });
+
   it('re-checks on request', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Re-check' }));
@@ -77,6 +91,28 @@ describe('QualityPage', () => {
     expect(await screen.findByText(/have not run yet/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Step 2' })).toHaveAttribute('href', '/setup');
     expect(screen.queryByText(/Checked again at/)).toBeNull();
+  });
+
+  it('hides personal-data notes about columns the model does not use', async () => {
+    const pii = (column) => ({
+      ...blockerReport.findings[0],
+      id: `LIKELY_PII:${column}`,
+      severity: 'INFO',
+      code: 'LIKELY_PII',
+      title: 'Personal data',
+      column,
+    });
+    api.getQuality.mockResolvedValueOnce({
+      ...blockerReport,
+      findings: [pii('notes'), pii('industry'), blockerReport.findings[0]],
+    });
+    const withConfig = { ...structuredClone(mockSession), config: mockConfig };
+    api.getSession.mockResolvedValueOnce(withConfig).mockResolvedValueOnce(withConfig);
+    renderPage();
+    expect(await screen.findByText('1 blocker, 1 info note')).toBeInTheDocument();
+    expect(screen.getByText('industry')).toBeInTheDocument();
+    expect(screen.queryByText('notes')).toBeNull();
+    expect(screen.getByText('Too few rows')).toBeInTheDocument();
   });
 
   it('shows the saved setup the checks used', async () => {

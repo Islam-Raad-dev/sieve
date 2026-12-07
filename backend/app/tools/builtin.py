@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import ValidationFailed
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
+from app.data import finding_codes as codes
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
@@ -21,7 +22,7 @@ from app.data.quality import assess_quality, load_csv, load_findings, sort_findi
 from app.data.upload import check_session_bytes, read_session_csv
 from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
-from app.schemas.common import Severity
+from app.schemas.common import Finding, Severity
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
     EdaReport,
@@ -213,6 +214,25 @@ QUALITY_THRESHOLD_KEYS = (
 )
 
 
+def _drop_unused_columns(findings: list[Finding], config: SessionConfigResponse) -> list[Finding]:
+    """Leave out quality findings about columns the user did not confirm as model inputs.
+
+    Repeated IDs stay: they mean the same lead may be in the data twice, which affects
+    training even when the ID column is not a model input. With no confirmed features every
+    column is reported.
+    """
+    if not config.confirmed_features:
+        return findings
+    used = {
+        None,
+        config.target_column,
+        config.group_column,
+        config.time_column,
+        *config.confirmed_features,
+    }
+    return [f for f in findings if f.column in used or f.code == codes.DUPLICATE_IDS]
+
+
 def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     metadata = ctx.store.load(inp.session_id)
     data = ctx.store.dataset_path(inp.session_id).read_bytes()
@@ -227,7 +247,10 @@ def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     else:
         config = SessionConfigResponse.model_validate(metadata.config)
         features = config.confirmed_features
-        findings += assess_quality(df, config.target_column, ctx.thresholds, features)
+        findings += _drop_unused_columns(
+            assess_quality(df, config.target_column, ctx.thresholds, features), config
+        )
+        # Every column: the Setup page builds its personal-data review from these findings.
         findings += detect_pii(df, ctx.thresholds, features)
         findings += detect_leakage(
             df,
