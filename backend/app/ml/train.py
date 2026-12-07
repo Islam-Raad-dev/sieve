@@ -153,6 +153,8 @@ def _fit_and_build_run(
     raw_sel_scores = model.predict_proba(X_sel_t)[:, -1]
     inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
+    resolved_run_id = run_id or new_run_id(model_name)
+
     score_type: Literal["relative", "calibrated"] = "relative"
     calibration_method: CalibrationMethod = "uncalibrated"
     calibrator: ProbabilityCalibrator | None = None
@@ -168,6 +170,7 @@ def _fit_and_build_run(
             split.y_sel,
             isotonic_min_rows=isotonic_min_rows,
             seed=split.seed,
+            run_id=resolved_run_id,
         )
         score_type = cal_outcome.score_type
         calibration_method = cal_outcome.selected_method
@@ -183,7 +186,6 @@ def _fit_and_build_run(
             inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
     validation_metrics = compute_metrics(split.y_sel, sel_scores, k=k)
-    resolved_run_id = run_id or new_run_id(model_name)
 
     all_warnings: list[str] = []
     _append_unique(all_warnings, list(split.warnings))

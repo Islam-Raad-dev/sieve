@@ -17,9 +17,11 @@ from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
 from app.config.thresholds import get_thresholds
-from app.core.errors import ValidationFailed
+from app.core.errors import InvalidSessionId, SessionCorrupted, ValidationFailed
+from app.core.session_store import atomic_write_json
 from app.main import create_app
 from app.ml.calibration import (
+    CALIBRATOR_SCHEMA_VERSION,
     DEFAULT_CALIBRATION_BINS,
     SCORE_TOLERANCE,
     UNCALIBRATED_FALLBACK_LIMITATION,
@@ -44,9 +46,12 @@ from app.ml.contracts import (
 from app.ml.evaluate import SingleTouchTestEvaluator, compute_metrics
 from app.ml.storage import (
     CALIBRATOR_FILENAME,
+    METADATA_FILENAME,
     RUNS_DIRNAME,
+    load_calibrator,
     load_experiment_record,
     load_run_metadata,
+    save_run_artifacts,
 )
 from app.ml.train import train_logistic_regression_run, train_xgboost_run
 from app.schemas.experiment import DatasetFingerprint
@@ -999,8 +1004,10 @@ def test_full_api_train_and_models_include_calibration_report_and_artifacts(
             assert "selection" in rec.split_class_balance
             if rec.score_type == "calibrated":
                 assert cal_path.is_file()
-                cal = joblib.load(cal_path)
+                cal = load_calibrator(state.store, session_id, run_id)
                 assert isinstance(cal, ProbabilityCalibrator)
+                assert cal.schema_version == CALIBRATOR_SCHEMA_VERSION
+                assert cal.run_id == run_id
                 assert cal.method == meta.calibration_method
                 probs = cal.calibrate(np.array([0.2, 0.5, 0.8]))
                 assert probs.shape == (3,)
@@ -1246,3 +1253,196 @@ def test_score_tolerance_accepts_float_rounding_and_preserves_logit_safety():
     metrics = compute_metrics(y_small, near_boundary, k=3)
     assert metrics.brier is not None and 0.0 <= metrics.brier <= 1.0
     assert metrics.log_loss is not None and np.isfinite(metrics.log_loss)
+
+
+# --- Fix 3: bind calibrator.joblib to run_id and validate in load_calibrator ---------
+def _save_calibrated_run_fixture(store, *, run_id: str = "run_lr_calbind01"):
+    """Persist a deterministic calibrated run so load_calibrator tests are self-contained."""
+    df = _build_synthetic_leads_df(160, seed=91, include_missing=False)
+    csv_bytes = df.to_csv(index=False).encode("utf-8")
+    session = store.create(csv_bytes)
+    features = ["pages_visited", "emails_opened", "lead_source", "industry"]
+    split = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=42,
+    )
+    prep = temporary_build_preprocessor(
+        "logistic_regression", split.numeric_columns, split.categorical_columns
+    )
+    fp = DatasetFingerprint(sha256="a" * 64, rows=len(df), columns=df.shape[1])
+    trained = train_logistic_regression_run(
+        split,
+        prep,
+        dataset=fp,
+        prediction_moment="before call",
+        primary_metric="pr_auc",
+        k=10,
+        run_id=run_id,
+        calibrate=False,
+    )
+    raw_cal, y_cal = _make_miscalibrated_scores(300, seed=101)
+    raw_sel, y_sel = _make_miscalibrated_scores(300, seed=202)
+    outcome = fit_and_select_calibrator(
+        raw_cal, y_cal, raw_sel, y_sel, isotonic_min_rows=1000, seed=42, run_id=run_id
+    )
+    assert outcome.calibrator is not None
+    assert outcome.selected_method == "platt"
+    assert outcome.calibrator.run_id == run_id
+
+    meta = trained.metadata.model_copy(
+        update={"score_type": "calibrated", "calibration_method": outcome.selected_method}
+    )
+    rec = trained.experiment_record.model_copy(
+        update={"score_type": "calibrated", "calibration": outcome.report}
+    )
+    run_dir = save_run_artifacts(
+        store,
+        session.session_id,
+        run_id,
+        model=trained.model,
+        pipeline=trained.pipeline,
+        metadata=meta,
+        experiment_record=rec,
+        calibrator=outcome.calibrator,
+    )
+    return session.session_id, run_id, run_dir, outcome.calibrator, meta
+
+
+def test_load_calibrator_accepts_valid_run_and_train_binds_run_id(store):
+    session_id, run_id, _, original, meta = _save_calibrated_run_fixture(store)
+
+    loaded = load_calibrator(store, session_id, run_id)
+    assert isinstance(loaded, ProbabilityCalibrator)
+    assert loaded.schema_version == CALIBRATOR_SCHEMA_VERSION
+    assert loaded.method == meta.calibration_method == "platt"
+    assert loaded.run_id == run_id == meta.run_id
+
+    probe = np.array([0.1, 0.5, 0.9], dtype=np.float64)
+    np.testing.assert_allclose(loaded.calibrate(probe), original.calibrate(probe))
+
+    # Also confirm train_logistic_regression_run(..., calibrate=True) sets run_id when calibrated
+    df = _build_synthetic_leads_df(160, seed=91, include_missing=True)
+    features = ["pages_visited", "emails_opened", "lead_source", "industry"]
+    split = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=42,
+    )
+    fp = DatasetFingerprint(sha256="b" * 64, rows=len(df), columns=df.shape[1])
+    trained_lr = train_logistic_regression_run(
+        split,
+        temporary_build_preprocessor(
+            "logistic_regression", split.numeric_columns, split.categorical_columns
+        ),
+        dataset=fp,
+        prediction_moment="before call",
+        primary_metric="pr_auc",
+        k=10,
+        run_id="run_lr_bound0001",
+        calibrate=True,
+    )
+    if trained_lr.calibrator is not None:
+        assert trained_lr.calibrator.run_id == "run_lr_bound0001"
+        assert trained_lr.calibrator.schema_version == CALIBRATOR_SCHEMA_VERSION
+
+
+def test_load_calibrator_rejects_wrong_run_id_method_schema_and_type(store):
+    session_id, run_id, run_dir, valid_cal, meta = _save_calibrated_run_fixture(store)
+    cal_path = run_dir / CALIBRATOR_FILENAME
+    meta_path = run_dir / METADATA_FILENAME
+
+    # 1. Wrong run_id in calibrator.joblib (different run_id and None)
+    wrong_run = ProbabilityCalibrator(
+        method="platt", estimator=valid_cal.estimator, run_id="run_lr_other999"
+    )
+    joblib.dump(wrong_run, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    unbound = ProbabilityCalibrator(method="platt", estimator=valid_cal.estimator, run_id=None)
+    joblib.dump(unbound, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    # 2. Wrong method (isotonic object saved under platt metadata)
+    raw_cal, y_cal = _make_miscalibrated_scores(100, seed=7)
+    iso_cal, _ = _fit_isotonic_calibrator(raw_cal, y_cal, run_id=run_id)
+    assert iso_cal is not None
+    joblib.dump(iso_cal, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    # 3. Wrong schema_version (integer mismatch and bool masquerading as 1)
+    bad_schema = ProbabilityCalibrator(
+        method="platt", estimator=valid_cal.estimator, schema_version=2, run_id=run_id
+    )
+    joblib.dump(bad_schema, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    bool_schema = ProbabilityCalibrator(
+        method="platt", estimator=valid_cal.estimator, run_id=run_id
+    )
+    bool_schema.schema_version = True  # type: ignore[assignment]
+    joblib.dump(bool_schema, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    # 4. Wrong object type (not ProbabilityCalibrator)
+    joblib.dump({"method": "platt", "run_id": run_id, "schema_version": 1}, cal_path)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    # 5. Corrupted unreadable bytes
+    cal_path.write_bytes(b"not-a-valid-joblib-payload")
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+    # 6. Metadata run_id disagrees with run folder name (even if calibrator matches metadata)
+    mismatched_cal = ProbabilityCalibrator(
+        method="platt", estimator=valid_cal.estimator, run_id="run_lr_other999"
+    )
+    joblib.dump(mismatched_cal, cal_path)
+    mismatched_meta = meta.model_copy(update={"run_id": "run_lr_other999"})
+    atomic_write_json(meta_path, mismatched_meta.model_dump(mode="json"))
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)
+
+
+def test_load_calibrator_rejects_path_outside_session_root(store, tmp_path):
+    session_id, run_id, run_dir, valid_cal, _ = _save_calibrated_run_fixture(store)
+
+    # Traversal in run_id and session_id
+    with pytest.raises(ValidationFailed):
+        load_calibrator(store, session_id, "../outside")
+    with pytest.raises(ValidationFailed):
+        load_calibrator(store, session_id, f"{run_id}/../../outside")
+    with pytest.raises(InvalidSessionId):
+        load_calibrator(store, "../outside", run_id)
+
+    # Symlink escaping session root (points to a valid calibrator file outside store.root)
+    outside_cal = tmp_path / "outside_calibrator.joblib"
+    joblib.dump(valid_cal, outside_cal)
+    cal_path = run_dir / CALIBRATOR_FILENAME
+    cal_path.unlink()
+    try:
+        cal_path.symlink_to(outside_cal)
+    except OSError:
+        pytest.skip("Symlink creation is not permitted on this platform.")
+    with pytest.raises(InvalidSessionId):
+        load_calibrator(store, session_id, run_id)
+
+    # Symlink pointing to another folder inside the session root is also rejected
+    sibling_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, "run_lr_sibling01")
+    sibling_dir.mkdir(parents=True, exist_ok=True)
+    sibling_cal = sibling_dir / CALIBRATOR_FILENAME
+    joblib.dump(valid_cal, sibling_cal)
+    cal_path.unlink()
+    cal_path.symlink_to(sibling_cal)
+    with pytest.raises(SessionCorrupted):
+        load_calibrator(store, session_id, run_id)

@@ -14,9 +14,11 @@ Design & consumer contract (A3 <-> A4):
   the run stays `score_type = "relative"`, no `calibrator.joblib` is saved, and an explicit
   limitation note is recorded.
 - Consumer contract for `<session>/runs/<run_id>/calibrator.joblib` (A4 scoring, Q5):
-  `calibrator = joblib.load(run_dir / "calibrator.joblib")` returns a `ProbabilityCalibrator`
-  with `schema_version == 1` and `method in ("platt", "isotonic")`. Pass the base model's raw
-  positive-class scores `raw = model.predict_proba(X_transformed)[:, -1]` to:
+  Use `load_calibrator(store, session_id, run_id)` from `app.ml.storage` to load and verify a
+  persisted `ProbabilityCalibrator` (path safety inside session root, object type,
+  `schema_version == 1`, `method == metadata.calibration_method`, and
+  `run_id == run_dir.name == metadata.run_id`). Pass the base model's raw positive-class scores
+  `raw = model.predict_proba(X_transformed)[:, -1]` to:
   - `calibrator.calibrate(raw)` -> 1D float64 array of calibrated probabilities in [0, 1]
   - `calibrator.predict_proba(raw)` -> 2D (n, 2) float64 array `[1 - p, p]` (positive class last)
 """
@@ -232,13 +234,19 @@ class ProbabilityCalibrator:
         estimator: Any,
         eps: float = _LOGIT_EPS,
         schema_version: int = CALIBRATOR_SCHEMA_VERSION,
+        run_id: str | None = None,
     ) -> None:
         if method not in ("platt", "isotonic"):
             raise ValueError("ProbabilityCalibrator method must be 'platt' or 'isotonic'.")
+        if run_id is not None and (not isinstance(run_id, str) or not run_id.strip()):
+            raise ValueError(
+                "ProbabilityCalibrator run_id must be a non-empty string when provided."
+            )
         self.schema_version = int(schema_version)
         self.method: Literal["platt", "isotonic"] = method
         self.estimator = estimator
         self.eps = float(eps)
+        self.run_id: str | None = run_id
 
     def calibrate(self, raw_scores: Sequence[float] | np.ndarray) -> np.ndarray:
         """Map 1D raw class-1 scores in [0, 1] to 1D calibrated probabilities in [0, 1]."""
@@ -287,6 +295,7 @@ def _fit_platt_calibrator(
     y_cal: Sequence[Any] | np.ndarray,
     *,
     seed: int,
+    run_id: str | None = None,
 ) -> tuple[ProbabilityCalibrator | None, str | None]:
     y_arr, scores_arr = _validate_binary_inputs(y_cal, raw_cal)
     if len(np.unique(y_arr)) < 2:
@@ -301,19 +310,24 @@ def _fit_platt_calibrator(
             "Platt scaling produced a non-positive slope on the calibration set and was skipped "
             "to preserve lead ranking order.",
         )
-    return ProbabilityCalibrator(method="platt", estimator=lr, eps=_LOGIT_EPS), None
+    return ProbabilityCalibrator(method="platt", estimator=lr, eps=_LOGIT_EPS, run_id=run_id), None
 
 
 def _fit_isotonic_calibrator(
     raw_cal: Sequence[float] | np.ndarray,
     y_cal: Sequence[Any] | np.ndarray,
+    *,
+    run_id: str | None = None,
 ) -> tuple[ProbabilityCalibrator | None, str | None]:
     y_arr, scores_arr = _validate_binary_inputs(y_cal, raw_cal)
     if len(np.unique(y_arr)) < 2:
         return None, "Calibration set must contain both classes to fit isotonic regression."
     iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip", increasing=True)
     iso.fit(scores_arr, y_arr)
-    return ProbabilityCalibrator(method="isotonic", estimator=iso, eps=_LOGIT_EPS), None
+    return (
+        ProbabilityCalibrator(method="isotonic", estimator=iso, eps=_LOGIT_EPS, run_id=run_id),
+        None,
+    )
 
 
 def _evaluate_candidate(
@@ -344,6 +358,7 @@ def fit_and_select_calibrator(
     isotonic_min_rows: int = 1000,
     n_bins: int = DEFAULT_CALIBRATION_BINS,
     seed: int = 42,
+    run_id: str | None = None,
 ) -> CalibrationOutcome:
     """Fit calibration candidates on calibration split only; select lowest Brier on selection split.
 
@@ -367,7 +382,7 @@ def fit_and_select_calibrator(
     candidates.append(uncal_metrics)
 
     # 2. Platt scaling (always attempted; fitted strictly on cal split)
-    platt_cal, platt_skip = _fit_platt_calibrator(raw_cal_arr, y_cal_arr, seed=seed)
+    platt_cal, platt_skip = _fit_platt_calibrator(raw_cal_arr, y_cal_arr, seed=seed, run_id=run_id)
     if platt_cal is not None:
         platt_scores = platt_cal.calibrate(raw_sel_arr)
         fitted_calibrators["platt"] = platt_cal
@@ -399,7 +414,7 @@ def fit_and_select_calibrator(
             )
         )
     else:
-        iso_cal, iso_skip = _fit_isotonic_calibrator(raw_cal_arr, y_cal_arr)
+        iso_cal, iso_skip = _fit_isotonic_calibrator(raw_cal_arr, y_cal_arr, run_id=run_id)
         if iso_cal is not None:
             iso_scores = iso_cal.calibrate(raw_sel_arr)
             fitted_calibrators["isotonic"] = iso_cal
