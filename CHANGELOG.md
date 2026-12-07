@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07: LLM input builder (T-030)
+- Added: `build_llm_input()` in `app/agent/llm_input.py`, the only place that builds what is sent
+  to the cloud LLM. Per-tool field allowlist (unknown tools withheld, raw sample rows, chart JSON,
+  per-lead values and factors never sent), small-group count suppression, and cleaned,
+  length-capped dataset text inside a delimited data block that the system prompt marks as data.
+- Removed: the T-030 xfail marker in `tests/test_stub_contracts.py`.
 ## 2026-12-03: Leakage-aware split service and artifacts (T-016, integration pending)
 - Added: seeded stratified, explicitly selected group, and chronological splits; internal
   60/20/20 defaults, timestamp ties kept together, invalid inputs and group+time rejected.
