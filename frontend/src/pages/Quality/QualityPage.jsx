@@ -8,8 +8,41 @@ import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
+/** Which setup the checks used. Dataset and user text is shown as plain text. */
+function SetupNote({ session }) {
+  if (!session) return null;
+  if (!session.config) {
+    return (
+      <>
+        Outcome and leakage checks have not run yet: they need the outcome column and prediction
+        moment from <Link to="/setup">Step 2</Link>.
+      </>
+    );
+  }
+  return (
+    <>
+      Using your saved setup: outcome column <code>{session.config.target_column}</code>, prediction
+      used &quot;{session.config.prediction_moment}&quot;. <Link to="/setup">Change setup</Link>
+    </>
+  );
+}
+
+SetupNote.propTypes = { session: PropTypes.shape({ config: PropTypes.object }) };
+
 function QualityReport({ sessionId }) {
-  const result = useApi(() => api.getQuality(sessionId), [sessionId]);
+  const session = useApi(() => api.getSession(sessionId), [sessionId]);
+  const [checkedAgain, setCheckedAgain] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(null);
+  const result = useApi(async () => {
+    const report = await api.getQuality(sessionId);
+    setCheckedAt(new Date());
+    return report;
+  }, [sessionId]);
+  function recheck() {
+    setCheckedAgain(true);
+    session.reload();
+    result.reload();
+  }
   const [ack, setAck] = useState([]);
   const toggle = (id) => setAck((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   return (
@@ -35,11 +68,13 @@ function QualityReport({ sessionId }) {
             </span>
           </div>
           <p className="muted">
-            Outcome and leakage checks need the outcome column and prediction moment from{' '}
-            <Link to="/setup">Step 2</Link>. Re-check after saving or changing the setup.{' '}
-            <button type="button" onClick={result.reload}>
+            <SetupNote session={session.data} />{' '}
+            <button type="button" onClick={recheck}>
               Re-check
-            </button>
+            </button>{' '}
+            {checkedAgain && checkedAt ? (
+              <span role="status">Checked again at {checkedAt.toLocaleTimeString()}.</span>
+            ) : null}
           </p>
           <FindingList findings={report.findings} acknowledged={ack} onToggleAcknowledge={toggle} />
         </>

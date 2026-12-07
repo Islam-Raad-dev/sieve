@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-07: Saved setup is shown again (T-011, T-012)
+- Added: `config` in the session response (`GET` and `POST /sessions`): the saved setup, or null
+  (additive contract change).
+- Fixed: the Setup page starts from the saved setup instead of an empty form, so saving again no
+  longer overwrites it by accident.
+- Updated: the Data quality page shows which setup the checks used, and confirms a re-check.
+
 ## 2026-12-07: LLM input builder (T-030)
 - Added: `build_llm_input()` in `app/agent/llm_input.py`, the only place that builds what is sent
   to the cloud LLM. Per-tool field allowlist (unknown tools withheld, raw sample rows, chart JSON,

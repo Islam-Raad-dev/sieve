@@ -14,9 +14,25 @@ const METRICS = [
   ['f1', 'F1-score'],
 ];
 
-/** Request body for PUT /config. Exported for tests. */
-export function toConfigRequest(form) {
+/**
+ * Saved settings this form does not show, kept when the same outcome is saved again because
+ * PUT /config replaces the whole setup. A split column the user now uses elsewhere is dropped.
+ */
+function hiddenSettings(form, saved) {
+  if (!saved || saved.target_column !== form.target_column) return {};
+  const used = [...form.confirmed_features, form.target_column];
+  const keep = (column) => (column && !used.includes(column) ? column : null);
   return {
+    acknowledged_warnings: saved.acknowledged_warnings ?? [],
+    group_column: keep(saved.group_column),
+    time_column: keep(saved.time_column),
+  };
+}
+
+/** Request body for PUT /config. `saved` is the setup saved earlier, if any. Exported for tests. */
+export function toConfigRequest(form, saved = null) {
+  return {
+    ...hiddenSettings(form, saved),
     target_column: form.target_column,
     positive_label: form.positive_label.trim() ? form.positive_label.trim() : null,
     prediction_moment: form.prediction_moment,
@@ -38,17 +54,17 @@ export function piiColumns(report) {
  * confirmed features, primary metric, and K. Column names come from the dataset and are shown
  * as plain text. Columns the quality report flags as personal data (`personal`) start marked
  * as personal data; the user confirms or corrects them, and marked columns are never model
- * inputs (T-013, FR-006).
+ * inputs (T-013, FR-006). A setup saved earlier (`saved`) fills the form.
  */
-function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
+function SetupForm({ sessionId, columns, personal, personalCheckFailed, saved }) {
   const [form, setForm] = useState({
-    target_column: '',
-    positive_label: '',
-    prediction_moment: '',
-    confirmed_features: [],
-    personal_data_columns: personal,
-    primary_metric: 'pr_auc',
-    k: '',
+    target_column: saved?.target_column ?? '',
+    positive_label: saved?.positive_label ?? '',
+    prediction_moment: saved?.prediction_moment ?? '',
+    confirmed_features: saved?.confirmed_features ?? [],
+    personal_data_columns: saved?.personal_data_columns ?? personal,
+    primary_metric: saved?.primary_metric ?? 'pr_auc',
+    k: saved?.k != null ? String(saved.k) : '',
   });
   const [status, setStatus] = useState({ busy: false, error: null, saved: null });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -100,8 +116,8 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
     event.preventDefault();
     setStatus({ busy: true, error: null, saved: null });
     try {
-      const saved = await api.putConfig(sessionId, toConfigRequest(form));
-      setStatus({ busy: false, error: null, saved });
+      const result = await api.putConfig(sessionId, toConfigRequest(form, saved));
+      setStatus({ busy: false, error: null, saved: result });
     } catch (error) {
       setStatus({ busy: false, error, saved: null });
     }
@@ -283,6 +299,7 @@ SetupForm.propTypes = {
   columns: PropTypes.arrayOf(PropTypes.string).isRequired,
   personal: PropTypes.arrayOf(PropTypes.string).isRequired,
   personalCheckFailed: PropTypes.bool,
+  saved: PropTypes.object,
 };
 
 function SetupLoader({ sessionId }) {
@@ -298,6 +315,7 @@ function SetupLoader({ sessionId }) {
           columns={data.inspection.column_info.map((c) => c.name)}
           personal={piiColumns(quality.data)}
           personalCheckFailed={Boolean(quality.error)}
+          saved={data.config ?? null}
         />
       )}
     </ApiStates>

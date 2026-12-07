@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
 import { api, ApiError } from '../../api/client.js';
+import mockConfig from '../../api/mocks/config.json';
+import mockSession from '../../api/mocks/session.json';
 import QualityPage from './QualityPage.jsx';
 
 vi.mock('../../api/client.js', async (importOriginal) => {
@@ -67,7 +69,25 @@ describe('QualityPage', () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Re-check' }));
     expect(api.getQuality).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/Checked again at/)).toBeInTheDocument();
+  });
+
+  it('says the outcome and leakage checks have not run when no setup is saved', async () => {
+    renderPage();
+    expect(await screen.findByText(/have not run yet/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Step 2' })).toHaveAttribute('href', '/setup');
+    expect(screen.queryByText(/Checked again at/)).toBeNull();
+  });
+
+  it('shows the saved setup the checks used', async () => {
+    const withConfig = { ...structuredClone(mockSession), config: mockConfig };
+    api.getSession.mockResolvedValueOnce(withConfig).mockResolvedValueOnce(withConfig);
+    renderPage();
+    expect(await screen.findByText(/Using your saved setup/)).toHaveTextContent(
+      `outcome column converted, prediction used "${mockConfig.prediction_moment}"`,
+    );
+    expect(screen.getByRole('link', { name: 'Change setup' })).toHaveAttribute('href', '/setup');
+    expect(screen.queryByText(/have not run yet/)).toBeNull();
   });
 
   it('shows the backend error message', async () => {

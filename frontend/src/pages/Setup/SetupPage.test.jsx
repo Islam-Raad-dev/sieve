@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
 import { api, ApiError } from '../../api/client.js';
+import mockConfig from '../../api/mocks/config.json';
 import mockSession from '../../api/mocks/session.json';
 import SetupPage, { piiColumns, toConfigRequest } from './SetupPage.jsx';
 
@@ -154,6 +155,32 @@ describe('SetupPage', () => {
     expect(screen.getByRole('checkbox', { name: '<img src=x onerror=alert(1)>' })).toBeTruthy();
   });
 
+  it('fills the form from the saved setup and keeps settings it does not show', async () => {
+    const config = {
+      ...mockConfig,
+      personal_data_columns: [],
+      acknowledged_warnings: ['HIGH_CARDINALITY:lead_id'],
+      group_column: 'lead_id',
+      time_column: null,
+    };
+    api.getSession.mockResolvedValue({ ...structuredClone(mockSession), config });
+    renderPage();
+    expect(await screen.findByLabelText(/column says whether/)).toHaveValue('converted');
+    expect(screen.getByLabelText(/means "converted"/)).toHaveValue('1');
+    expect(screen.getByLabelText(/When will you use/)).toHaveValue(config.prediction_moment);
+    expect(screen.getByLabelText(/How many leads/)).toHaveValue(30);
+    expect(within(personalGroup()).getByRole('checkbox', { name: 'notes' })).not.toBeChecked();
+    const ticked = within(featureGroup())
+      .getAllByRole('checkbox')
+      .filter((b) => b.checked);
+    expect(ticked).toHaveLength(config.confirmed_features.length);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }));
+    const body = api.putConfig.mock.calls[0][1];
+    const { session_id, updated_at } = config;
+    expect({ ...body, session_id, updated_at }).toEqual(config);
+  });
+
   it('asks for an upload when there is no session', () => {
     renderPage(null);
     expect(screen.getByText('No dataset yet')).toBeInTheDocument();
@@ -181,6 +208,29 @@ describe('toConfigRequest', () => {
       primary_metric: 'pr_auc',
       k: null,
     });
+  });
+});
+
+describe('toConfigRequest with a saved setup', () => {
+  const form = {
+    target_column: 'y',
+    positive_label: '',
+    prediction_moment: 'now',
+    confirmed_features: ['account'],
+    personal_data_columns: [],
+    primary_metric: 'pr_auc',
+    k: '',
+  };
+  const saved = { target_column: 'y', group_column: 'account', acknowledged_warnings: ['a'] };
+
+  it('drops a split column that is now a model input', () => {
+    expect(toConfigRequest(form, saved).group_column).toBeNull();
+  });
+
+  it('drops hidden settings when the outcome column changes', () => {
+    const body = toConfigRequest(form, { ...saved, target_column: 'other' });
+    expect(body).not.toHaveProperty('group_column');
+    expect(body).not.toHaveProperty('acknowledged_warnings');
   });
 });
 

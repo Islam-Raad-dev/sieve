@@ -250,3 +250,26 @@ def test_invalid_personal_data_columns_are_rejected(client, session_id, columns)
 
     _assert_error(response)
     assert client.app.state.sieve.store.load(session_id).config is None
+
+
+# --- the saved setup is returned with the session (T-011) ------------------------------
+def test_session_returns_the_saved_config(client, session_id):
+    url = f"/api/v1/sessions/{session_id}"
+    assert client.get(url).json()["config"] is None
+
+    saved = _put_config(client, session_id, _config()).json()
+
+    response = client.get(url)
+    assert response.status_code == 200, response.text
+    assert response.json()["config"] == saved
+
+
+def test_damaged_saved_config_is_reported(client, session_id):
+    store = client.app.state.sieve.store
+    metadata = store.load(session_id)
+    store.save_metadata(metadata.model_copy(update={"config": {"target_column": 5}}))
+
+    response = client.get(f"/api/v1/sessions/{session_id}")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "SESSION_CORRUPTED"

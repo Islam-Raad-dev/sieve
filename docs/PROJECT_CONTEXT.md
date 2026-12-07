@@ -100,6 +100,9 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
   - Recall-first leakage risk levels in `leakage.py` (`Finding.risk`).
   - Personal-data review step in Setup (`personal_data_columns`).
   - Earlier: T-006/T-008 fixes in PR #15.
+  - 2026-12-07 (T-011/T-012): `GET /sessions/{id}` returns the saved `config`; Setup starts from
+    it; Quality shows the setup used. `pytest` 572 passed, `npm test` 66 passed, ruff, lint and
+    build clean; checked in the browser.
 - **Tests:** `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
   clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
   identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
