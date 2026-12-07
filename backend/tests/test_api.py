@@ -110,6 +110,59 @@ def test_traversal_path_never_reaches_storage(client):
     assert set(res.json()) == {"error"}
 
 
+@pytest.mark.parametrize(
+    ("data", "status", "code"),
+    [
+        (b"\x89PNG\r\n\x1a\n\x00\x00\x00", 415, "UNSUPPORTED_FILE_TYPE"),
+        ("name,city\nJos\xe9,Z\xfcrich\n".encode("cp1252"), 400, "UNSUPPORTED_ENCODING"),
+        (b"<html><body>leads</body></html>\n<p>x</p>\n", 400, "TOO_FEW_COLUMNS"),
+        (b"converted\n1\n0\n", 400, "TOO_FEW_COLUMNS"),
+    ],
+    ids=["binary", "not_utf8", "html_text", "one_column"],
+)
+def test_files_that_are_not_lead_csvs_are_rejected(client, settings, data, status, code):
+    res = client.post("/api/v1/sessions", files={"file": ("leads.csv", data, "text/csv")})
+    assert_error(res, status, code)
+    assert not any(settings.storage_root.iterdir())  # nothing was stored
+
+
+def _store(client):
+    return client.app.state.sieve.store
+
+
+def _expire(client, session_id):
+    store = _store(client)
+    meta = store.load(session_id)
+    store.save_metadata(meta.model_copy(update={"expires_at": meta.created_at - timedelta(1)}))
+
+
+def test_expired_session_is_gone_but_can_be_deleted(client, session_id):
+    _expire(client, session_id)
+    assert_error(client.get(f"/api/v1/sessions/{session_id}"), 410, "SESSION_EXPIRED")
+    assert client.delete(f"/api/v1/sessions/{session_id}").status_code == 200
+    assert_error(client.get(f"/api/v1/sessions/{session_id}"), 404, "SESSION_NOT_FOUND")
+
+
+def test_delete_missing_session_is_not_found(client):
+    assert_error(client.delete(f"/api/v1/sessions/{'0' * 32}"), 404, "SESSION_NOT_FOUND")
+
+
+@pytest.mark.parametrize(
+    ("file_name", "content"),
+    [("session.json", b"{not json"), ("dataset.csv", b""), ("dataset.csv", b"\xff\xfe\x00")],
+    ids=["metadata", "empty_dataset", "binary_dataset"],
+)
+@pytest.mark.parametrize("path", ["", "/quality"])
+def test_damaged_session_is_reported_and_can_be_deleted(
+    client, settings, session_id, file_name, content, path
+):
+    (settings.storage_root / session_id / file_name).write_bytes(content)
+    res = client.get(f"/api/v1/sessions/{session_id}{path}")
+    assert_error(res, 409, "SESSION_CORRUPTED")
+    assert str(settings.storage_root) not in res.text and session_id not in res.text
+    assert client.delete(f"/api/v1/sessions/{session_id}").status_code == 200
+
+
 def test_export_report_contains_local_summary_without_raw_data(client, session_id):
     res = client.get(f"/api/v1/sessions/{session_id}/export")
     assert res.status_code == 200

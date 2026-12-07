@@ -90,30 +90,30 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## A1 session (2026-11-30)
-- **Date / author:** 2026-11-30, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013. `backend/app/data/leakage.py`: one WARNING per suspected column (single-column
-  ROC-AUC at or above `leakage_single_feature_auc`, post-outcome names, contact activity when the
-  prediction moment is "before contacting"). `backend/app/data/pii.py`: likely personal data by
-  column name and by email/phone value share (`pii_value_match_fraction`); WARNING if the column is
-  a confirmed feature, otherwise INFO. Both run inside the `assess_quality` tool (`GET /quality`,
-  contract unchanged); leakage runs only once the setup is saved. Setup page leaves PII columns
-  unticked by default (FR-006).
-- **Tests:** `cd backend; .venv/bin/python -m pytest`: 246 passed, 2 xfailed (T-016, T-030);
-  `ruff check . ../scripts` clean. `cd frontend; npm test`: 46 passed; `npm run lint` and
-  `npm run build` passed. Manual check against the real backend: PII columns unticked on Setup for
-  `pii_leads.csv`; leakage WARNINGs for `leaky_leads.csv` after setup.
-- **Files changed:** `backend/app/config/thresholds.{json,py}` and `docs/BRD.md` §8 (two new
-  thresholds), `backend/app/data/{leakage,pii,quality,finding_codes}.py`,
-  `backend/app/tools/builtin.py` (A5, minimal), backend tests (`test_leakage_pii.py` new;
-  `test_api.py`, `test_stub_contracts.py`), `frontend/src/pages/{Setup,Quality}/*`,
-  `frontend/src/api/mocks/quality.json`, `TASKS.md`, `CHANGELOG.md`, this file.
-- **Next step:** Open a PR `heba.dev` -> `main` for T-013; then T-014 (acknowledgement and
-  override recording).
-- **Open issues:** New thresholds and the PII/leakage severities are `[ASSUMPTION]` (confirm
-  with the team). AC-005's UCI `duration` case is covered by a synthetic `duration` column only.
-  A leakage finding appears only after the setup is saved, and the Setup page cannot reload a
-  saved setup (no `GET /config`), so unticking a leaky column means filling in the setup again.
+## A1 session (2026-12-05)
+- **Date / author:** 2026-12-02 to 2026-12-05, Heba (area A1, branch `heba.dev`).
+- **Done:** T-011 optional `group_column` / `time_column` in the session config (merged in
+  PR #10). T-006/T-008 audit fixes: one-column uploads rejected (`TOO_FEW_COLUMNS`); a damaged
+  stored dataset gives 409 `SESSION_CORRUPTED` on get, config and quality; the Upload page
+  confirms before deleting and forgets an expired or missing session with a message. Synced with
+  `main` after PR #10 and PR #12.
+- **Tests:** see the T-006 / T-008 rows in `TASKS.md` for the post-merge run. Manual check
+  against the real backend (Heba, 2026-12-02): upload, reload, delete, error messages,
+  plain-text `<script>`, delete confirmation, expired/deleted session messages and one-column
+  rejection. All passed.
+- **Files changed:** `backend/app/{tools/builtin.py,data/upload.py,api/v1/sessions.py}`,
+  `backend/tests/test_api.py`, `frontend/src/pages/Upload/*`, `TASKS.md`, `CHANGELOG.md`,
+  this file.
+- **Next step:** Get the T-006/T-008 PR reviewed and merged; then T-014 (acknowledgement and
+  override recording) and the remaining decisions from the 3 Dec review (D5, D7).
+- **Decided (2026-12-03):** a group column and a time column are never combined (ARCHITECTURE
+  D-7); `PUT /config` already rejects both, so no code change was needed.
+- **Open issues:** A split column may not also be a confirmed feature
+  (`[ASSUMPTION]`, matches A2's note that split columns stay separate from model inputs).
+  `app/ml/train.py` (A3), `app/core/export.py` (A6) and `app/scoring/loader.py` (A4) still read
+  the stored dataset with `parse_csv`, so a damaged dataset there gives an upload-style error,
+  not `SESSION_CORRUPTED`; `read_session_csv` in `app/data/upload.py` is the drop-in fix.
+
 
 ## A4 local backend (T-025, T-027)
 
@@ -192,7 +192,7 @@ jobs, and Explain and Score page integration are pending.
 - Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
-## Last session
+## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
 - **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
   active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
@@ -228,6 +228,78 @@ jobs, and Explain and Score page integration are pending.
 - **Next step:** Push `kareem.dev` and open the A4 pull request into `main` for review.
 - **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
   and API, agent, job, and frontend integration remain pending.
+
+## Last session - A2 synchronization (T-016)
+- **Synchronization:** Fast-forwarded azzahraa.dev from 58f9187 to a5cd5b3, then applied the verified safety stash without popping it.
+- **Safety backup:** ba2606cb99cbd6d207ba6baa4467456466bdb36e remains retained.
+- **Preservation:** Incoming team history and the complete A2 handoff are retained. Earlier branch counts and fetch status below are historical snapshots at `58f9187`, superseded by the successful synchronization to `a5cd5b3`.
+
+- **Date / author:** 2026-12-03, Azzahraa (A2, `azzahraa.dev`; baseline `58f9187`).
+- **Done:** T-016 service, A3-compatible injectable builder, and per-run split artifacts.
+  A2 implementation is ready for owner integration; this does not activate production training.
+  Explicit group/time selection only; both selected is rejected. `SplitRatios` configures
+  internal 60/20/20 defaults. Positions always refer to original parsed CSV rows (`iloc`),
+  including after missing-target exclusions; equal timestamps stay together. Naive timestamps
+  are interpreted as UTC. Missing group IDs/invalid times, insufficient classes, and exact
+  raw-row copies across partitions raise safe validation errors. No automatic group inference.
+- **Artifacts / A3-A4 handoff:** Call `prepare_run_split(original_df, config, store=store,
+  session_id=session_id, run_id=run_id, seed=seed)` from `app/data/split_prepared.py` with
+  an A3-allocated run ID and original parsed session frame. It partitions once, builds the
+  existing `PreparedSplit`, saves that same split, and returns `(prepared, artifact_reference)`.
+  Train on the returned prepared data with the same run ID. `prepare_split` remains available
+  as the existing non-persisting injectable builder. No shared model schemas were changed.
+  Artifacts use existing path validation and atomic writes at `runs/<run_id>/split.json`.
+  Schema v2 preserves the raw CSV fingerprint plus a SHA-256 of ordered source columns,
+  dtypes, and typed values captured at split creation; saving rejects a changed/reordered
+  frame. Original positions include the effect of missing-target exclusions. V1 metadata
+  remains inspectable, but row recovery rejects its unverifiable source provenance.
+  `load_validation_rows(store, session_id, run_id)` checks both fingerprints and returns
+  exact original validation rows in saved order. It never regenerates split membership.
+  Raw class counts are in the artifact; `PreparedSplit` counts are encoded as 0/1.
+- **Tests / PR preparation:** Previous local verification: full backend 314 passed, 1 xfailed
+  before the final entry-point addition; final targeted split/stub/A3 suites 103 passed,
+  1 xfailed (T-030). Those used the existing ignored `.venv` (Python 3.11.15, pandas 3.0.2,
+  numpy 2.4.4, sklearn 1.8.0, httpx 0.28.1), not the repository's exact direct pins.
+  A separate ignored `backend/.venv311` was created without system site packages for
+  `pip install -r backend/requirements-dev.txt`. The initial network-enabled installation
+  timed out downloading pandas 3.1.1 (files.pythonhosted.org ReadTimeoutError). A retry
+  with a longer timeout also remained in the pandas download and was stopped; the isolated
+  environment contains only pip/setuptools. Subsequent retries with a 60-second timeout
+  and three retries also failed with a pandas download ReadTimeoutError. Local exact-pin
+  pytest was NOT RUN because of network timeouts; no dependency versions were changed.
+  Exact-pinned verification via GitHub CI is pending and the full backend CI must pass
+  before merge. CI uses Python 3.11, installs `requirements-dev.txt` (including XGBoost
+  and SHAP through `requirements.txt`), and runs the full backend `pytest` suite.
+  Post-sync A2 verification at `a5cd5b3` used the existing non-pinned environment:
+  `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_split.py tests/test_stub_contracts.py --basetemp=test-temp/sync-a5cd5b3-a2 -q`
+  returned **84 passed, 1 unrelated xfailed (T-030)**. The broader local training test
+  run failed because XGBoost was unavailable; full-suite collection was blocked by
+  missing SHAP. These local environment failures do not establish a passing full suite.
+  Ruff 0.17.6 (the pinned Ruff version) passed for all T-016 Python files in the existing
+  environment; formatting and git diff --check passed. No production code changed during
+  PR preparation. The existing environment and requirements files are unchanged.
+- **Files changed:** `app/data/split.py`, new `split_artifacts.py` and `split_prepared.py`,
+  `tests/test_split.py`, T-016's test in `test_stub_contracts.py`, own task row, changelog, this block.
+- **Next step / integration dependencies:** Current `SessionConfigRequest` lacks A1's approved
+  `group_column`/`time_column` fields (`extra="forbid"`); A1 config PR is absent from this checkout.
+  A3 `train_models_job` still defaults to `temporary_prepare_split`, forwarding no group/time
+  inputs and saving no split artifact. A3 must wire `prepare_run_split`, provide its own run
+  IDs, and keep model/baseline/evaluation membership consistent. A1 must receive/store both
+  optional split fields; their combined use is rejected only by the A2 splitting layer.
+  The newer cached `origin/main` A4 consumer (`rebuild_split`) still regenerates the temporary
+  split. A4 must consume saved positions when A3 switches to A2; identical seeds and class
+  counts alone can still yield different validation rows. Coordinate these production changes.
+  Quality blockers (including row/minority-count defaults) are not enforced by the current
+  training path; that eligibility policy/gate remains with A1/A3. No threshold was changed.
+  **Historical branch snapshot at `58f9187` (before synchronization):** HEAD was 13 commits
+  behind cached `origin/main` and 47 commits ahead of `origin/azzahraa.dev`; all 47 were
+  already reachable from cached main, with no unique unpublished commits. Live remote
+  verification failed at that historical checkpoint. These counts are not current:
+  synchronization to `a5cd5b3` succeeded and post-sync A2 tests are recorded above.
+  No A1/A3/A4-owned code, shared architecture, or API contracts changed; T-016 remains
+  IN_PROGRESS for external integration. At the pre-submission checkpoint, no commit,
+  push, branch switch, or PR creation had been performed for the A2 changes.
+
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

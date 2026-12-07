@@ -21,6 +21,19 @@
 - Verified: backend `pytest` 404 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
   lint, 56 Vitest tests, and production build passed.
 
+## 2026-12-03: Leakage-aware split service and artifacts (T-016, integration pending)
+- Added: seeded stratified, explicitly selected group, and chronological splits; internal
+  60/20/20 defaults, timestamp ties kept together, invalid inputs and group+time rejected.
+- Added: split artifacts alongside model runs (`runs/<run_id>/split.json`) with dataset
+  fingerprint, original row positions, partition sizes/class counts, and validation-row recovery.
+- Added: an A2 builder compatible with the existing A3 `PreparedSplit`; production A1/A3
+  wiring is pending. No session configuration, model schemas, or API contracts changed.
+- Added: `prepare_run_split` returns `PreparedSplit` and the persisted split reference using
+  A3's supplied run ID, without recalculating partitions for artifact persistence.
+- Updated: internal split artifacts use schema v2 with both the original CSV fingerprint and
+  a source-dataframe fingerprint captured at split creation. V1 metadata remains readable,
+  but validation-row recovery requires v2 provenance. A4 production recovery wiring is pending.
+
 ## 2026-12-03: Model comparison endpoint and Models page (T-023)
 - Added: `GET /sessions/{session_id}/models` (`compare_models` tool) assembling `ModelComparison`
   from local session artifacts with required `random_ranking` and `prior_rate` baselines,
@@ -31,6 +44,16 @@
   validation-selected model only, plus Vitest coverage.
 - Verified: backend `pytest` 371 passed, 2 xfailed; Ruff clean; OpenAPI unchanged (14 paths);
   frontend lint, 54 Vitest tests, and production build passed.
+
+## 2026-12-02: Upload and session fixes (T-006, T-008) and split columns (T-011)
+- Added: optional `group_column` and `time_column` in the session config, for A2's split
+  (additive contract change, PR #10).
+- Fixed: uploads with fewer than two columns are rejected (`TOO_FEW_COLUMNS`); a damaged stored
+  dataset returns 409 `SESSION_CORRUPTED` instead of an upload error.
+- Updated: the Upload page asks before deleting a session, and forgets an expired or deleted
+  session with a message instead of showing an error.
+- Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
+  59 passed; lint, ruff check, and build passed.
 
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and

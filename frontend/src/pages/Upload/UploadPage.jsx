@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { useSession } from '../../app/SessionContext.jsx';
 import { useApi } from '../../hooks/useApi.js';
 import { InspectionView } from '../../components/InspectionView.jsx';
 import { ErrorState, LoadingState } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
+
+export const DELETE_CONFIRMATION =
+  'Delete this session and all its data from this computer? This cannot be undone.';
+
+/** The backend no longer has this session, so its ID is useless and must be forgotten. */
+function sessionIsGone(error) {
+  return error?.code === 'SESSION_EXPIRED' || error?.code === 'SESSION_NOT_FOUND';
+}
 
 export const LOCAL_STORAGE_NOTE =
   'Your data is stored only on the Sieve backend running on this computer. It is not uploaded to the cloud.';
@@ -16,6 +24,7 @@ export default function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [created, setCreated] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   const existing = useApi(sessionId && !created ? () => api.getSession(sessionId) : null, [
     sessionId,
@@ -23,11 +32,19 @@ export default function UploadPage() {
   ]);
   const session = created || existing.data;
 
+  useEffect(() => {
+    if (sessionIsGone(existing.error)) {
+      setNotice(existing.error.message);
+      setSessionId(null);
+    }
+  }, [existing.error, setSessionId]);
+
   async function upload(event) {
     event.preventDefault();
     if (!file) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await api.createSession(file);
       setCreated(result);
@@ -40,7 +57,7 @@ export default function UploadPage() {
   }
 
   async function remove() {
-    if (!sessionId) return;
+    if (!sessionId || !window.confirm(DELETE_CONFIRMATION)) return;
     setBusy(true);
     setError(null);
     try {
@@ -48,7 +65,14 @@ export default function UploadPage() {
       setCreated(null);
       setSessionId(null);
     } catch (err) {
-      setError(err);
+      if (sessionIsGone(err)) {
+        // Already gone on the backend: clear the page as if the delete had succeeded.
+        setCreated(null);
+        setSessionId(null);
+        setNotice(err.message);
+      } else {
+        setError(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -76,10 +100,17 @@ export default function UploadPage() {
         </button>
       </form>
 
+      {notice ? (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      ) : null}
       {busy ? <LoadingState label="Working…" /> : null}
       {error ? <ErrorState error={error} /> : null}
       {existing.loading ? <LoadingState /> : null}
-      {existing.error ? <ErrorState error={existing.error} onRetry={existing.reload} /> : null}
+      {existing.error && !sessionIsGone(existing.error) ? (
+        <ErrorState error={existing.error} onRetry={existing.reload} />
+      ) : null}
 
       {session ? (
         <>
