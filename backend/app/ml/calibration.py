@@ -4,7 +4,7 @@ Design & consumer contract (A3 <-> A4):
 - Calibrators are fitted STRICTLY on the held-out calibration split (`raw_cal_scores`, `y_cal`)
   and evaluated/selected STRICTLY on the disjoint selection split (`raw_sel_scores`, `y_sel`).
 - Candidates:
-  - `uncalibrated`: raw class-1 scores clipped to [0, 1] (identity baseline).
+  - `uncalibrated`: validated raw class-1 scores in [0, 1] (identity baseline).
   - `platt`: 1D logistic regression on clipped log-odds (`logit(clip(p, 1e-6, 1 - 1e-6))`),
     preserving positive rank ordering (`slope > 0`).
   - `isotonic`: `IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip", increasing=True)`,
@@ -41,6 +41,7 @@ from app.schemas.workflow import (
 
 CALIBRATOR_SCHEMA_VERSION = 1
 DEFAULT_CALIBRATION_BINS = 10
+SCORE_TOLERANCE = 1e-9
 _LOGIT_EPS = 1e-6
 _LOG_LOSS_EPS = 1e-15
 _CANDIDATE_TIE_ORDER: dict[CalibrationMethod, int] = {
@@ -121,16 +122,52 @@ def validate_binary_labels(y_true: Sequence[Any] | np.ndarray) -> np.ndarray:
     )
 
 
+def validate_probability_scores(
+    y_score: Sequence[Any] | np.ndarray,
+    *,
+    allow_empty: bool = False,
+    name: str = "y_score",
+) -> np.ndarray:
+    """Validate 1D finite probability scores in [0, 1] within SCORE_TOLERANCE.
+
+    Values within [-SCORE_TOLERANCE, 1 + SCORE_TOLERANCE] are clipped to [0, 1]
+    to absorb floating-point rounding only; anything further outside [0, 1], NaN,
+    or +/-inf raises ValueError.
+    """
+    try:
+        raw = np.asarray(y_score)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a 1D sequence of finite scores in [0, 1].") from exc
+
+    if np.iscomplexobj(raw):
+        raise ValueError(f"{name} must contain real finite scores in [0, 1].")
+
+    try:
+        scores = np.asarray(raw, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must contain finite numeric scores in [0, 1].") from exc
+
+    if scores.ndim != 1:
+        raise ValueError(f"{name} must be a 1D sequence of finite scores in [0, 1].")
+    if len(scores) == 0:
+        if allow_empty:
+            return np.empty((0,), dtype=np.float64)
+        raise ValueError(f"{name} must be a non-empty 1D sequence of finite scores in [0, 1].")
+    if not np.all(np.isfinite(scores)):
+        raise ValueError(f"{name} must contain only finite numbers.")
+    if np.any(scores < -SCORE_TOLERANCE) or np.any(scores > 1.0 + SCORE_TOLERANCE):
+        raise ValueError(f"{name} must be within [0, 1] (tolerance {SCORE_TOLERANCE:g}).")
+    return np.clip(scores, 0.0, 1.0).astype(np.float64)
+
+
 def _validate_binary_inputs(
     y_true: Sequence[Any] | np.ndarray,
     y_score: Sequence[float] | np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
     y = validate_binary_labels(y_true)
-    scores = np.asarray(y_score, dtype=np.float64)
-    if scores.ndim != 1 or len(y) != len(scores) or len(scores) == 0:
+    scores = validate_probability_scores(y_score, allow_empty=False, name="y_score")
+    if len(y) != len(scores):
         raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
-    if not np.all(np.isfinite(scores)):
-        raise ValueError("y_score must contain only finite numbers.")
     return y, scores
 
 
@@ -159,7 +196,6 @@ def compute_calibration_curve(
     if n_bins < 2:
         raise ValueError("n_bins must be at least 2.")
     y, scores = _validate_binary_inputs(y_true, y_score)
-    clipped = np.clip(scores, 0.0, 1.0)
     edges = np.linspace(0.0, 1.0, n_bins + 1)
 
     bins: list[CalibrationCurveBin] = []
@@ -167,11 +203,11 @@ def compute_calibration_curve(
         lo = float(edges[idx])
         hi = float(edges[idx + 1])
         if idx == n_bins - 1:
-            mask = (clipped >= lo) & (clipped <= hi)
+            mask = (scores >= lo) & (scores <= hi)
         else:
-            mask = (clipped >= lo) & (clipped < hi)
+            mask = (scores >= lo) & (scores < hi)
         count = int(np.sum(mask))
-        mean_pred = float(np.mean(clipped[mask])) if count > 0 else None
+        mean_pred = float(np.mean(scores[mask])) if count > 0 else None
         obs_rate = float(np.mean(y[mask])) if count > 0 else None
         bins.append(
             CalibrationCurveBin(
@@ -206,22 +242,17 @@ class ProbabilityCalibrator:
 
     def calibrate(self, raw_scores: Sequence[float] | np.ndarray) -> np.ndarray:
         """Map 1D raw class-1 scores in [0, 1] to 1D calibrated probabilities in [0, 1]."""
-        scores = np.asarray(raw_scores, dtype=np.float64)
-        if scores.ndim != 1:
-            raise ValueError("raw_scores must be a 1D array of positive-class scores.")
+        scores = validate_probability_scores(raw_scores, allow_empty=True, name="raw_scores")
         if len(scores) == 0:
-            return np.empty((0,), dtype=np.float64)
-        if not np.all(np.isfinite(scores)):
-            raise ValueError("raw_scores must contain only finite numbers.")
+            return scores
 
         if self.method == "platt":
             logits = _safe_logits(scores, eps=self.eps)
             calibrated = np.asarray(self.estimator.predict_proba(logits)[:, -1], dtype=np.float64)
         else:
-            clipped = np.clip(scores, 0.0, 1.0)
-            calibrated = np.asarray(self.estimator.predict(clipped), dtype=np.float64)
+            calibrated = np.asarray(self.estimator.predict(scores), dtype=np.float64)
 
-        return np.clip(calibrated, 0.0, 1.0).astype(np.float64)
+        return validate_probability_scores(calibrated, allow_empty=True, name="calibrated_scores")
 
     def predict_proba(self, raw_scores: Sequence[float] | np.ndarray) -> np.ndarray:
         """Return 2D (n, 2) calibrated probabilities `[1 - p, p]` with positive class last."""
@@ -233,11 +264,10 @@ def apply_calibrator(
     raw_scores: Sequence[float] | np.ndarray,
     calibrator: ProbabilityCalibrator | None,
 ) -> np.ndarray:
-    """Apply `calibrator` when present; otherwise return clipped raw scores."""
+    """Apply `calibrator` when present; otherwise return validated raw scores in [0, 1]."""
     if calibrator is not None:
         return calibrator.calibrate(raw_scores)
-    scores = np.asarray(raw_scores, dtype=np.float64)
-    return np.clip(scores, 0.0, 1.0).astype(np.float64)
+    return validate_probability_scores(raw_scores, allow_empty=True, name="raw_scores")
 
 
 @dataclass(frozen=True)
@@ -253,16 +283,17 @@ class CalibrationOutcome:
 
 
 def _fit_platt_calibrator(
-    raw_cal: np.ndarray,
-    y_cal: np.ndarray,
+    raw_cal: Sequence[float] | np.ndarray,
+    y_cal: Sequence[Any] | np.ndarray,
     *,
     seed: int,
 ) -> tuple[ProbabilityCalibrator | None, str | None]:
-    if len(np.unique(y_cal)) < 2:
+    y_arr, scores_arr = _validate_binary_inputs(y_cal, raw_cal)
+    if len(np.unique(y_arr)) < 2:
         return None, "Calibration set must contain both classes to fit Platt scaling."
-    logits_cal = _safe_logits(raw_cal, eps=_LOGIT_EPS)
+    logits_cal = _safe_logits(scores_arr, eps=_LOGIT_EPS)
     lr = LogisticRegression(C=1.0, solver="lbfgs", max_iter=1000, random_state=seed)
-    lr.fit(logits_cal, y_cal)
+    lr.fit(logits_cal, y_arr)
     classes = [int(c) for c in lr.classes_]
     if classes != [0, 1] or float(lr.coef_[0, 0]) <= 0.0:
         return (
@@ -274,13 +305,14 @@ def _fit_platt_calibrator(
 
 
 def _fit_isotonic_calibrator(
-    raw_cal: np.ndarray,
-    y_cal: np.ndarray,
+    raw_cal: Sequence[float] | np.ndarray,
+    y_cal: Sequence[Any] | np.ndarray,
 ) -> tuple[ProbabilityCalibrator | None, str | None]:
-    if len(np.unique(y_cal)) < 2:
+    y_arr, scores_arr = _validate_binary_inputs(y_cal, raw_cal)
+    if len(np.unique(y_arr)) < 2:
         return None, "Calibration set must contain both classes to fit isotonic regression."
     iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip", increasing=True)
-    iso.fit(np.clip(raw_cal, 0.0, 1.0), y_cal)
+    iso.fit(scores_arr, y_arr)
     return ProbabilityCalibrator(method="isotonic", estimator=iso, eps=_LOGIT_EPS), None
 
 
@@ -291,15 +323,15 @@ def _evaluate_candidate(
     *,
     n_bins: int,
 ) -> CalibrationCandidateMetrics:
-    clipped = np.clip(sel_scores, 0.0, 1.0)
+    y_arr, scores_arr = _validate_binary_inputs(y_sel, sel_scores)
     return CalibrationCandidateMetrics(
         method=method,
         status="evaluated",
         reason=None,
-        brier=float(brier_score_loss(y_sel, clipped)),
-        log_loss=compute_log_loss(y_sel, clipped),
+        brier=float(brier_score_loss(y_arr, scores_arr)),
+        log_loss=compute_log_loss(y_arr, scores_arr),
         selected=False,
-        curve=compute_calibration_curve(y_sel, clipped, n_bins=n_bins),
+        curve=compute_calibration_curve(y_arr, scores_arr, n_bins=n_bins),
     )
 
 
@@ -329,7 +361,7 @@ def fit_and_select_calibrator(
     candidates: list[CalibrationCandidateMetrics] = []
 
     # 1. Uncalibrated baseline evaluated on selection split
-    uncal_scores = np.clip(raw_sel_arr, 0.0, 1.0)
+    uncal_scores = raw_sel_arr
     uncal_metrics = _evaluate_candidate("uncalibrated", y_sel_arr, uncal_scores, n_bins=n_bins)
     candidate_scores["uncalibrated"] = uncal_scores
     candidates.append(uncal_metrics)

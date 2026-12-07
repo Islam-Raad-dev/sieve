@@ -21,14 +21,19 @@ from app.core.errors import ValidationFailed
 from app.main import create_app
 from app.ml.calibration import (
     DEFAULT_CALIBRATION_BINS,
+    SCORE_TOLERANCE,
     UNCALIBRATED_FALLBACK_LIMITATION,
     ProbabilityCalibrator,
+    _fit_isotonic_calibrator,
+    _fit_platt_calibrator,
+    apply_calibrator,
     attach_calibration_plot,
     build_calibration_plot,
     compute_calibration_curve,
     compute_log_loss,
     fit_and_select_calibrator,
     validate_binary_labels,
+    validate_probability_scores,
 )
 from app.ml.contracts import (
     PreparedSplit,
@@ -1151,3 +1156,93 @@ def test_strict_binary_label_validation_rejects_invalid_inputs(y_invalid):
         compute_metrics(y_invalid, scores, k=2)
     with pytest.raises(ValueError):
         SingleTouchTestEvaluator(np.zeros((4, 1)), y_invalid)
+
+
+# --- Fix 2: reject out-of-range and non-finite scores instead of silent clipping -----
+@pytest.mark.parametrize(
+    "bad_score",
+    [-0.1, 1.1, -1e-8, 1.0 + 1e-8, float("nan"), float("inf"), float("-inf")],
+)
+def test_out_of_range_and_non_finite_scores_rejected_everywhere(bad_score: float):
+    raw_cal, y_cal = _make_miscalibrated_scores(80, seed=31)
+    platt_cal, platt_skip = _fit_platt_calibrator(raw_cal, y_cal, seed=42)
+    iso_cal, iso_skip = _fit_isotonic_calibrator(raw_cal, y_cal)
+    assert platt_cal is not None and platt_skip is None
+    assert iso_cal is not None and iso_skip is None
+
+    bad_batch = np.array([0.2, bad_score, 0.7, 0.8], dtype=np.float64)
+    y_batch = np.array([0, 1, 0, 1], dtype=np.int64)
+    valid_batch = np.array([0.2, 0.5, 0.7, 0.8], dtype=np.float64)
+
+    with pytest.raises(ValueError):
+        validate_probability_scores(bad_batch)
+    with pytest.raises(ValueError):
+        _fit_platt_calibrator(bad_batch, y_batch, seed=42)
+    with pytest.raises(ValueError):
+        _fit_isotonic_calibrator(bad_batch, y_batch)
+    with pytest.raises(ValueError):
+        platt_cal.calibrate(bad_batch)
+    with pytest.raises(ValueError):
+        platt_cal.predict_proba(bad_batch)
+    with pytest.raises(ValueError):
+        iso_cal.calibrate(bad_batch)
+    with pytest.raises(ValueError):
+        iso_cal.predict_proba(bad_batch)
+    with pytest.raises(ValueError):
+        apply_calibrator(bad_batch, platt_cal)
+    with pytest.raises(ValueError):
+        apply_calibrator(bad_batch, iso_cal)
+    with pytest.raises(ValueError):
+        apply_calibrator(bad_batch, None)
+    with pytest.raises(ValueError):
+        fit_and_select_calibrator(bad_batch, y_batch, valid_batch, y_batch, isotonic_min_rows=2)
+    with pytest.raises(ValueError):
+        fit_and_select_calibrator(valid_batch, y_batch, bad_batch, y_batch, isotonic_min_rows=2)
+    with pytest.raises(ValueError):
+        compute_calibration_curve(y_batch, bad_batch, n_bins=4)
+    with pytest.raises(ValueError):
+        compute_log_loss(y_batch, bad_batch)
+    with pytest.raises(ValueError):
+        compute_metrics(y_batch, bad_batch, k=2)
+
+
+def test_score_tolerance_accepts_float_rounding_and_preserves_logit_safety():
+    assert SCORE_TOLERANCE == 1e-9
+
+    raw_cal, y_cal = _make_miscalibrated_scores(120, seed=41)
+    platt_cal, _ = _fit_platt_calibrator(raw_cal, y_cal, seed=42)
+    iso_cal, _ = _fit_isotonic_calibrator(raw_cal, y_cal)
+    assert platt_cal is not None and iso_cal is not None
+
+    near_boundary = np.array([-1e-10, 0.0, 0.5, 1.0, 1.0000000001], dtype=np.float64)
+    y_small = np.array([0, 0, 1, 1, 1], dtype=np.int64)
+
+    clipped = validate_probability_scores(near_boundary)
+    np.testing.assert_array_equal(clipped, np.array([0.0, 0.0, 0.5, 1.0, 1.0], dtype=np.float64))
+
+    uncal = apply_calibrator(near_boundary, None)
+    np.testing.assert_array_equal(uncal, clipped)
+
+    # Empty array still allowed on calibrate / apply_calibrator
+    assert apply_calibrator([], None).shape == (0,)
+    assert platt_cal.calibrate([]).shape == (0,)
+    assert iso_cal.calibrate([]).shape == (0,)
+
+    # Platt (_safe_logits) and isotonic handle boundary values 0.0, 1.0, and 1.0000000001 cleanly
+    platt_out = platt_cal.calibrate(near_boundary)
+    iso_out = iso_cal.calibrate(near_boundary)
+    assert np.all(np.isfinite(platt_out)) and np.all((platt_out >= 0.0) & (platt_out <= 1.0))
+    assert np.all(np.isfinite(iso_out)) and np.all((iso_out >= 0.0) & (iso_out <= 1.0))
+
+    # fit_and_select_calibrator and compute_metrics accept rounding within SCORE_TOLERANCE
+    raw_cal_boundary = raw_cal.copy()
+    raw_cal_boundary[0] = 1.0000000001
+    raw_cal_boundary[1] = -1e-10
+    outcome = fit_and_select_calibrator(
+        raw_cal_boundary, y_cal, near_boundary, y_small, isotonic_min_rows=100, seed=42
+    )
+    assert np.all((outcome.selection_scores >= 0.0) & (outcome.selection_scores <= 1.0))
+
+    metrics = compute_metrics(y_small, near_boundary, k=3)
+    assert metrics.brier is not None and 0.0 <= metrics.brier <= 1.0
+    assert metrics.log_loss is not None and np.isfinite(metrics.log_loss)

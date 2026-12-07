@@ -25,7 +25,12 @@ from sklearn.metrics import (
 )
 
 from app.core.errors import ValidationFailed
-from app.ml.calibration import apply_calibrator, compute_log_loss, validate_binary_labels
+from app.ml.calibration import (
+    apply_calibrator,
+    compute_log_loss,
+    validate_binary_labels,
+    validate_probability_scores,
+)
 from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
 
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
@@ -85,12 +90,10 @@ def compute_metrics(
 ) -> Metrics:
     """Compute deterministic binary-classification metrics for scores in [0, 1]."""
     y = validate_binary_labels(y_true)
-    scores = np.asarray(y_score, dtype=np.float64)
+    scores = validate_probability_scores(y_score, allow_empty=False, name="y_score")
 
-    if scores.ndim != 1 or len(y) != len(scores) or len(scores) == 0:
+    if len(y) != len(scores):
         raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
-    if not np.all(np.isfinite(scores)):
-        raise ValueError("y_score must contain only finite numbers.")
     if k is not None and k < 1:
         raise ValueError("k must be >= 1 when provided.")
 
@@ -106,7 +109,6 @@ def compute_metrics(
         top_indices = np.argsort(-scores, kind="mergesort")[:eff_k]
         precision_at_k = float(np.mean(y[top_indices]))
 
-    clipped_scores = np.clip(scores, 0.0, 1.0)
     return Metrics(
         precision=float(precision_score(y, y_pred, zero_division=0)),
         recall=float(recall_score(y, y_pred, zero_division=0)),
@@ -114,8 +116,8 @@ def compute_metrics(
         roc_auc=roc_auc,
         pr_auc=pr_auc,
         precision_at_k=precision_at_k,
-        brier=float(brier_score_loss(y, clipped_scores)),
-        log_loss=compute_log_loss(y, clipped_scores),
+        brier=float(brier_score_loss(y, scores)),
+        log_loss=compute_log_loss(y, scores),
     )
 
 
