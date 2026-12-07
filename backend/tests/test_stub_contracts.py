@@ -6,7 +6,6 @@ marker cannot be forgotten.
 from __future__ import annotations
 
 import pandas as pd
-import pytest
 
 from app.config.thresholds import get_thresholds
 from app.schemas.common import Severity
@@ -60,7 +59,6 @@ def test_group_split_keeps_accounts_apart():
     assert not valid & test
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="T-030")
 def test_llm_input_never_contains_pii():
     from app.agent.llm_input import build_llm_input
 
