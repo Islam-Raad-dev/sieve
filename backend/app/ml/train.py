@@ -125,14 +125,32 @@ def _fit_and_build_run(
     The test split is intentionally never accessed here; final test evaluation is handled
     once for the selection-set winner via `SingleTouchTestEvaluator`.
     """
-    split = temporary_partition_validation_split(prepared)
-    assert split.X_cal is not None and split.X_sel is not None
-    assert split.y_cal is not None and split.y_sel is not None
+    has_val_partition = (
+        prepared.X_cal is not None
+        and prepared.X_sel is not None
+        and prepared.y_cal is not None
+        and prepared.y_sel is not None
+        and prepared.cal_indices is not None
+        and prepared.sel_indices is not None
+    )
+    if calibrate or has_val_partition:
+        split = temporary_partition_validation_split(prepared)
+        assert split.X_cal is not None and split.X_sel is not None
+        assert split.y_cal is not None and split.y_sel is not None
+        eval_X = split.X_sel
+        eval_y = split.y_sel
+        selection_basis = SELECTION_BASIS
+        eval_split_name = "selection"
+    else:
+        split = prepared
+        eval_X = split.X_valid
+        eval_y = split.y_valid
+        selection_basis = "validation"
+        eval_split_name = "validation"
 
     pipeline = preprocessor.pipeline
     X_train_t = pipeline.fit_transform(split.X_train)
-    X_cal_t = pipeline.transform(split.X_cal)
-    X_sel_t = pipeline.transform(split.X_sel)
+    X_eval_t = pipeline.transform(eval_X)
 
     feature_names_out, feature_groups = extract_feature_metadata(
         pipeline, preprocessor.numeric_columns, preprocessor.categorical_columns
@@ -148,9 +166,8 @@ def _fit_and_build_run(
     if classes != [0, 1] or classes[-1] != 1:
         raise RuntimeError("Positive class must be the last column of predict_proba.")
 
-    raw_cal_scores = model.predict_proba(X_cal_t)[:, -1]
     infer_start = time.perf_counter()
-    raw_sel_scores = model.predict_proba(X_sel_t)[:, -1]
+    raw_eval_scores = model.predict_proba(X_eval_t)[:, -1]
     inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
     resolved_run_id = run_id or new_run_id(model_name)
@@ -159,15 +176,18 @@ def _fit_and_build_run(
     calibration_method: CalibrationMethod = "uncalibrated"
     calibrator: ProbabilityCalibrator | None = None
     calibration_report: CalibrationReport | None = None
-    sel_scores = raw_sel_scores
+    eval_scores = raw_eval_scores
     cal_warnings: list[str] = []
 
     if calibrate:
+        assert split.X_cal is not None and split.y_cal is not None
+        X_cal_t = pipeline.transform(split.X_cal)
+        raw_cal_scores = model.predict_proba(X_cal_t)[:, -1]
         cal_outcome = fit_and_select_calibrator(
             raw_cal_scores,
             split.y_cal,
-            raw_sel_scores,
-            split.y_sel,
+            raw_eval_scores,
+            eval_y,
             isotonic_min_rows=isotonic_min_rows,
             seed=split.seed,
             run_id=resolved_run_id,
@@ -176,20 +196,20 @@ def _fit_and_build_run(
         calibration_method = cal_outcome.selected_method
         calibrator = cal_outcome.calibrator
         calibration_report = cal_outcome.report
-        sel_scores = cal_outcome.selection_scores
+        eval_scores = cal_outcome.selection_scores
         cal_warnings.extend(cal_outcome.report.warnings)
         if cal_outcome.limitation_note:
             cal_warnings.append(cal_outcome.limitation_note)
         if calibrator is not None:
             infer_start = time.perf_counter()
-            apply_calibrator(model.predict_proba(X_sel_t)[:, -1], calibrator)
+            apply_calibrator(model.predict_proba(X_eval_t)[:, -1], calibrator)
             inference_time_s = max(0.0, time.perf_counter() - infer_start)
 
-    validation_metrics = compute_metrics(split.y_sel, sel_scores, k=k)
+    validation_metrics = compute_metrics(eval_y, eval_scores, k=k)
 
     all_warnings: list[str] = []
     _append_unique(all_warnings, list(split.warnings))
-    clamp_warn = k_clamp_warning(k, len(split.y_sel), "selection")
+    clamp_warn = k_clamp_warning(k, len(eval_y), eval_split_name)
     if clamp_warn:
         _append_unique(all_warnings, [clamp_warn])
     _append_unique(all_warnings, cal_warnings)
@@ -231,7 +251,7 @@ def _fit_and_build_run(
         calibration=calibration_report,
         hyperparameters=hyperparameters,
         primary_metric=primary_metric,
-        selection_basis=SELECTION_BASIS,
+        selection_basis=selection_basis,
         selected_for_test=False,
         test_evaluation_count=0,
         validation_metrics=validation_metrics,

@@ -1446,3 +1446,90 @@ def test_load_calibrator_rejects_path_outside_session_root(store, tmp_path):
     cal_path.symlink_to(sibling_cal)
     with pytest.raises(SessionCorrupted):
         load_calibrator(store, session_id, run_id)
+
+
+@pytest.mark.parametrize("strategy", ["group", "chronological"])
+def test_unpartitioned_group_and_time_splits_allowed_without_calibration_and_rejected_with_it(
+    strategy: str,
+):
+    if strategy == "group":
+        df = _build_grouped_leads_df(n_groups=12, rows_per_group=5, seed=71)
+        full = temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["pages_visited", "lead_source"],
+            seed=42,
+            group_column="account_id",
+        )
+    else:
+        df = _build_chronological_leads_df(80, seed=73, with_ties=False)
+        full = temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["pages_visited", "lead_source"],
+            seed=42,
+            time_column="created_at",
+        )
+
+    # Simulate an unpartitioned A2 PreparedSplit (X_cal/X_sel omitted) with guarded test split
+    unpartitioned = PreparedSplit(
+        X_train=full.X_train,
+        X_valid=full.X_valid,
+        X_test=_ForbiddenTestSplit(),  # type: ignore[arg-type]
+        y_train=full.y_train,
+        y_valid=full.y_valid,
+        y_test=_ForbiddenTestSplit(),  # type: ignore[arg-type]
+        train_indices=full.train_indices,
+        valid_indices=full.valid_indices,
+        test_indices=full.test_indices,
+        split_strategy=full.split_strategy,
+        split_class_balance={
+            k: v for k, v in full.split_class_balance.items() if k in {"train", "valid", "test"}
+        },
+        input_columns=full.input_columns,
+        input_dtypes=full.input_dtypes,
+        excluded_columns=full.excluded_columns,
+        numeric_columns=full.numeric_columns,
+        categorical_columns=full.categorical_columns,
+        target_column=full.target_column,
+        positive_label=full.positive_label,
+        classes=full.classes,
+        seed=full.seed,
+        warnings=full.warnings,
+    )
+    fp = DatasetFingerprint(sha256="c" * 64, rows=len(df), columns=df.shape[1])
+
+    # Uncalibrated training works directly on X_valid without requiring an inner cal/sel partition
+    uncal_run = train_logistic_regression_run(
+        unpartitioned,
+        temporary_build_preprocessor(
+            "logistic_regression", full.numeric_columns, full.categorical_columns
+        ),
+        dataset=fp,
+        prediction_moment="before call",
+        primary_metric="pr_auc",
+        k=5,
+        run_id=f"run_lr_unpart_{strategy[:4]}",
+        calibrate=False,
+    )
+    assert uncal_run.calibrator is None
+    assert uncal_run.metadata.score_type == "relative"
+    assert uncal_run.experiment_record.selection_basis == "validation"
+    assert uncal_run.experiment_record.test_metrics is None
+
+    # Calibrated training still refuses an unpartitioned group/chronological split (no leakage)
+    with pytest.raises(ValidationFailed):
+        train_logistic_regression_run(
+            unpartitioned,
+            temporary_build_preprocessor(
+                "logistic_regression", full.numeric_columns, full.categorical_columns
+            ),
+            dataset=fp,
+            prediction_moment="before call",
+            primary_metric="pr_auc",
+            k=5,
+            run_id=f"run_lr_calfail_{strategy[:3]}",
+            calibrate=True,
+        )
