@@ -10,15 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import stat
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import joblib
 import numpy as np
 import pandas as pd
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
@@ -39,19 +39,23 @@ from app.ml.contracts import (
 )
 from app.ml.storage import (
     CALIBRATOR_FILENAME,
+    EVALUATION_FILENAME,
     EXPERIMENT_RECORD_FILENAME,
     METADATA_FILENAME,
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
-    list_run_ids,
+    load_evaluation_record,
     validate_run_id,
 )
 from app.schemas.experiment import ExperimentRecord
+from app.schemas.workflow import ModelName, PrimaryMetric
 
 # Reader compatibility is independent of the version the trainer currently writes.
 SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "xgboost": "1.0"}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
+INVALID_SELECTION = "The saved model selection is damaged or inconsistent."
+MISSING_SELECTED_RUN = "The saved model selection references a missing training run."
 
 
 @dataclass(frozen=True)
@@ -256,44 +260,154 @@ def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata)
     _validate_transformed_features(pipeline, metadata)
 
 
-def select_run_id(store: SessionStore, session_id: str) -> str:
-    """Pick the run to use: the latest valid run by experiment timestamp.
+class _EvaluationModel(BaseModel):
+    model_name: ModelName
+    status: Literal["ok", "skipped"]
+    run_id: str | None
 
-    [ASSUMPTION] until T-023 defines the selected model (open question Q1). Runs whose record is
-    missing or damaged (for example a crash while saving) are skipped.
-    """
+
+class _EvaluationSelection(BaseModel):
+    """Fields from A3's v1 evaluation used to resolve the published run."""
+
+    schema_version: int
+    selection_basis: Literal["validation"]
+    selected_run_id: str | None
+    selected_model: ModelName | None
+    run_ids: list[str]
+    models: list[_EvaluationModel]
+    seed: int
+    primary_metric: str
+    split_strategy: str
+    test_evaluation_count: int
+
+
+def _read_selection(store: SessionStore, session_id: str) -> _EvaluationSelection:
+    try:
+        selection = _EvaluationSelection.model_validate(
+            load_evaluation_record(store, session_id), strict=True
+        )
+        PrimaryMetric(selection.primary_metric)
+        for run_id in selection.run_ids:
+            validate_run_id(run_id)
+    except (
+        SessionCorrupted,
+        InvalidSessionId,
+        ValidationFailed,
+        OSError,
+        RuntimeError,
+        ValueError,
+    ):
+        raise SessionCorrupted(INVALID_SELECTION) from None
+
+    successful = [entry for entry in selection.models if entry.status == "ok"]
+    models_by_run = {entry.run_id: entry.model_name for entry in successful}
+    if (
+        selection.schema_version != 1
+        or not selection.models
+        or any(entry.run_id is not None for entry in selection.models if entry.status == "skipped")
+        or len(models_by_run) != len(successful)
+        or len(set(selection.run_ids)) != len(selection.run_ids)
+        or models_by_run.keys() != set(selection.run_ids)
+    ):
+        raise SessionCorrupted(INVALID_SELECTION)
+
+    chosen = selection.selected_run_id
+    if chosen is None and selection.selected_model is None:
+        if selection.run_ids or selection.test_evaluation_count != 0:
+            raise SessionCorrupted(INVALID_SELECTION)
+        raise ValidationFailed(
+            "No model was selected by the latest training job. Train a supported model first."
+        )
+    if (
+        chosen not in models_by_run
+        or selection.selected_model != models_by_run[chosen]
+        or selection.test_evaluation_count != 1
+    ):
+        raise SessionCorrupted(INVALID_SELECTION)
+    return selection
+
+
+def _legacy_run_id(runs_dir: Path) -> str:
+    try:
+        directories = [path.name for path in runs_dir.iterdir() if path.is_dir()]
+    except FileNotFoundError:
+        directories = []
+    except OSError:
+        raise SessionCorrupted("This session's training runs could not be read.") from None
+    if not directories:
+        raise ValidationFailed("No trained model was found. Train a model first.")
+    if len(directories) > 1:
+        raise ValidationFailed(
+            "No selected model is recorded for this session. Retrain or provide a run ID."
+        )
+    try:
+        return validate_run_id(directories[0])
+    except ValidationFailed:
+        raise SessionCorrupted("This session has an invalid training run directory.") from None
+
+
+def _resolve_implicit_run(
+    store: SessionStore, session_id: str
+) -> tuple[str, ExperimentRecord | None]:
     _check_session(store, session_id)
     try:
-        run_ids = list_run_ids(store, session_id)
-    except (InvalidSessionId, SessionCorrupted, OSError, RuntimeError):
-        raise SessionCorrupted("This session's training runs could not be read.") from None
-    candidates: list[tuple[datetime, str]] = []
-    for run_id in run_ids:
+        runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
         try:
-            record = _read_record(_run_path(store, session_id, run_id, EXPERIMENT_RECORD_FILENAME))
-        except SessionCorrupted:
-            continue
-        candidates.append((record.timestamp, run_id))
-    if not candidates:
-        raise ValidationFailed("No trained model was found. Train a model first.")
-    return max(candidates)[1]
+            mode = (runs_dir / EVALUATION_FILENAME).lstat().st_mode
+        except FileNotFoundError:
+            mode = None
+    except (InvalidSessionId, OSError, RuntimeError):
+        raise SessionCorrupted(INVALID_SELECTION) from None
+    if mode is None:
+        return _legacy_run_id(runs_dir), None
+    if not stat.S_ISREG(mode):
+        raise SessionCorrupted(INVALID_SELECTION)
+
+    selection = _read_selection(store, session_id)
+    chosen = validate_run_id(selection.selected_run_id)
+    if not _run_path(store, session_id, chosen).is_dir():
+        raise SessionCorrupted(MISSING_SELECTED_RUN)
+    record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
+    if (
+        record.run_id != chosen
+        or record.model_name != selection.selected_model
+        or record.seed != selection.seed
+        or record.primary_metric != selection.primary_metric
+        or record.split_strategy != selection.split_strategy
+        or record.selection_basis != selection.selection_basis
+        or not record.selected_for_test
+        or record.test_evaluation_count != selection.test_evaluation_count
+        or record.test_metrics is None
+    ):
+        raise SessionCorrupted(INVALID_SELECTION)
+    return chosen, record
+
+
+def select_run_id(store: SessionStore, session_id: str) -> str:
+    """Resolve the last published selection or a single legacy run."""
+    chosen, _ = _resolve_implicit_run(store, session_id)
+    return chosen
 
 
 def load_run(
     store: SessionStore, session_id: str, run_id: str | None = None
 ) -> tuple[RunBundle, ExperimentRecord]:
-    """Load one run (the latest one when `run_id` is None) with its experiment record."""
+    """Load the explicit or implicitly resolved run with its experiment record."""
+    record = None
     if run_id is None:
-        chosen = select_run_id(store, session_id)
+        chosen, record = _resolve_implicit_run(store, session_id)
     else:
         _check_session(store, session_id)
         chosen = validate_run_id(run_id)
     run_dir = _run_path(store, session_id, chosen)
     if not run_dir.is_dir():
+        if record is not None:
+            raise SessionCorrupted(MISSING_SELECTED_RUN)
         raise ValidationFailed("This training run does not exist.")
 
     metadata = _read_metadata(_run_path(store, session_id, chosen, METADATA_FILENAME))
-    record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
+    if record is None:
+        record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
     _validate_records(chosen, metadata, record)
 
     calibrator_path = _run_path(store, session_id, chosen, CALIBRATOR_FILENAME)

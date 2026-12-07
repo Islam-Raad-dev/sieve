@@ -137,6 +137,21 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
   balance. Exact original row identity requires persisted indices or stable row references.
 
+### Run resolution
+
+- An explicit run ID bypasses `runs/evaluation.json` and uses the existing artifact validation.
+  Otherwise, the shared loader uses the last published A3 selection. It checks the v1 winner,
+  cohort, and experiment record before loading binary artifacts. Invalid selections and
+  valid all-skipped evaluations stop implicit resolution.
+- If the evaluation file is absent, a single run directory can be used after normal artifact
+  validation. Multiple directories, including incomplete ones, require an explicit run ID or
+  retraining. A complete singleton from an interrupted first job can be indistinguishable from
+  a genuine legacy singleton.
+- An in-progress job leaves the previous published selection in effect. Concurrent jobs may
+  publish in a different order from their start times. Model Comparison still applies its own
+  legacy fallback when the evaluation file is absent, so it can display a winner for a legacy
+  session that requires explicit selection for A4.
+
 ### Scoring
 
 - New leads must supply the saved model's required input columns. The service uses the fitted
@@ -193,8 +208,8 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 
 - A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
   production split persistence, and A4 still needs to consume the saved positions for SHAP.
-- A4 needs XGBoost TreeExplainer support, a calibration artifact and inference contract from
-  T-022, and an agreed selected-run policy to replace the temporary latest-run assumption.
+- A4 needs XGBoost TreeExplainer support and a calibration artifact and inference contract
+  from T-022.
 - Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
@@ -328,7 +343,7 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - **Next step** Resolve the selected run before wiring default scoring. Coordinate A2 saved
   validation rows before XGBoost SHAP integration. T-027 remains `IN_PROGRESS`.
 
-## Last session - A4 XGBoost explanation guard (T-025, Step 5.1-C)
+## A4 XGBoost explanation guard (T-025, Step 5.1-C)
 
 - **Date / branch** 2026-12-07, `kareem.dev` at `54c28d9`.
 - **Done** Both explanation entry points reject a loaded XGBoost run with `ValidationFailed`
@@ -342,6 +357,22 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   `TASKS.md`, `CHANGELOG.md`, and this handoff.
 - **Next step** The Step 5.1 changes are ready for manual commit. T-025 and T-027 remain
   `IN_PROGRESS`, with XGBoost SHAP and integration still pending.
+
+## Last session - A4 selected-run resolver (T-025, T-027, Step 5.2-B)
+
+- **Date / branch** 2026-12-07, `kareem.dev` at `4181b9c`.
+- **Done** The shared loader resolves A3's published validation winner for implicit scoring
+  and explanations while preserving explicit run IDs and the legacy singleton policy above.
+  Production training tests covered LR and XGBoost winners, a newer unselected run of the
+  opposite type, and replacement by a newly published cohort.
+- **Verification** Windows base Python 3.13.3 with pinned XGBoost 3.2.0. Focused resolver
+  tests had 47 passed, A4 had 171 passed, A3 training/evaluation/comparison had 43 passed,
+  and the full backend had 547 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings.
+  The full suite gained 45 passing cases over Step 5.1. Ruff and `pip check` passed.
+- **Files** `backend/app/scoring/loader.py`, `backend/tests/test_a4_scoring_and_explain.py`,
+  `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** The resolver is ready for manual review and commit. T-025 and T-027 remain
+  `IN_PROGRESS`. The open integration work is listed above.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

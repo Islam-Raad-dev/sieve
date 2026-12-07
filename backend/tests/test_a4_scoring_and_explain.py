@@ -29,6 +29,8 @@ from app.explain.shap_explain import (
     global_importance,
     local_contributions,
 )
+from app.ml.storage import EVALUATION_FILENAME, RUNS_DIRNAME, load_evaluation_record
+from app.ml.train import train_models_job
 from app.schemas.common import Severity
 from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
 from app.scoring.loader import load_run, rebuild_split, select_run_id
@@ -333,15 +335,310 @@ def test_loader_preserves_session_and_run_id_validation(store, session_id, run):
         load_run(store, session_id, "")
 
 
-def test_latest_run_is_selected(store, session_id):
-    build_model_run(store, session_id, run_id="run_lr_older00001")
-    build_model_run(store, session_id, run_id="run_lr_newer00001")
-    assert select_run_id(store, session_id) == "run_lr_newer00001"
+@pytest.mark.parametrize("partial", [False, True], ids=["two-complete", "one-partial"])
+def test_legacy_multiple_runs_require_explicit_selection(store, session_id, run, partial):
+    other_id = "run_lr_other00001"
+    if partial:
+        (run.run_dir.parent / other_id).mkdir()
+    else:
+        build_model_run(store, session_id, run_id=other_id)
+    with pytest.raises(ValidationFailed, match="Retrain or provide a run ID"):
+        load_run(store, session_id)
+    assert load_run(store, session_id, run.run_id)[1].run_id == run.run_id
 
 
 def test_no_run_gives_a_clear_error(store, session_id):
-    with pytest.raises(ValidationFailed):
+    with pytest.raises(ValidationFailed, match="No trained model was found"):
         load_run(store, session_id)
+
+
+def test_legacy_singleton_loads_with_normal_validation(store, session_id, run):
+    assert select_run_id(store, session_id) == run.run_id
+    assert load_run(store, session_id)[1].run_id == run.run_id
+
+
+def test_legacy_partial_singleton_reports_artifact_error(store, session_id):
+    partial = store.resolve_in_session(session_id, RUNS_DIRNAME, "run_lr_partial123")
+    partial.mkdir(parents=True)
+    with pytest.raises(SessionCorrupted, match="run metadata file is damaged"):
+        load_run(store, session_id)
+
+
+def _publish_training_selection(store, session_id, *model_names):
+    session = store.load(session_id)
+    config = SessionConfigResponse(
+        session_id=session_id,
+        updated_at=session.created_at,
+        target_column="converted",
+        positive_label="1",
+        prediction_moment="before first demo",
+        confirmed_features=["industry", "lead_source", "company_size", "noise"],
+    )
+    store.save_metadata(session.model_copy(update={"config": config.model_dump(mode="json")}))
+    train_models_job(
+        {"session_id": session_id, "models": list(model_names), "seed": 42},
+        lambda *_: None,
+        store=store,
+    )
+    return load_evaluation_record(store, session_id)
+
+
+@pytest.fixture
+def authoritative_selection(store, session_id, run):
+    """A production summary with a valid alternate run from outside its cohort."""
+    data = _publish_training_selection(store, session_id, "logistic_regression")
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
+    assert load_run(store, session_id, run.run_id)[1].run_id == run.run_id
+    return path, data
+
+
+def test_authoritative_retraining_resolves_new_published_cohort(store, session_id):
+    previous = _publish_training_selection(store, session_id, "logistic_regression")
+    assert select_run_id(store, session_id) == previous["selected_run_id"]
+
+    updated = _publish_training_selection(store, session_id, "logistic_regression", "xgboost")
+    assert len(updated["run_ids"]) == 2
+    assert previous["selected_run_id"] not in updated["run_ids"]
+    assert select_run_id(store, session_id) == updated["selected_run_id"]
+    assert load_run(store, session_id)[1].run_id == updated["selected_run_id"]
+
+
+@pytest.mark.parametrize(
+    ("selected_model", "other_model"),
+    [("logistic_regression", "xgboost"), ("xgboost", "logistic_regression")],
+)
+def test_authoritative_older_run_controls_scoring_and_explanations(
+    store, session_id, selected_model, other_model
+):
+    selection = _publish_training_selection(store, session_id, selected_model)
+    selected_id = selection["selected_run_id"]
+    other = build_model_run(
+        store, session_id, model_name=other_model, run_id="run_newer_unselected"
+    )
+    assert selection["selected_model"] == selected_model
+    assert selection["run_ids"] == [selected_id]
+    assert select_run_id(store, session_id) == selected_id
+    _, selected_record = load_run(store, session_id, selected_id)
+    _, other_record = load_run(store, session_id, other.run_id)
+    assert selected_record.timestamp < other_record.timestamp
+
+    scored = score_leads(store, session_id, new_leads(8))
+    assert scored.model_name == selected_model
+    assert scored.model_version == f"{selected_id} (v1.0)"
+    assert scored.score_kind == "relative_score"
+    if selected_model == "xgboost":
+        assert [finding.code for finding in scored.warnings] == ["TOP_FACTORS_UNAVAILABLE"]
+        with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
+            explain_global(store, session_id)
+        with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
+            explain_local(store, session_id, 0)
+    else:
+        assert explain_global(store, session_id).model_dump() == explain_global(
+            store, session_id, run_id=selected_id
+        ).model_dump()
+        assert explain_local(store, session_id, 0) == explain_local(
+            store, session_id, 0, run_id=selected_id
+        )
+
+
+@pytest.mark.parametrize("evaluation", ["valid", "missing", "corrupt"])
+def test_authoritative_evaluation_does_not_affect_explicit_override(
+    store, session_id, run, authoritative_selection, evaluation, monkeypatch
+):
+    path, data = authoritative_selection
+    assert data["selected_run_id"] != run.run_id
+    if evaluation == "missing":
+        path.unlink()
+    elif evaluation == "corrupt":
+        path.write_bytes(b"{")
+    read_evaluation = Mock()
+    monkeypatch.setattr("app.scoring.loader.load_evaluation_record", read_evaluation)
+
+    assert load_run(store, session_id, run.run_id)[1].run_id == run.run_id
+    assert score_leads(store, session_id, new_leads(4), run_id=run.run_id).model_version == (
+        f"{run.run_id} (v1.0)"
+    )
+    read_evaluation.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"{", id="invalid-json"),
+        pytest.param(b'{"private-sentinel":"\xff"}', id="invalid-utf8"),
+        pytest.param(b"[]", id="non-object"),
+        pytest.param(None, id="directory-at-evaluation-path"),
+    ],
+)
+def test_authoritative_malformed_evaluation_never_falls_back(
+    store, session_id, authoritative_selection, monkeypatch, content
+):
+    path, _ = authoritative_selection
+    if content is None:
+        path.unlink()
+        path.mkdir()
+    else:
+        path.write_bytes(content)
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+
+    with pytest.raises(SessionCorrupted, match="saved model selection is damaged") as error:
+        load_run(store, session_id)
+    load_binary.assert_not_called()
+    assert "private-sentinel" not in str(error.value)
+
+
+def test_authoritative_unreadable_evaluation_never_falls_back(
+    store, session_id, authoritative_selection, monkeypatch
+):
+    read_evaluation = Mock(side_effect=PermissionError("private-sentinel"))
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.load_evaluation_record", read_evaluation)
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+    with pytest.raises(SessionCorrupted, match="saved model selection is damaged") as error:
+        load_run(store, session_id)
+    read_evaluation.assert_called_once_with(store, session_id)
+    load_binary.assert_not_called()
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda data: data.pop("selected_run_id"), id="missing-selected-id"),
+        pytest.param(lambda data: data.pop("selected_model"), id="missing-selected-model"),
+        pytest.param(lambda data: data.update(schema_version=True), id="boolean-version"),
+        pytest.param(lambda data: data.update(schema_version=2), id="unsupported-version"),
+        pytest.param(lambda data: data.update(test_evaluation_count=True), id="boolean-count"),
+        pytest.param(lambda data: data.update(seed=True), id="boolean-seed"),
+        pytest.param(lambda data: data.update(seed="42"), id="string-seed"),
+        pytest.param(lambda data: data.update(selected_run_id=17), id="non-string-id"),
+        pytest.param(lambda data: data.update(selected_run_id="../private"), id="unsafe-id"),
+        pytest.param(
+            lambda data: data.update(
+                selected_run_id="../private",
+                run_ids=["../private"],
+                models=[dict(data["models"][0], run_id="../private")],
+            ),
+            id="unsafe-id-throughout-cohort",
+        ),
+        pytest.param(lambda data: data.update(selected_run_id=None), id="null-id-with-winner"),
+        pytest.param(lambda data: data.update(selected_model=None), id="null-model-with-winner"),
+        pytest.param(lambda data: data.update(selection_basis="test"), id="wrong-basis"),
+        pytest.param(lambda data: data.update(primary_metric="__unknown"), id="invalid-metric"),
+        pytest.param(lambda data: data.update(primary_metric="roc_auc"), id="metric-mismatch"),
+        pytest.param(lambda data: data.update(seed=43), id="seed-mismatch"),
+        pytest.param(lambda data: data.update(split_strategy="group"), id="split-mismatch"),
+        pytest.param(lambda data: data.update(run_ids=[]), id="missing-cohort-member"),
+        pytest.param(
+            lambda data: data["run_ids"].extend(data["run_ids"]), id="duplicate-cohort-id"
+        ),
+        pytest.param(lambda data: data["models"].extend(data["models"]), id="duplicate-model-id"),
+        pytest.param(
+            lambda data: data.update(selected_model="xgboost"), id="winner-model-mismatch"
+        ),
+    ],
+)
+def test_authoritative_invalid_fields_are_rejected_before_joblib(
+    store, session_id, authoritative_selection, monkeypatch, change
+):
+    path, data = authoritative_selection
+    change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+
+    with pytest.raises(SessionCorrupted, match="saved model selection is damaged"):
+        load_run(store, session_id)
+    load_binary.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("wrong_record_model", "saved model selection is damaged"),
+        ("not_winner", "saved model selection is damaged"),
+        ("wrong_test_count", "saved model selection is damaged"),
+        ("missing_test_metrics", "saved model selection is damaged"),
+        ("unsupported_model", "saved model version is unsupported"),
+        ("calibrated_score", "saved score type is unsupported"),
+    ],
+)
+def test_authoritative_selected_record_is_validated_before_joblib(
+    store, session_id, authoritative_selection, monkeypatch, fault, message
+):
+    path, data = authoritative_selection
+    run_dir = path.parent / data["selected_run_id"]
+    record_path = run_dir / "experiment_record.json"
+    metadata_path = run_dir / "metadata.json"
+    record = json.loads(record_path.read_bytes())
+    metadata = json.loads(metadata_path.read_bytes())
+    if fault == "wrong_record_model":
+        record["model_name"] = "xgboost"
+    elif fault == "not_winner":
+        record["selected_for_test"] = False
+    elif fault == "wrong_test_count":
+        record["test_evaluation_count"] = 0
+    elif fault == "missing_test_metrics":
+        record["test_metrics"] = None
+    elif fault == "unsupported_model":
+        record["model_name"] = metadata["model_type"] = data["selected_model"] = "tabpfn"
+        data["models"][0]["model_name"] = "tabpfn"
+    else:
+        record["score_type"] = metadata["score_type"] = "calibrated"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+    with pytest.raises(SessionCorrupted, match=message):
+        load_run(store, session_id)
+    load_binary.assert_not_called()
+
+
+def test_authoritative_missing_run_never_falls_back(
+    store, session_id, authoritative_selection, run, monkeypatch
+):
+    path, data = authoritative_selection
+    missing_id = "run_lr_missing123"
+    assert missing_id != run.run_id
+    data["selected_run_id"] = missing_id
+    data["run_ids"] = [missing_id]
+    data["models"][0]["run_id"] = missing_id
+    path.write_text(json.dumps(data), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+    with pytest.raises(SessionCorrupted, match="selection references a missing training run"):
+        load_run(store, session_id)
+    load_binary.assert_not_called()
+
+
+def test_authoritative_corrupt_binary_never_falls_back(store, session_id, authoritative_selection):
+    path, data = authoritative_selection
+    (path.parent / data["selected_run_id"] / "model.joblib").write_bytes(b"not a saved model")
+    with pytest.raises(SessionCorrupted, match="unreadable model or pipeline"):
+        load_run(store, session_id)
+
+
+@pytest.mark.parametrize("inconsistent", [False, True], ids=["all-skipped", "inconsistent"])
+def test_authoritative_all_skipped_never_selects_an_older_run(store, session_id, run, inconsistent):
+    data = _publish_training_selection(store, session_id, "tabpfn")
+    assert data["selected_run_id"] is None
+    assert data["selected_model"] is None
+    assert data["run_ids"] == []
+    assert data["models"][0]["status"] == "skipped"
+    if inconsistent:
+        data["test_evaluation_count"] = 1
+        path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(SessionCorrupted, match="saved model selection is damaged"):
+            load_run(store, session_id)
+    else:
+        with pytest.raises(
+            ValidationFailed, match="No model was selected by the latest training job"
+        ):
+            load_run(store, session_id)
+    assert load_run(store, session_id, run.run_id)[1].run_id == run.run_id
 
 
 def test_rebuilt_split_matches_training_split(store, session_id, run):
@@ -620,7 +917,7 @@ def test_xgboost_saved_run_scores_match_direct_inference(
     )
     if "company_size" in features and "industry" in features:
         later_run = build_model_run(store, session_id, positive_label="won", features=features)
-        assert select_run_id(store, session_id) == later_run.run_id
+        assert load_run(store, session_id, later_run.run_id)[1].run_id == later_run.run_id
 
     bundle, record = load_run(store, session_id, run.run_id)
     assert bundle.metadata.input_columns == features
