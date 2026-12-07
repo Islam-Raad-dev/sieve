@@ -3,24 +3,24 @@
 <title>Sieve Project Map</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Schibsted+Grotesk:wght@600;700;800&display=swap">
 <style>
-/* Layout: a wide, pannable left-to-right flowchart (the sieve the data passes through); one detail panel; more views behind tabs. */
+/* Layout: progress first, then six tabs. The flowchart runs in three rows so it fits the page; details open in a drawer beside it. */
 :root {
   --bg: #f3f5f7; --surface: #ffffff; --ink: #142029; --muted: #5d6a77; --line: #d2d9e1; --edge: #6d7a87; --hover: #eef4f6;
   --accent: #0d6977; --accent-soft: #dff0f2; --on-accent: #ffffff;
-  --done: #1c7a4a; --review: #2b5cb0; --progress: #a86400; --todo: #8a95a1; --stop: #b8281f;
+  --done: #1c7a4a; --review: #2b5cb0; --progress: #a86400; --todo: #63707d; --stop: #b8281f;
   --mentor: #c0281f; --change: #b06a00; --suggest: #6a4dba;
   --band1: #e4eff7; --band2: #e9eef9; --band3: #f6ece3; --band4: #eaf3ea; --band5: #f2eaf6;
   --a1: #2f6fb0; --a2: #b0612f; --a3: #2f8a4f; --a4: #8a3fa6; --a5: #0d6977; --a6: #6b6f78;
-  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --display: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
   --body: "Inter", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0d1318; --surface: #151e26; --ink: #e4ebf1; --muted: #97a5b2; --line: #2b3843; --edge: #8a98a5; --hover: #1c2a34;
   --accent: #55b8c5; --accent-soft: #143238; --on-accent: #0d1318;
-  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #7f8b97; --stop: #ff7064;
+  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #9aa7b3; --stop: #ff7064;
   --mentor: #ff7064; --change: #f2a945; --suggest: #b39cff;
   --band1: #142330; --band2: #161f33; --band3: #2a1f17; --band4: #15281b; --band5: #241a2b;
   --a1: #6fa6e0; --a2: #e0955f; --a3: #5fc283; --a4: #c486dc; --a5: #55b8c5; --a6: #a3a8b2;
@@ -28,7 +28,7 @@
 :root[data-theme="dark"] {
   --bg: #0d1318; --surface: #151e26; --ink: #e4ebf1; --muted: #97a5b2; --line: #2b3843; --edge: #8a98a5; --hover: #1c2a34;
   --accent: #55b8c5; --accent-soft: #143238; --on-accent: #0d1318;
-  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #7f8b97; --stop: #ff7064;
+  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #9aa7b3; --stop: #ff7064;
   --mentor: #ff7064; --change: #f2a945; --suggest: #b39cff;
   --band1: #142330; --band2: #161f33; --band3: #2a1f17; --band4: #15281b; --band5: #241a2b;
   --a1: #6fa6e0; --a2: #e0955f; --a3: #5fc283; --a4: #c486dc; --a5: #55b8c5; --a6: #a3a8b2;
@@ -221,15 +221,93 @@ summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .two h4 { margin: 0 0 4px; font-size: 13px; } .two ul { margin: 0; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }
 .clist { display: grid; gap: 10px; }
 footer { font-size: 12.5px; color: var(--muted); }
+
+/* ---- presentation layer ---- */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: end; gap: 12px 40px; }
+h1 { letter-spacing: -0.02em; } h2 { font-size: 21px; }
+.eyebrow { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.strip { display: grid; gap: 8px; }
+.strip .bar { height: 14px; }
+.strip .nums { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; align-items: baseline; }
+.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); scrollbar-width: none; }
+.tabs button { padding: 12px 14px; } .tabs button:hover { color: var(--ink); }
+.lead { font-size: 16px; color: var(--muted); max-width: 75ch; }
+.chip { text-transform: none; letter-spacing: 0; font-size: 12.5px; border: 0; padding: 6px 10px; background: color-mix(in srgb, currentColor 13%, transparent); white-space: nowrap; }
+.now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.now .ov { border: 0; border-radius: 0; padding: 16px 18px; gap: 4px; align-content: start; font-size: 14px; }
+.now .ov + .ov { border-left: 1px solid var(--line); }
+.now .ov b, .now .ov.stop b { font-size: 16.5px; }
+.ov b { font-size: 18px; }
+.flowbar { justify-content: space-between; gap: 10px 20px; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key i { width: 20px; height: 14px; border-radius: 3px; border: 2.5px solid; }
+.key .todo { border-style: dashed; }
+.chart svg { width: 100%; min-width: 1040px; height: auto; }
+.chart.fit svg { min-width: 0; }
+@media (min-width: 1074px) { #t-fit, .small { display: none; } .chart { cursor: default; } }
+.st-done .shape { fill: color-mix(in srgb, var(--done) 11%, var(--surface)); }
+.st-review .shape { fill: color-mix(in srgb, var(--review) 11%, var(--surface)); }
+.st-progress .shape { fill: color-mix(in srgb, var(--progress) 12%, var(--surface)); }
+.node:hover .shape { fill: var(--accent-soft); }
+.node.selected .shape { fill: var(--accent-soft); stroke: var(--accent); }
+.bandlabel { font-size: 15px; }
+details.more { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+details.more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+details.more svg { margin-top: 10px; }
+.drawer { position: fixed; z-index: 20; top: 0; bottom: 0; right: 0; width: min(400px, 100%); background: var(--surface); border-left: 1px solid var(--line); box-shadow: 0 0 40px rgb(0 0 0 / .22); overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(22px, env(safe-area-inset-right, 0px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(22px, env(safe-area-inset-left, 0px)); }
+.drawer.left { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); }
+.drawer .panel { border: 0; border-radius: 0; padding: 0; background: none; }
+.drawer .x { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+@media (max-width: 700px) { .drawer, .drawer.left { top: auto; left: 0; right: 0; width: 100%; max-height: 60%; border: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; padding-top: 14px; } }
+/* team */
+.person { padding: 16px 18px; gap: 10px; }
+.person .nm { font-size: 19px; }
+.person .facts > span { padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, currentColor 11%, transparent); }
+.person .last { border-top: 1px solid var(--line); padding-top: 10px; }
+.pinfo { background: var(--accent-soft); border-radius: 10px; padding: 14px 18px; display: flex; gap: 12px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.pinfo p { flex: 1 1 320px; max-width: 85ch; } .pinfo div { display: flex; gap: 8px; flex-wrap: wrap; }
+.dlist { gap: 0; } .dlist li { padding: 0; } .dlist li.empty { padding: 12px 0; }
+.dlist summary { cursor: pointer; padding: 11px 0; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; list-style: none; }
+.dlist summary::-webkit-details-marker { display: none; }
+.dlist summary span:last-child { font-weight: 500; color: var(--muted); white-space: nowrap; }
+.dlist summary span:last-child::after { content: " +"; } .dlist details[open] summary span:last-child::after { content: " −"; }
+.dlist p { padding: 0 0 10px; color: var(--muted); }
+.who { font: 600 12px/1 var(--body); display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.who i { width: 9px; height: 9px; border-radius: 3px; }
+details.task:hover { border-color: var(--muted); }
+details.task summary > .ttl { font-weight: 500; }
+.col .pill { justify-self: start; }
+/* comments */
+.ask { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.ask p { max-width: 80ch; } .ask h4 { margin: 0; font-size: 13.5px; color: var(--accent); }
+.meas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.meas li { background: var(--bg); border-radius: 8px; padding: 12px 14px; } .meas b { display: block; font-size: 15px; }
+details.cmt { display: block; padding: 0; }
+details.cmt summary { cursor: pointer; list-style: none; padding: 16px 20px; } details.cmt summary::-webkit-details-marker { display: none; }
+details.cmt summary:hover { background: var(--hover); border-radius: 12px; }
+details.cmt .inside { padding: 0 20px 18px; display: grid; gap: 14px; }
+details.cmt .own::after { content: "+"; display: inline-block; width: 22px; text-align: right; font: 700 16px var(--mono); color: var(--accent); } details.cmt[open] .own::after { content: "−"; }
+.cmt .q { color: var(--muted); }
+.two > div { border-top: 3px solid var(--done); padding-top: 10px; } .two > div + div { border-top-color: var(--progress); }
+.two h4 { font-size: 14px; } .two .wait { color: var(--progress); }
+/* decisions */
+#decs { display: grid; gap: 22px; } details.dec + details.dec { margin-top: 0; }
+details.dec summary { align-items: center; font-weight: 500; }
+@media (max-width: 900px) { .now { grid-template-columns: repeat(2, minmax(0, 1fr)); } .now .ov:nth-child(3) { border-left: 0; } .now .ov:nth-child(n+3) { border-top: 1px solid var(--line); } }
+@media (max-width: 700px) { header { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .now { grid-template-columns: minmax(0, 1fr); } .now .ov + .ov { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 
 <div class="wrap">
   <header>
     <div class="t">
-      <span class="eyebrow">DataHolics · whole team · status on 6 Dec 2026</span>
+      <span class="eyebrow">DataHolics team · status on 6 Dec 2026</span>
       <h1>Sieve project map</h1>
     </div>
-    <div class="strip" id="strip" aria-label="Backlog status"></div>
+    <div class="strip" id="strip" role="group" aria-label="Backlog status"></div>
   </header>
 
   <div class="tabs" role="tablist" aria-label="Views">
@@ -242,66 +320,76 @@ footer { font-size: 12.5px; color: var(--muted); }
   </div>
 
   <!-- WORKFLOW -->
-  <section class="view" id="v-flow" role="tabpanel" aria-labelledby="tab-flow" style="display:grid;gap:12px">
-    <div class="toolbar">
-      <button type="button" class="pill" id="t-stop" aria-pressed="true"><span class="sw" style="background:var(--stop)"></span>Where we stop</button>
-      <button type="button" class="pill" id="t-change" aria-pressed="false"><span class="sw" style="background:var(--change)"></span>Changes</button>
-      <span class="sep" aria-hidden="true"></span>
-      <button type="button" class="pill" id="t-fit" aria-pressed="false">Fit whole chart</button>
-      <span class="hint">Click a shape for details. Drag or scroll sideways.</span>
+  <section class="view" id="v-flow" role="tabpanel" aria-labelledby="tab-flow" style="display:grid;gap:26px">
+    <div class="sect"><h2>Where the project stands</h2><div id="panel"></div></div>
+    <div class="sect">
+      <h2>How Sieve works, step by step</h2>
+      <p class="lead">Follow the arrows from a CSV of past leads to a ranked list. Click any step for details.</p>
+      <div class="toolbar flowbar">
+        <div class="key" aria-label="Status colors"><span><i class="done" style="border-color:var(--done)"></i>Done</span><span><i style="border-color:var(--review)"></i>In review</span><span><i style="border-color:var(--progress)"></i>In progress</span><span><i class="todo" style="border-color:var(--todo)"></i>Not started</span></div>
+        <div class="toolbar">
+          <button type="button" class="pill" id="t-stop" aria-pressed="true"><span class="sw" style="background:var(--stop)"></span>Where we stop</button>
+          <button type="button" class="pill" id="t-change" aria-pressed="false"><span class="sw" style="background:var(--change)"></span>Changes</button>
+          <button type="button" class="pill" id="t-fit" aria-pressed="false">Fit whole chart</button>
+        </div>
+      </div>
+      <nav class="phasenav" aria-label="Jump to phase" id="phasenav"></nav>
+      <span class="hint small">Swipe sideways to see the rest of the chart.</span>
+      <div class="chart" id="chart"><svg id="flow" role="group" aria-label="Sieve workflow flowchart"></svg></div>
+      <details class="more"><summary>What the shapes mean</summary><svg class="legend-svg" id="legend" role="img" aria-label="Flowchart shape key" style="width:100%;max-width:980px;height:auto"></svg></details>
     </div>
-    <nav class="phasenav" aria-label="Jump to phase" id="phasenav"></nav>
-    <div class="chart" id="chart"><svg id="flow" role="img" aria-label="Sieve workflow flowchart"></svg></div>
-    <div class="panel" id="panel" aria-live="polite"></div>
-    <svg class="legend-svg" id="legend" role="img" aria-label="Flowchart shape key" style="width:100%;max-width:980px;height:auto"></svg>
   </section>
 
   <!-- TEAM -->
-  <section class="view" id="v-team" role="tabpanel" aria-labelledby="tab-team" hidden style="gap:22px">
+  <section class="view" id="v-team" role="tabpanel" aria-labelledby="tab-team" hidden style="gap:30px">
     <div class="sect">
-      <div class="toolbar"><h2>Who is doing what</h2><span class="hint">Click a person to see their tasks and what they are waiting for.</span></div>
+      <h2>Who is doing what</h2><p class="lead">Click a person to see their tasks and what they are waiting for.</p>
       <div class="people" id="people"></div>
+      <div class="pinfo" id="pinfo" aria-live="polite" hidden><p id="boardnote"></p><div><button type="button" class="pill" id="t-jump">See tasks</button><button type="button" class="pill" id="t-all">Show everyone</button></div></div>
       <p class="hint" id="teamnote"></p>
     </div>
-    <div class="sect"><h2>Who is waiting for whom</h2>
+    <div class="sect"><h2>Who is waiting for whom</h2><p class="lead" id="depsum"></p>
       <div class="deps"><svg id="depsvg" viewBox="0 0 640 400" role="group" aria-label="Arrows point from the person waiting to the person they need"></svg><div class="sect"><h3 id="dephead"></h3><ul class="dlist" id="deplist"></ul></div></div>
-      <p class="hint">An arrow goes from the person waiting to the person they need. The number counts the things they need. Waiting on your own earlier task is not counted.</p>
+      <p class="hint">Each arrow goes from the person waiting to the person they need. The number counts the things they need. Waiting on your own earlier task is not counted.</p>
     </div>
-    <div class="sect" aria-live="polite"><div class="toolbar"><h2 id="boardhead"></h2><button type="button" class="pill" id="t-all">Show everyone</button></div><p id="boardnote" style="max-width:85ch"></p><div class="board" id="board"></div></div>
+    <div class="sect"><h2 id="boardhead"></h2><div class="board" id="board"></div></div>
   </section>
 
   <!-- COMMENTS -->
-  <section class="view" id="v-mentor" role="tabpanel" aria-labelledby="tab-mentor" hidden style="gap:16px">
-    <div class="toolbar" id="cfilter"></div>
-    <div class="sect"><h2>From the 5 Dec meeting</h2></div>
-    <div class="panel" style="min-height:0"><h2>Current Status</h2><ul style="margin:0;padding-left:18px">
-      <li><b>Calibration with little data (Azzahraa).</b> If a file is too small to calibrate, do we tell the user it is their responsibility, or should Sieve follow a set rule for each data size?
-        <br><span class="hint">Today, in PR #14: under 1,000 calibration rows only Platt is tried; if it does not help, scores are shown as a ranking, not as probabilities. Planned (T-047): block training when any part has under 20 leads of either class.</span></li>
-      <li><b>Evaluating the agent.</b> Which measures, and how many test questions? Islam's proposal is below.
-      <br><span class="hint">
-      <p>From the team chat, not agreed yet. About 30 fixed questions, each with the right tool and inputs written down first.</p>
-      <p><b>Core: three measures</b></p><ol style="margin:0;padding-left:20px">
-      <li><b>Right tool.</b> How often the agent picks the right tool and inputs, and whether calls that are not allowed are rejected.</li>
-      <li><b>True numbers.</b> Every number in an answer must match the tool's output. Target: no invented numbers.</li>
-      <li><b>Privacy.</b> Log everything sent to the LLM, with personal data planted in the file. Target: no raw rows and no personal data sent.</li></ol>
-      <p><b>If there is time</b></p><ul style="margin:0;padding-left:18px">
-      <li><b>Hard questions.</b> Refuses questions outside the data, never claims a cause, and ignores instructions hidden in the CSV.</li>
-      <li><b>Stability and failure.</b> Same tool when a question is repeated, response time, and what happens when a tool or the LLM fails.</li></ul></span></li>
-    </ul></div>
-    
-    <div class="sect"><h2>From the 3 Dec meeting</h2><div class="clist" id="c-meet"></div></div>
-    <div class="sect"><h2>Written comments on the Action Plan</h2><div class="clist" id="c-plan"></div></div>
+  <section class="view" id="v-mentor" role="tabpanel" aria-labelledby="tab-mentor" hidden style="gap:30px">
+    <div class="sect"><h2>From the 5 Dec meeting</h2>
+      <article class="ask"><h3>Calibration with little data (Azzahraa)</h3>
+        <p>If a file is too small to calibrate, do we tell the user it is their responsibility, or should Sieve follow a set rule for each data size?</p>
+        <h4>Current status</h4>
+        <ul class="meas"><li><b>Today, in PR #14</b>Under 1,000 calibration rows only Platt is tried; if it does not help, scores are shown as a ranking, not as probabilities.</li>
+        <li><b>Planned (T-047)</b>Block training when any part has under 20 leads of either class.</li></ul></article>
+      <article class="ask"><h3>Evaluating the agent</h3>
+        <p>Which measures, and how many test questions? Islam's proposal is below.</p>
+        <h4>Current status</h4>
+        <p>From the team chat, not agreed yet. About 30 fixed questions, each with the right tool and inputs written down first.</p>
+        <h4>Core: three measures</h4>
+        <ol class="meas"><li><b>1. Right tool</b>How often the agent picks the right tool and inputs, and whether calls that are not allowed are rejected.</li>
+        <li><b>2. True numbers</b>Every number in an answer must match the tool's output. Target: no invented numbers.</li>
+        <li><b>3. Privacy</b>Log everything sent to the LLM, with personal data planted in the file. Target: no raw rows and no personal data sent.</li></ol>
+        <h4>If there is time</h4>
+        <ul class="meas"><li><b>Hard questions</b>Refuses questions outside the data, never claims a cause, and ignores instructions hidden in the CSV.</li>
+        <li><b>Stability and failure</b>Same tool when a question is repeated, response time, and what happens when a tool or the LLM fails.</li></ul></article>
+    </div>
+    <div class="sect"><h2>Earlier comments from Mrad</h2><p class="lead">What was asked, what is done, and what is left. Filter by status.</p><div class="toolbar" id="cfilter"></div></div>
+    <div class="sect"><h3>From the 3 Dec meeting</h3><div class="clist" id="c-meet"></div></div>
+    <div class="sect"><h3>Written comments on the Action Plan</h3><div class="clist" id="c-plan"></div></div>
   </section>
 
   <!-- ARCHITECTURE -->
   <section class="view" id="v-arch" role="tabpanel" aria-labelledby="tab-arch" hidden style="gap:12px">
-    <div class="toolbar"><span class="hint">How the parts of the app connect. Click a part for details.</span></div>
-    <div class="chart" id="archchart"><svg id="arch" role="img" aria-label="Sieve architecture diagram"></svg></div>
-    <div class="panel" id="archpanel" aria-live="polite"></div>
+    <div class="sect"><h2>How the parts of the app connect</h2><p class="lead">Click a part for details.</p></div>
+    <div class="panel" id="archpanel" style="min-height:0"></div>
+    <div class="chart" id="archchart"><svg id="arch" role="group" aria-label="Sieve architecture diagram"></svg></div>
   </section>
 
   <!-- CONCEPTS -->
   <section class="view" id="v-concepts" role="tabpanel" aria-labelledby="tab-concepts" hidden>
+    <div class="sect" style="margin-bottom:14px"><h2>The ideas behind Sieve</h2><p class="lead">One picture for each idea the team or Mrad raised.</p></div>
     <div class="cards" id="cards"></div>
   </section>
 
@@ -309,6 +397,8 @@ footer { font-size: 12.5px; color: var(--muted); }
   <section class="view" id="v-dec" role="tabpanel" aria-labelledby="tab-dec" hidden>
     <div id="decs"></div>
   </section>
+
+  <aside class="drawer" id="drawer" role="dialog" aria-label="Details" hidden><div class="x"><button type="button" class="pill" id="drawerx">Close</button></div><div class="panel" id="drawerbody"></div></aside>
 
   <footer>Sources, checked 6 Dec 2026: TASKS.md on main and on every team branch, the code on main, pull requests #1 to #16, and the 3 Dec meeting notes. Tests on heba.dev, which includes all of main: 556 backend and 61 frontend passed, with 1 known gap (T-030). Suggestions are proposals, not decisions.</footer>
 </div>
@@ -369,75 +459,75 @@ footer { font-size: 12.5px; color: var(--muted); }
   var MRAD3 = '"Measure leakage and PII detection on seeded test columns (e.g., Bank Marketing duration), reporting missed and false flags."';
 
   var NODES = [
-    { id: 'csv', shape: 'data', x: 90, y: 230, label: 'CSV of\npast leads', st: 'none', area: 'A1', what: 'A CRM export the user already has: one row per lead, with a column saying whether it converted.' },
-    { id: 'upload', shape: 'process', x: 255, y: 230, label: 'Upload and\ninspect', tasks: 'T-006 · T-008', st: 'done', area: 'A1',
+    { id: 'csv', shape: 'data', x: 135, y: 150, label: 'CSV of\npast leads', st: 'none', area: 'A1', what: 'A CRM export the user already has: one row per lead, with a column saying whether it converted.' },
+    { id: 'upload', shape: 'process', x: 300, y: 150, label: 'Upload and\ninspect', tasks: 'T-006 · T-008', st: 'done', area: 'A1',
       what: 'Checks the file type, size and encoding, stores the file only on this computer, and shows rows, columns, types, missing values and sample rows.',
       state: 'Merged in PR #15: files with one column are rejected, damaged sessions are reported, and delete asks first.' },
-    { id: 'setup', shape: 'manualInput', x: 420, y: 230, label: 'Setup', tasks: 'T-011', st: 'done', area: 'A1',
+    { id: 'setup', shape: 'manualInput', x: 465, y: 150, label: 'Setup', tasks: 'T-011', st: 'done', area: 'A1',
       what: 'The user picks the outcome column, the "converted" value, the prediction moment, the model inputs, the main metric and K. PR #10 adds an optional date column and group column for the split.',
       change: ['PR #16 adds a step where the user confirms or corrects the personal-data columns.'],
       state: 'Merged, including the date and group columns (PR #10). The team decided a file uses one of them, never both.' },
-    { id: 'quality', shape: 'process', x: 585, y: 230, label: 'Quality\nchecks', tasks: 'T-012', st: 'done', area: 'A1',
+    { id: 'quality', shape: 'process', x: 630, y: 150, label: 'Quality\nchecks', tasks: 'T-012', st: 'done', area: 'A1',
       what: 'Finds problems and marks each one BLOCKER (cannot continue), WARNING (continue after accepting) or INFO: too few rows, one outcome class, missing values, duplicates, placeholder values and more.',
       suggest: 'ID columns (lead_id, account_id) raise "too many different values" warnings. Show them as INFO and leave them out, so users do not learn to click past warnings.',
       change: ['T-047 (Islam, not started) adds a second check after the split: at least 20 converted and 20 not converted leads in every part.'] },
-    { id: 'leak', shape: 'process', x: 750, y: 230, label: 'Leakage and\npersonal data', tasks: 'T-013', st: 'review', area: 'A1',
+    { id: 'leak', shape: 'process', x: 795, y: 150, label: 'Leakage and\npersonal data', tasks: 'T-013', st: 'review', area: 'A1',
       what: 'Flags columns that give away the outcome (a near-perfect single column, names like "stage", call activity when predicting before the call) and columns with personal data, which start unticked in Setup.',
       suggest: 'Agent and personal data (D9): the agent sees column names only and may only suggest. The Python detector stays the measured baseline, because it is repeatable and also reads values.',
       change: ['PR #16, open and passing checks:', ['Leakage flags get a risk level: high, medium or low.', 'Held-out set: all leaky columns caught. The cost is some false flags.', 'Every missed and false flag is listed in docs/detection_evaluation.md.']],
       state: 'The detectors are on main (PR #9). The measurement and risk levels wait for review in PR #16.' },
-    { id: 'blocker', shape: 'decision', x: 920, y: 230, label: 'Any\nBLOCKER?', st: 'done', area: 'A1', tasks: 'T-012',
+    { id: 'blocker', shape: 'decision', x: 965, y: 150, label: 'Any\nBLOCKER?', st: 'done', area: 'A1', tasks: 'T-012',
       what: 'If any BLOCKER exists, the user cannot continue. BLOCKERs can never be overridden.' },
-    { id: 'fix', shape: 'terminator', x: 920, y: 365, label: 'Fix the file,\nupload again', st: 'none', area: 'A1', what: 'The report tells the user what to fix in their own file.' },
-    { id: 'accept', shape: 'manualOp', x: 1085, y: 230, label: 'Accept\nwarnings', tasks: 'T-014', st: 'todo', area: 'A1',
+    { id: 'fix', shape: 'terminator', x: 965, y: 265, label: 'Fix the file,\nupload again', st: 'none', area: 'A1', what: 'The report tells the user what to fix in their own file.' },
+    { id: 'accept', shape: 'manualOp', x: 1130, y: 150, label: 'Accept\nwarnings', tasks: 'T-014', st: 'todo', area: 'A1',
       what: 'The user accepts each WARNING; the acceptance is saved in the experiment record and the export.',
       state: 'Not started and nobody else is in the way. It needs a way to reload a saved setup first (KI-4), which is in the same area.' },
-    { id: 'splitq', shape: 'decision', x: 1280, y: 230, label: 'Date or group\ncolumn?', tasks: 'T-016', st: 'progress', area: 'A2',
+    { id: 'splitq', shape: 'decision', x: 118, y: 525, label: 'Date or group\ncolumn?', tasks: 'T-016', st: 'progress', area: 'A2',
       what: 'Chooses how to divide the rows into train (the model learns), validation (we pick the model and calibrate) and test (final exam, opened once).',
       change: ['Training still calls a stand-in that is always stratified, so it ignores the date and group columns. Islam needs to switch it to the merged split.'],
       state: 'The split is merged with tests (PR #13): date, group or stratified 60/20/20.' },
-    { id: 'time', shape: 'process', x: 1450, y: 120, label: 'Time-based\nsplit', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Older leads train, newer leads test. Closest to real use: the model never sees the future.',
+    { id: 'time', shape: 'process', x: 315, y: 415, label: 'Time-based\nsplit', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Older leads train, newer leads test. Closest to real use: the model never sees the future.',
       state: 'Merged in PR #13. Training does not use it yet.' },
-    { id: 'strat', shape: 'process', x: 1450, y: 230, label: 'Stratified\n60 / 20 / 20', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Shuffle the rows, keeping the same share of converted leads in each part.',
+    { id: 'strat', shape: 'process', x: 315, y: 525, label: 'Stratified\n60 / 20 / 20', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Shuffle the rows, keeping the same share of converted leads in each part.',
       state: 'Merged in PR #13. Training does not use it yet.' },
-    { id: 'group', shape: 'process', x: 1450, y: 340, label: 'Group split', st: 'progress', area: 'A2', tasks: 'T-016', what: 'All rows of one account stay in the same part, so the model cannot memorise accounts.',
+    { id: 'group', shape: 'process', x: 315, y: 635, label: 'Group split', st: 'progress', area: 'A2', tasks: 'T-016', what: 'All rows of one account stay in the same part, so the model cannot memorise accounts.',
       state: 'Merged in PR #13. Training does not use it yet.' },
-    { id: 'enough', shape: 'decision', x: 1640, y: 230, label: '≥ 20 per class\nin each part?', st: 'todo', area: 'A2', tasks: 'T-047',
+    { id: 'enough', shape: 'decision', x: 490, y: 525, label: '≥ 20 per class\nin each part?', st: 'todo', area: 'A2', tasks: 'T-047',
       what: 'A check after splitting: date and group splits are not stratified, so a part can end up with too few converted leads.',
       state: 'Planned by Islam in T-047, after PR #14. Not started.' },
-    { id: 'nodata', shape: 'terminator', x: 1640, y: 375, label: 'Not enough data\nto train', st: 'todo', area: 'A2', what: 'Training is not allowed; the user sees how many converted leads are missing.' },
-    { id: 'prep', shape: 'process', x: 1810, y: 230, label: 'Preprocess\n(fit on train)', tasks: 'T-015', st: 'todo', area: 'A2',
+    { id: 'nodata', shape: 'terminator', x: 490, y: 670, label: 'Not enough data\nto train', st: 'todo', area: 'A2', what: 'Training is not allowed; the user sees how many converted leads are missing.' },
+    { id: 'prep', shape: 'process', x: 660, y: 525, label: 'Preprocess\n(fit on train)', tasks: 'T-015', st: 'todo', area: 'A2',
       what: 'Fills gaps, encodes categories and scales numbers, learned from training rows only and saved with the model.',
       state: 'Not started: the file on main is a stub. Training uses a stand-in. Nothing blocks this task.' },
-    { id: 'train', shape: 'predefined', x: 1990, y: 230, label: 'Train LR,\nXGBoost, baselines', tasks: 'T-019 · T-020', st: 'progress', area: 'A3',
+    { id: 'train', shape: 'predefined', x: 840, y: 525, label: 'Train LR,\nXGBoost, baselines', tasks: 'T-019 · T-020', st: 'progress', area: 'A3',
       what: 'Logistic Regression and XGBoost against two baselines (random ranking and the overall conversion rate), fixed seeds, an experiment record for every run.',
       change: ['Random Forest (T-046) and class weights for imbalance (T-047) are planned next.'],
       state: 'Merged (PRs #3, #4). Runs on a stand-in for the split and preprocessing.' },
-    { id: 'calib', shape: 'process', x: 2165, y: 230, label: 'Calibrate', tasks: 'T-022', st: 'review', area: 'A3',
+    { id: 'calib', shape: 'process', x: 1015, y: 525, label: 'Calibrate', tasks: 'T-022', st: 'review', area: 'A3',
       what: 'Makes a score of 0.7 mean "about 70% of leads like this convert".',
       change: ['PR #14 has to be reviewed, and its CHANGELOG.md conflict fixed. Then A4 can show real probabilities.'],
       state: 'Built in PR #14: tries Platt, and isotonic with 1,000 or more calibration rows, and keeps the best Brier score.' },
-    { id: 'eval', shape: 'process', x: 2335, y: 230, label: 'Evaluate and\ncompare', tasks: 'T-021 · T-023', st: 'review', area: 'A3',
+    { id: 'eval', shape: 'process', x: 1185, y: 525, label: 'Evaluate and\ncompare', tasks: 'T-021 · T-023', st: 'review', area: 'A3',
       what: 'Picks the model on validation only, opens the test set once, and compares each model with the baselines using PR-AUC and Precision@K.',
       state: 'Both merged (PRs #4, #12). The evaluation rules wait for the team to confirm them.' },
-    { id: 'run', shape: 'database', x: 2500, y: 230, label: 'Selected run', st: 'progress', area: 'A3', tasks: 'T-019',
+    { id: 'run', shape: 'database', x: 130, y: 925, label: 'Selected run', st: 'progress', area: 'A3', tasks: 'T-019',
       what: 'Saved on disk: the model, preprocessing, split record, calibrator and metrics.',
       suggest: 'A4 should use the run A3 marks as selected. It currently takes the newest run (D8).' },
-    { id: 'explain', shape: 'process', x: 2675, y: 120, label: 'Explain\n(SHAP)', tasks: 'T-025 · T-026', st: 'progress', area: 'A4',
+    { id: 'explain', shape: 'process', x: 310, y: 820, label: 'Explain\n(SHAP)', tasks: 'T-025 · T-026', st: 'progress', area: 'A4',
       what: 'Which inputs push scores up or down, overall and for one lead. Describes the model, never causes.',
       state: 'The service for Logistic Regression is merged (PR #11). The API still answers "not implemented"; XGBoost and the page are left.' },
-    { id: 'newleads', shape: 'data', x: 2675, y: 375, label: 'New leads CSV', st: 'none', area: 'A4', what: 'Leads that have not converted yet, uploaded for scoring.' },
-    { id: 'score', shape: 'process', x: 2675, y: 230, label: 'Score and\nrank', tasks: 'T-027 · T-028', st: 'progress', area: 'A4',
+    { id: 'newleads', shape: 'data', x: 310, y: 1035, label: 'New leads CSV', st: 'none', area: 'A4', what: 'Leads that have not converted yet, uploaded for scoring.' },
+    { id: 'score', shape: 'process', x: 310, y: 925, label: 'Score and\nrank', tasks: 'T-027 · T-028', st: 'progress', area: 'A4',
       what: 'Scores new leads with the saved pipeline (nothing is refitted) and ranks them with their main factors.',
       change: ['Show "calibrated probability" only when a calibrator exists; otherwise "relative score".'],
       state: 'The service for Logistic Regression is merged (PR #11). The API still answers "not implemented"; XGBoost, calibrated scores and the page are left.' },
-    { id: 'ranked', shape: 'document', x: 2855, y: 230, label: 'Ranked leads\nand reasons', st: 'none', area: 'A6', tasks: 'T-033 · T-034', what: 'Shown on the dashboard and in the export report.' },
-    { id: 'end', shape: 'terminator', x: 3030, y: 230, label: 'Sales team calls\nthe top leads', st: 'none', area: 'A4', what: 'Sieve supports the decision; it never promises that a lead will convert.' },
-    { id: 'agent', shape: 'predefined', x: 1085, y: 440, label: 'Chat assistant\n(agent)', tasks: 'T-029…T-032', st: 'todo', area: 'A5',
+    { id: 'ranked', shape: 'document', x: 490, y: 925, label: 'Ranked leads\nand reasons', st: 'none', area: 'A6', tasks: 'T-033 · T-034', what: 'Shown on the dashboard and in the export report.' },
+    { id: 'end', shape: 'terminator', x: 665, y: 925, label: 'Sales team calls\nthe top leads', st: 'none', area: 'A4', what: 'Sieve supports the decision; it never promises that a lead will convert.' },
+    { id: 'agent', shape: 'predefined', x: 905, y: 925, label: 'Chat assistant\n(agent)', tasks: 'T-029…T-032', st: 'todo', area: 'A5',
       what: 'Answers questions in chat by calling the same tools as the screens (dotted line). It never calculates anything itself.',
       suggest: 'D9: the agent may receive column names (never values) to suggest personal-data columns. Record this in the BRD.',
       state: 'Not started, and no teammate\'s task blocks the first steps (T-030, T-031). "Explain my quality report" is the easiest first tool.' },
-    { id: 'llm', shape: 'cloud', x: 690, y: 560, label: 'Cloud LLM\n(Qwen)', st: 'none', area: 'A5',
+    { id: 'llm', shape: 'cloud', x: 1160, y: 925, label: 'Cloud LLM\n(Qwen)', st: 'none', area: 'A5',
       what: 'Runs outside this computer. It receives only summaries made by the tools: no rows, no personal data. The app works without it.' }
   ];
   var BYID = {}; NODES.forEach(function (n) { var s = SIZE[n.shape]; n.w = s[0]; n.h = s[1]; BYID[n.id] = n; });
@@ -450,21 +540,22 @@ footer { font-size: 12.5px; color: var(--muted); }
   var EDGES = [
     ['csv', 'R', 'upload', 'L'], ['upload', 'R', 'setup', 'L'], ['setup', 'R', 'quality', 'L'], ['quality', 'R', 'leak', 'L'],
     ['leak', 'R', 'blocker', 'L'], ['blocker', 'R', 'accept', 'L', 'No'], ['blocker', 'B', 'fix', 'T', 'Yes'],
-    ['accept', 'R', 'splitq', 'L'],
+    { pts: [[1130, 180], [1130, 325], [30, 325], [30, 525], [49, 525]] },
     ['splitq', 'T', 'time', 'L', 'Date'], ['splitq', 'R', 'strat', 'L', 'Neither'], ['splitq', 'B', 'group', 'L', 'Group'],
-    { pts: [[1520, 120], [1545, 120], [1545, 230]], noarrow: true }, { pts: [[1520, 340], [1545, 340], [1545, 230]], noarrow: true },
+    { pts: [[385, 415], [402, 415], [402, 525]], noarrow: true }, { pts: [[385, 635], [402, 635], [402, 525]], noarrow: true },
     ['strat', 'R', 'enough', 'L'], ['enough', 'R', 'prep', 'L', 'Yes'], ['enough', 'B', 'nodata', 'T', 'No'],
-    ['prep', 'R', 'train', 'L'], ['train', 'R', 'calib', 'L'], ['calib', 'R', 'eval', 'L'], ['eval', 'R', 'run', 'L'],
+    ['prep', 'R', 'train', 'L'], ['train', 'R', 'calib', 'L'], ['calib', 'R', 'eval', 'L'], { pts: [[1220, 556], [1220, 725], [30, 725], [30, 925], [67, 925]] },
     ['run', 'T', 'explain', 'L'], ['run', 'R', 'score', 'L'], ['newleads', 'T', 'score', 'B'],
     ['score', 'R', 'ranked', 'L'], ['explain', 'R', 'ranked', 'T'], ['ranked', 'R', 'end', 'L']
   ];
   var BANDS = [
-    { x: 10, w: 1155, t: '1 · Get and check the data', a: 'A1', c: 'var(--band1)' },
-    { x: 1165, w: 735, t: '2 · Prepare the data', a: 'A2', c: 'var(--band3)' },
-    { x: 1900, w: 520, t: '3 · Train and evaluate', a: 'A3', c: 'var(--band4)' },
-    { x: 2420, w: 700, t: '4 · Use the results', a: 'A4 · A6', c: 'var(--band5)' }
+    { x: 10, y: 10, w: 1266, h: 300, t: '1 · Get and check the data', a: 'A1 · Heba', c: 'var(--band1)' },
+    { x: 10, y: 340, w: 740, h: 370, t: '2 · Prepare the data', a: 'A2 · Azzahraa', c: 'var(--band3)' },
+    { x: 752, y: 340, w: 524, h: 370, t: '3 · Train and evaluate', a: 'A3 · Islam', c: 'var(--band4)' },
+    { x: 10, y: 740, w: 770, h: 340, t: '4 · Use the results', a: 'A4 · Kareem, A6 · Kefah', c: 'var(--band5)' },
+    { x: 784, y: 740, w: 492, h: 340, t: 'Chat', a: 'A5 · Nataly', c: 'var(--band2)' }
   ];
-  var W = 3130, H = 640;
+  var W = 1280, H = 1090;
 
   function drawNode(svg, n, onClick) {
     var g = el('g', { class: 'node st-' + n.st, tabindex: 0, role: 'button', 'aria-label': n.label.replace('\n', ' ') + ', ' + STATUS[n.st], 'data-id': n.id }, svg);
@@ -496,7 +587,7 @@ footer { font-size: 12.5px; color: var(--muted); }
   function drawEdge(svg, pts, cls, noarrow, label) {
     var d = 'M' + pts.map(function (p) { return p.join(','); }).join(' L');
     var a = { d: d, class: 'edge ' + (cls || '') };
-    if (!noarrow) a['marker-end'] = 'url(#arr)';
+    if (!noarrow) a['marker-end'] = 'url(#arr-' + svg.id + ')';
     el('path', a, svg);
     if (label) {
       var p = pts[0], q = pts[1];
@@ -507,30 +598,28 @@ footer { font-size: 12.5px; color: var(--muted); }
   }
   function defs(svg) {
     var d = el('defs', {}, svg);
-    var m = el('marker', { id: 'arr', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, d);
+    var m = el('marker', { id: 'arr-' + svg.id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, d);
     el('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead' }, m);
   }
 
   /* ---------- draw workflow ---------- */
   var flow = document.getElementById('flow');
   flow.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  flow.setAttribute('width', W); flow.setAttribute('height', H);
   flow.classList.add('show-stop');
   defs(flow);
   BANDS.forEach(function (b) {
-    el('rect', { x: b.x, y: 10, width: b.w - 6, height: 470, rx: 12, class: 'band', fill: b.c }, flow);
-    var t = el('text', { x: b.x + 16, y: 36, class: 'bandlabel' }, flow); t.textContent = b.t;
-    var s = el('text', { x: b.x + 16, y: 54, class: 'bandsub' }, flow); s.textContent = b.a;
+    el('rect', { x: b.x, y: b.y, width: b.w - 6, height: b.h, rx: 12, class: 'band', fill: b.c }, flow);
+    var t = el('text', { x: b.x + 34, y: b.y + 28, class: 'bandlabel' }, flow); t.textContent = b.t;
+    var s = el('text', { x: b.x + 34, y: b.y + 46, class: 'bandsub' }, flow); s.textContent = b.a;
   });
   // local / cloud boundary
-  el('line', { x1: 10, y1: 500, x2: W - 10, y2: 500, class: 'boundary' }, flow);
-  var bl1 = el('text', { x: 20, y: 494, class: 'blabel' }, flow); bl1.textContent = '▲ ON THIS COMPUTER';
-  var bl2 = el('text', { x: 20, y: 518, class: 'blabel' }, flow); bl2.textContent = '▼ INTERNET';
+  el('line', { x1: 1030, y1: 800, x2: 1030, y2: 1015, class: 'boundary' }, flow);
+  var bl1 = el('text', { x: 1020, y: 815, class: 'blabel', 'text-anchor': 'end' }, flow); bl1.textContent = 'ON THIS COMPUTER';
+  var bl2 = el('text', { x: 1040, y: 815, class: 'blabel' }, flow); bl2.textContent = 'INTERNET';
   // tool bus from agent
-  var busY = 440;
-  el('path', { d: 'M585,' + busY + ' H2335', class: 'edge dotted' }, flow);
-  ['quality', 'leak', 'train', 'eval'].forEach(function (id) { var n = BYID[id]; el('path', { d: 'M' + n.x + ',' + busY + ' V' + (n.y + n.h / 2 + 4), class: 'edge dotted', 'marker-end': 'url(#arr)' }, flow); });
-  var bt = el('text', { x: 1700, y: busY - 8, class: 'elabel', 'text-anchor': 'middle' }, flow); bt.textContent = 'calls the same tools as the screens';
+  el('path', { d: 'M905,893 V690 M1155,690 H748 V298 M630,298 H795', class: 'edge dotted' }, flow);
+  [['quality', 630, 298], ['leak', 795, 298], ['train', 840, 690], ['eval', 1155, 690]].forEach(function (b) { var n = BYID[b[0]]; el('path', { d: 'M' + b[1] + ',' + b[2] + ' V' + (n.y + n.h / 2 + 4), class: 'edge dotted', 'marker-end': 'url(#arr-flow)' }, flow); });
+  var bt = el('text', { x: 1000, y: 680, class: 'elabel', 'text-anchor': 'middle' }, flow); bt.textContent = 'calls the same tools as the screens';
   // edges
   EDGES.forEach(function (e) {
     if (e.pts) return drawEdge(flow, e.pts, '', e.noarrow);
@@ -538,13 +627,13 @@ footer { font-size: 12.5px; color: var(--muted); }
     drawEdge(flow, edgePath(anchor(a, e[1]), e[1], anchor(b, e[3]), e[3]), '', false, e[4]);
   });
   var ag = BYID.agent, lm = BYID.llm;
-  drawEdge(flow, [[ag.x, ag.y + ag.h / 2], [ag.x, lm.y], [lm.x + lm.w / 2 - 12, lm.y]], 'cloudlink', false);
-  var sl = el('text', { x: ag.x + 10, y: 545, class: 'elabel', 'text-anchor': 'start' }, flow); sl.textContent = 'summaries only: no rows, no personal data';
+  drawEdge(flow, [[ag.x + ag.w / 2, ag.y], [lm.x - lm.w / 2 + 8, lm.y]], 'cloudlink', false);
+  var sl = el('text', { x: 1030, y: 1040, class: 'elabel', 'text-anchor': 'middle' }, flow); sl.textContent = 'summaries only: no rows, no personal data';
   // stop line
   var stop = el('g', { class: 'stop' }, flow);
-  el('line', { x1: 2582, y1: 84, x2: 2582, y2: 488 }, stop);
-  el('rect', { x: 2502, y: 60, width: 160, height: 24, rx: 12 }, stop);
-  var stt = el('text', { x: 2582, y: 76, 'text-anchor': 'middle' }, stop); stt.textContent = 'APP STOPS HERE';
+  el('line', { x1: 216, y1: 795, x2: 216, y2: 1046 }, stop);
+  el('rect', { x: 60, y: 1044, width: 160, height: 24, rx: 12 }, stop);
+  var stt = el('text', { x: 140, y: 1060, 'text-anchor': 'middle' }, stop); stt.textContent = 'APP STOPS HERE';
 
   var selectedId = null;
   NODES.forEach(function (n) { drawNode(flow, n, select); });
@@ -558,18 +647,17 @@ footer { font-size: 12.5px; color: var(--muted); }
   }
   function renderOverview() {
     panel.innerHTML =
-      '<div class="head"><h2>Where the project stands</h2></div>' +
-      '<div class="overview">' +
+      '<div class="now">' +
       '<div class="ov stop"><b>Stops before scoring</b><span class="muted">A user can upload, check data, train and compare models. Explain, Score and chat are not connected yet.</span></div>' +
       '<div class="ov"><b>Training on a stand-in</b><span class="muted">The real split is merged but not used, and preprocessing is not started.</span></div>' +
-      '<div class="ov"><b>M1 missed, M2 in 3 days</b><span class="muted">M1 was due 2 Dec and still needs scoring and one chat tool call. M2 is due 9 Dec.</span></div>' +
+      '<div class="ov"><b>M1 missed, M2 due 9 Dec</b><span class="muted">M1 was due 2 Dec and still needs scoring and one chat tool call.</span></div>' +
       '<div class="ov"><b>2 PRs open</b><span class="muted">#14 calibration (Islam) and #16 detection (Heba). Both need a review.</span></div>' +
       '</div>';
   }
   function renderNode(n, target) {
     var parts = [];
     parts.push('<div class="head">' + chipFor(n.st) + (n.area ? areaFor(n.area) : '') + (n.tasks ? '<span class="mono muted">' + esc(n.tasks) + '</span>' : '') + '</div>');
-    parts.push('<h2>' + esc(n.label.replace(/\n/g, ' ')) + '</h2>');
+    parts.unshift('<h2>' + esc(n.label.replace(/\n/g, ' ')) + '</h2>');
     parts.push('<p style="max-width:80ch">' + esc(n.what) + '</p>');
     if (n.state) parts.push('<p class="muted" style="max-width:80ch">' + esc(n.state) + '</p>');
     var btns = [], boxes = [];
@@ -589,10 +677,27 @@ footer { font-size: 12.5px; color: var(--muted); }
       });
     });
   }
+  var drawer = document.getElementById('drawer'), drawerBody = document.getElementById('drawerbody'), opener = null;
+  function openDrawer(n, g) {
+    renderNode(n, drawerBody);
+    var b = g.getBoundingClientRect();
+    drawer.classList.toggle('left', b.left + b.width / 2 > innerWidth / 2);
+    drawer.hidden = false; drawer.scrollTop = 0; opener = g;
+    document.getElementById('drawerx').focus({ preventScroll: true });
+  }
+  function closeDrawer() {
+    if (drawer.hidden) return;
+    drawer.hidden = true; selectedId = null;
+    document.querySelectorAll('.node.selected').forEach(function (g) { g.classList.remove('selected'); });
+    if (opener) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+  document.getElementById('drawerx').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
   function select(id) {
-    flow.querySelectorAll('.node').forEach(function (g) { g.classList.toggle('selected', g.dataset.id === id && selectedId !== id); });
-    if (selectedId === id) { selectedId = null; renderOverview(); return; }
-    selectedId = id; renderNode(BYID[id], panel);
+    if (selectedId === id) { closeDrawer(); return; }
+    selectedId = id;
+    flow.querySelectorAll('.node').forEach(function (g) { g.classList.toggle('selected', g.dataset.id === id); if (g.dataset.id === id) openDrawer(BYID[id], g); });
   }
   renderOverview();
 
@@ -609,7 +714,7 @@ footer { font-size: 12.5px; color: var(--muted); }
   document.getElementById('t-fit').addEventListener('click', function () {
     var on = this.getAttribute('aria-pressed') !== 'true';
     this.setAttribute('aria-pressed', on ? 'true' : 'false');
-    flow.style.width = on ? '100%' : ''; flow.style.height = on ? 'auto' : '';
+    chart.classList.toggle('fit', on);
   });
 
   /* ---------- phase nav + drag to pan ---------- */
@@ -617,8 +722,9 @@ footer { font-size: 12.5px; color: var(--muted); }
   var nav = document.getElementById('phasenav');
   BANDS.forEach(function (b) {
     var btn = document.createElement('button'); btn.type = 'button';
-    btn.innerHTML = esc(b.t) + '<span class="a">' + esc(b.a) + '</span>';
-    btn.addEventListener('click', function () { chart.scrollTo({ left: Math.max(0, b.x - 10), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+    btn.innerHTML = esc(b.t);
+    btn.addEventListener('click', function () { var how = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', box = flow.getBoundingClientRect(), k = box.width / W;
+      chart.scrollTo({ left: Math.max(0, (b.x - 10) * k), behavior: how }); window.scrollTo({ top: box.top + scrollY + b.y * k - 64, behavior: how }); });
     nav.appendChild(btn);
   });
   function pan(box) {
@@ -666,11 +772,11 @@ footer { font-size: 12.5px; color: var(--muted); }
   ];
   var arch = document.getElementById('arch');
   var AW = 1360, AH = 690;
-  arch.setAttribute('viewBox', '0 0 ' + AW + ' ' + AH); arch.setAttribute('width', AW); arch.setAttribute('height', AH);
+  arch.setAttribute('viewBox', '0 0 ' + AW + ' ' + AH);
   defs(arch);
   el('rect', { x: 160, y: 20, width: 1185, height: 540, rx: 16, class: 'boundary' }, arch);
   var lb = el('text', { x: 176, y: 42, class: 'blabel' }, arch); lb.textContent = 'ON THIS COMPUTER: data never leaves this box';
-  var cb = el('text', { x: 1100, y: 586, class: 'blabel' }, arch); cb.textContent = 'INTERNET';
+  var cb = el('text', { x: 1050, y: 586, class: 'blabel' }, arch); cb.textContent = 'INTERNET';
   var CB = {}; COMPS.forEach(function (c) { if (!c.w) { c.w = SIZE[c.shape][0]; c.h = SIZE[c.shape][1]; } CB[c.id] = c; });
   function A(c, s) { return anchor(c, s); }
   var AE = [
@@ -694,7 +800,7 @@ footer { font-size: 12.5px; color: var(--muted); }
   COMPS.forEach(function (c) {
     var g = el('g', { class: 'node comp st-' + c.st, tabindex: 0, role: 'button', 'aria-label': (c.title || c.label.replace('\n', ' ')), 'data-id': c.id }, arch);
     SHAPES[c.shape](g, c.x - c.w / 2, c.y - c.h / 2, c.w, c.h);
-    if (c.area) el('rect', { x: c.x - c.w / 2 + 6, y: c.y - c.h / 2 + 6, width: 6, height: Math.min(c.h - 12, 40), rx: 3, fill: AREA[c.area][1] }, g);
+    if (c.area && c.shape !== 'cloud' && c.shape !== 'database') el('rect', { x: c.x - c.w / 2 + 6, y: c.y - c.h / 2 + 6, width: 6, height: Math.min(c.h - 12, 40), rx: 3, fill: AREA[c.area][1] }, g);
     if (c.pages) {
       var t0 = el('text', { x: c.x, y: c.y - c.h / 2 + 30, class: 'nlabel' }, g); t0.textContent = c.label;
       c.pages.forEach(function (p, i) { var t = el('text', { x: c.x, y: c.y - c.h / 2 + 58 + i * 23, class: 'ntask' }, g); t.textContent = p; });
@@ -707,7 +813,7 @@ footer { font-size: 12.5px; color: var(--muted); }
     }
     function go() {
       arch.querySelectorAll('.node').forEach(function (n) { n.classList.toggle('selected', n === g); });
-      renderNode({ label: c.title || c.label, st: c.st, area: c.area, tasks: c.tasks, what: c.what }, archpanel);
+      openDrawer({ label: c.title || c.label, st: c.st, area: c.area, tasks: c.tasks, what: c.what }, g);
     }
     g.addEventListener('click', go);
     g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
@@ -814,8 +920,10 @@ footer { font-size: 12.5px; color: var(--muted); }
     // ['D9', 'Agent and personal data', 'Proposal: the agent sees column names only and suggests; the Python detector decides. Needs a team decision, because it changes what goes to the cloud LLM.', 'todo', 'Team to decide'],
     ['D9', 'How to evaluate the agent', 'Proposal: about 30 fixed questions and three measures (right tool, true numbers, privacy). Details are in the Comments tab.', 'todo', 'Research, then decide']
   ];
-  document.getElementById('decs').innerHTML = DECS.map(function (d) {
-    return '<details class="dec"><summary><span class="id">' + d[0] + '</span><span>' + esc(d[1]) + '</span><span class="owner chip ' + d[3] + '">' + esc(d[4]) + '</span></summary><div class="body"><p>' + esc(d[2]) + '</p></div></details>';
+  document.getElementById('decs').innerHTML = [['Waiting for a decision', ['todo']], ['Decided, still being built', ['review', 'progress']], ['Settled', ['done']]].map(function (g) {
+    return '<div class="sect"><h2>' + g[0] + '</h2>' + DECS.filter(function (d) { return g[1].indexOf(d[3]) >= 0; }).map(function (d) {
+      return '<details class="dec"' + (d[3] === 'todo' ? ' open' : '') + '><summary><span class="id">' + d[0] + '</span><span>' + esc(d[1]) + '</span><span class="owner chip ' + d[3] + '">' + esc(d[4]) + '</span></summary><div class="body"><p>' + esc(d[2]) + '</p></div></details>';
+    }).join('') + '</div>';
   }).join('');
 
   /* ---------- team ---------- */
@@ -875,7 +983,7 @@ footer { font-size: 12.5px; color: var(--muted); }
   var ORDER = ['done', 'review', 'progress', 'todo'];
   function cnt(list, s) { return list.filter(function (t) { return t.s === s; }).length; }
   function canStart(t) { return (t.s === 'todo' || t.s === 'progress') && !t.w.length && !t.f; }
-  document.getElementById('strip').innerHTML = ORDER.map(function (s) { return '<span><span class="dot bg-' + s + '"></span><b>' + cnt(TASKS, s) + '</b> ' + STATUS[s].toLowerCase() + '</span>'; }).join('');
+  document.getElementById('strip').innerHTML = '<span class="bar" aria-hidden="true">' + ORDER.map(function (s) { return '<i class="bg-' + s + '" style="flex:' + cnt(TASKS, s) + '"></i>'; }).join('') + '</span><span class="nums">' + ORDER.map(function (s) { return '<span><span class="dot bg-' + s + '"></span><b>' + cnt(TASKS, s) + '</b> ' + STATUS[s].toLowerCase() + '</span>'; }).join('') + '<span class="muted">of ' + TASKS.length + ' tasks</span></span>';
   var person = null, depsvg = document.getElementById('depsvg');
   document.getElementById('people').innerHTML = Object.keys(PEOPLE).map(function (p) {
     var P = PEOPLE[p], l = TASKS.filter(function (t) { return t.o === p; });
@@ -919,20 +1027,30 @@ footer { font-size: 12.5px; color: var(--muted); }
     depsvg.querySelectorAll('.dep').forEach(function (g) { var ab = g.dataset.k.split('>'), hit = ab[0] === person || ab[1] === person; g.classList.toggle('on', !!person && hit); g.classList.toggle('off', !!person && !hit); });
     var keys2 = Object.keys(DEP).filter(function (k) { var ab = k.split('>'); return !person || ab[0] === person || ab[1] === person; });
     document.getElementById('dephead').textContent = person ? 'Links for ' + person : 'All waiting links';
-    document.getElementById('deplist').innerHTML = keys2.map(function (k) { var ab = k.split('>'); return '<li><b>' + ab[0] + ' needs ' + ab[1] + '</b>' + DEP[k].map(function (x) { return '<br>' + esc(x); }).join('') + '</li>'; }).join('') || '<li>' + person + ' is not waiting for a teammate\'s task, and no task is waiting for ' + person + '.</li>';
+    document.getElementById('deplist').innerHTML = keys2.map(function (k) { var ab = k.split('>'); return '<li><details' + (person ? ' open' : '') + '><summary><span>' + ab[0] + ' needs ' + ab[1] + '</span><span>' + DEP[k].length + (DEP[k].length > 1 ? ' things' : ' thing') + '</span></summary>' + DEP[k].map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</details></li>'; }).join('') || '<li class="empty">' + person + ' is not waiting for a teammate\'s task, and no task is waiting for ' + person + '.</li>';
     var l = TASKS.filter(function (t) { return !person || t.o === person; });
     document.getElementById('boardhead').textContent = person ? person + '\'s tasks' : 'All ' + TASKS.length + ' tasks';
-    document.getElementById('t-all').hidden = !person;
-    document.getElementById('boardnote').textContent = person ? PEOPLE[person].note : '';
+    document.getElementById('pinfo').hidden = !person;
+    document.getElementById('boardnote').textContent = person ? person + ': ' + PEOPLE[person].note : '';
     document.getElementById('board').innerHTML = ORDER.map(function (s) {
       var c = l.filter(function (t) { return t.s === s; });
-      return '<div class="col"><h3 style="border-color:var(--' + s + ')">' + STATUS[s] + ' <span class="muted">' + c.length + '</span></h3>' + (c.map(function (t) {
+      return '<div class="col"><h3 style="border-color:var(--' + s + ')">' + STATUS[s] + ' <span class="muted">' + c.length + '</span></h3>' + (c.map(function (t, i) {
         var flag = t.w.length ? '<span class="flag wait">Waiting for ' + t.w.map(function (w) { return w[0]; }).join(' and ') + '</span>' : t.f === 'ext' ? '<span class="flag wait">Waiting for the template</span>' : canStart(t) ? '<span class="flag ready">' + (t.s === 'todo' ? 'Can start now' : 'Can continue now') + '</span>' : '';
-        return '<details class="task"><summary><span class="id"><span>' + t.id + (person ? '' : ' · ' + t.o) + '</span></span><span>' + esc(t.t) + '</span>' + flag + '</summary><p>' + esc(t.n) + '</p>' + t.w.map(function (w) { return '<p><b>' + w[0] + ':</b> ' + esc(w[1]) + '</p>'; }).join('') + '</details>';
-      }).join('') || '<span class="hint">None</span>') + '</div>';
+        return '<details class="task"' + (!person && i > 5 ? ' hidden' : '') + '><summary><span class="id"><span>' + t.id + '</span></span><span class="ttl">' + esc(t.t) + '</span>' + (person ? '' : '<span class="who"><i style="background:' + (PEOPLE[t.o] ? AREA[PEOPLE[t.o].a][1] : 'var(--ink)') + '"></i>' + t.o + '</span>') + flag + '</summary><p>' + esc(t.n) + '</p>' + t.w.map(function (w) { return '<p><b>' + w[0] + ':</b> ' + esc(w[1]) + '</p>'; }).join('') + '</details>';
+      }).join('') || '<span class="hint">None</span>') + (!person && c.length > 6 ? '<button type="button" class="pill" data-more>Show ' + (c.length - 6) + ' more</button>' : '') + '</div>';
     }).join('');
   }
   document.querySelectorAll('.person').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.p); }); });
+  document.getElementById('board').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-more]'); if (!b) return;
+    b.parentNode.querySelectorAll('details').forEach(function (d) { d.hidden = false; }); b.remove();
+  });
+  document.getElementById('t-jump').addEventListener('click', function () { window.scrollTo({ top: document.getElementById('boardhead').getBoundingClientRect().top + scrollY - 64, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  (function () {
+    var need = {}, total = 0;
+    Object.keys(DEP).forEach(function (k) { var b = k.split('>')[1]; need[b] = (need[b] || 0) + DEP[k].length; total += DEP[k].length; });
+    document.getElementById('depsum').textContent = total + ' things are waiting on a teammate: ' + Object.keys(need).sort(function (a, b) { return need[b] - need[a]; }).map(function (p) { return need[p] + ' on ' + p; }).join(', ') + '.';
+  })();
   document.getElementById('t-all').addEventListener('click', function () { pick(person); });
   pick(null);
 
@@ -964,11 +1082,11 @@ footer { font-size: 12.5px; color: var(--muted); }
     ['meet', 'plan'].forEach(function (g) {
       document.getElementById('c-' + g).innerHTML = COMMENTS.filter(function (c) { return c.g === g && (!f || c.st === f); }).map(function (c) {
         function ul(a) { return '<ul>' + a.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; }
-        return '<article class="cmt"><div class="head"><h3>' + esc(c.t) + '</h3><span class="chip ' + c.st + '">' + CST[c.st] + '</span><span class="own">' + esc(c.own) + '</span></div><p class="q">' + esc(c.q) + '</p>' + (c.ar ? '<p class="ar" dir="rtl" lang="ar">' + esc(c.ar) + '</p>' : '') + '<div class="two"><div><h4 class="ready">Done</h4>' + ul(c.d) + '</div><div><h4 class="wait">Not done yet</h4>' + ul(c.n) + '</div></div></article>';
+        return '<details class="cmt" open><summary class="head"><h3>' + esc(c.t) + '</h3><span class="chip ' + c.st + '">' + CST[c.st] + '</span><span class="own">' + esc(c.own) + '</span></summary><div class="inside"><p class="q">' + esc(c.q) + '</p>' + (c.ar ? '<p class="ar" dir="rtl" lang="ar">' + esc(c.ar) + '</p>' : '') + '<div class="two"><div><h4 class="ready">Done</h4>' + ul(c.d) + '</div><div><h4 class="wait">Not done yet</h4>' + ul(c.n) + '</div></div></div></details>';
       }).join('') || '<span class="hint">None with this status.</span>';
     });
   }
-  document.getElementById('cfilter').innerHTML = [''].concat(Object.keys(CST)).map(function (k) { return '<button type="button" class="pill" data-f="' + k + '" aria-pressed="' + !k + '">' + (k ? CST[k] : 'All') + ' ' + COMMENTS.filter(function (c) { return !k || c.st === k; }).length + '</button>'; }).join('');
+  document.getElementById('cfilter').innerHTML = [''].concat(Object.keys(CST).filter(function (k) { return COMMENTS.some(function (c) { return c.st === k; }); })).map(function (k) { return '<button type="button" class="pill" data-f="' + k + '" aria-pressed="' + !k + '">' + (k ? CST[k] : 'All') + ' ' + COMMENTS.filter(function (c) { return !k || c.st === k; }).length + '</button>'; }).join('');
   document.querySelectorAll('#cfilter button').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('#cfilter button').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); }); drawComments(b.dataset.f); }); });
   drawComments('');
 
@@ -976,6 +1094,7 @@ footer { font-size: 12.5px; color: var(--muted); }
   var tabs = document.querySelectorAll('[role="tab"]');
   tabs.forEach(function (t) {
     t.addEventListener('click', function () {
+      opener = null; closeDrawer();
       tabs.forEach(function (o) {
         var on = o === t; o.setAttribute('aria-selected', on ? 'true' : 'false');
         var v = document.getElementById(o.getAttribute('aria-controls'));
