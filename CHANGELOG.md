@@ -25,6 +25,7 @@
 - Updated: Models page displays selection-split log loss, calibration curve rendered from backend Plotly
   JSON, per-candidate Brier/log-loss table, model switcher, and a plain-language Calibration vs.
   confidence explanation.
+- Fixed (2026-12-07): hardened `backend/app/ml/{calibration,evaluate,train,storage}.py` with pre-cast binary label validation, `SCORE_TOLERANCE = 1e-9` score range/finiteness checks across calibrated and uncalibrated paths, `run_id` binding on `ProbabilityCalibrator` (`schema_version = 1`), and verified `load_calibrator` path/metadata checks.
 - Verified: backend `pytest` 404 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
   lint, 56 Vitest tests, and production build passed.
 
