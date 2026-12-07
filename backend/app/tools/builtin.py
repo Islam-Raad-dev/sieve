@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import ValidationFailed
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
+from app.data import finding_codes as codes
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
@@ -21,7 +22,7 @@ from app.data.quality import assess_quality, load_csv, load_findings, sort_findi
 from app.data.upload import check_session_bytes, read_session_csv
 from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
-from app.schemas.common import Severity
+from app.schemas.common import Finding, Severity
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
     EdaReport,
@@ -159,6 +160,21 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
             raise ValidationFailed(
                 f"The request is invalid: {field} must not be in confirmed_features."
             )
+    personal = config.personal_data_columns
+    if any(column not in dataframe.columns for column in personal):
+        raise ValidationFailed(
+            "The request is invalid: personal_data_columns must name dataset columns."
+        )
+    if config.target_column in personal:
+        raise ValidationFailed(
+            "The request is invalid: personal_data_columns must not include target_column."
+        )
+    # Personal data is never a model input (FR-006, T-013).
+    if set(personal) & set(config.confirmed_features):
+        raise ValidationFailed(
+            "The request is invalid: a column cannot be both personal data and a confirmed feature."
+        )
+
     # Team decision 2026-12-03 (docs/ARCHITECTURE.md D-7): a group split and a time split are
     # not combined in the MVP, so the session config accepts at most one split column.
     if config.group_column is not None and config.time_column is not None:
@@ -189,8 +205,32 @@ QUALITY_THRESHOLD_KEYS = (
     "high_cardinality_max_unique",
     "severe_imbalance_minority_ratio",
     "leakage_single_feature_auc",
+    "leakage_unusual_auc",
+    "leakage_fill_pattern_auc",
+    "leakage_fill_pattern_high_auc",
     "pii_value_match_fraction",
+    "pii_email_match_fraction",
+    "pii_email_min_count",
 )
+
+
+def _drop_unused_columns(findings: list[Finding], config: SessionConfigResponse) -> list[Finding]:
+    """Leave out quality findings about columns the user did not confirm as model inputs.
+
+    Repeated IDs stay: they mean the same lead may be in the data twice, which affects
+    training even when the ID column is not a model input. With no confirmed features every
+    column is reported.
+    """
+    if not config.confirmed_features:
+        return findings
+    used = {
+        None,
+        config.target_column,
+        config.group_column,
+        config.time_column,
+        *config.confirmed_features,
+    }
+    return [f for f in findings if f.column in used or f.code == codes.DUPLICATE_IDS]
 
 
 def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
@@ -207,7 +247,10 @@ def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     else:
         config = SessionConfigResponse.model_validate(metadata.config)
         features = config.confirmed_features
-        findings += assess_quality(df, config.target_column, ctx.thresholds, features)
+        findings += _drop_unused_columns(
+            assess_quality(df, config.target_column, ctx.thresholds, features), config
+        )
+        # Every column: the Setup page builds its personal-data review from these findings.
         findings += detect_pii(df, ctx.thresholds, features)
         findings += detect_leakage(
             df,

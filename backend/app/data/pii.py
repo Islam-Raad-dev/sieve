@@ -1,8 +1,10 @@
 """PII detection (A1, T-013, FR-006, AC-006).
 
 Flags columns that probably hold personal data, by column name (names, email, phone, address,
-identity documents, free-text notes) and by values (share of email addresses or phone numbers
-at or above `pii_value_match_fraction`). One finding per column.
+identity documents, free-text notes, a sales rep or owner's name) and by values: phone numbers
+in at least `pii_value_match_fraction` of the values, or email addresses in at least
+`pii_email_match_fraction` of them (and at least `pii_email_min_count`), because even a few
+emails are personal data. One finding per column.
 
 PII columns are excluded from features by default: the Setup page leaves flagged columns
 unticked. Severity [ASSUMPTION]: WARNING when the column is a confirmed feature (the user chose
@@ -40,6 +42,8 @@ NAME_TOKENS: dict[PiiKind, frozenset[str]] = {
     ),
 }
 PERSON_NAME_TOKENS = frozenset({"fullname", "firstname", "lastname", "surname", "forename"})
+# Columns that usually hold an employee's name (the lead's owner or sales rep).
+PERSON_ROLE_TOKENS = frozenset({"owner", "assignee", "salesperson", "salesrep", "rep"})
 # `name` alone is a person's name unless another word says whose name it is.
 NOT_A_PERSON_TOKENS = frozenset(
     {
@@ -83,7 +87,11 @@ MESSAGES: dict[PiiKind, str] = {
 
 def kind_from_name(column: str) -> PiiKind | None:
     tokens = name_tokens(column)
-    if tokens & PERSON_NAME_TOKENS or ("name" in tokens and not tokens & NOT_A_PERSON_TOKENS):
+    if (
+        tokens & PERSON_NAME_TOKENS
+        or tokens & PERSON_ROLE_TOKENS
+        or ("name" in tokens and not tokens & NOT_A_PERSON_TOKENS)
+    ):
         return "person_name"
     for kind, words in NAME_TOKENS.items():
         if tokens & words:
@@ -100,9 +108,9 @@ def _looks_like_phone(value: str) -> bool:
     return digits >= 7 and (value.startswith("+") or "(" in value or digits >= 10)
 
 
-def value_matches(series: pd.Series, min_fraction: float) -> tuple[PiiKind | None, int]:
-    """(kind, matching values) if at least `min_fraction` of the values look like emails or
-    phone numbers, else (None, 0)."""
+def value_matches(series: pd.Series, t: Thresholds) -> tuple[PiiKind | None, int]:
+    """(kind, matching values) if enough values look like emails or phone numbers, else
+    (None, 0). Emails need a smaller share than phones: they are unmistakable."""
     if not (pd.api.types.is_string_dtype(series) or pd.api.types.is_object_dtype(series)):
         return None, 0
     values = series.dropna().astype(str).str.strip()
@@ -110,9 +118,11 @@ def value_matches(series: pd.Series, min_fraction: float) -> tuple[PiiKind | Non
         return None, 0
     emails = int(values.str.contains(_EMAIL_RE).sum())
     phones = int(values.map(_looks_like_phone).sum())
-    kind: PiiKind = "email" if emails >= phones else "phone"
-    count = max(emails, phones)
-    return (kind, count) if count and count / len(values) >= min_fraction else (None, 0)
+    if emails >= t.pii_email_min_count and emails / len(values) >= t.pii_email_match_fraction:
+        return "email", emails
+    if phones and phones / len(values) >= t.pii_value_match_fraction:
+        return "phone", phones
+    return None, 0
 
 
 def detect_pii(
@@ -128,7 +138,7 @@ def detect_pii(
         column = str(raw)
         kind = kind_from_name(column)
         count = 0
-        value_kind, value_count = value_matches(df[raw], t.pii_value_match_fraction)
+        value_kind, value_count = value_matches(df[raw], t)
         if kind is None:
             kind, count = value_kind, value_count
         elif value_kind is not None:

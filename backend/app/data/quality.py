@@ -248,6 +248,8 @@ def make_finding(
     title: str,
     message: str,
     column: str | None = None,
+    *,
+    risk: Literal["high", "medium", "low"] | None = None,
     **details: float | int,
 ) -> Finding:
     if not set(details) <= codes.DETAIL_KEYS:
@@ -260,6 +262,7 @@ def make_finding(
         message=message,
         column=column,
         details=details,
+        risk=risk,
     )
 
 
