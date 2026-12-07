@@ -25,7 +25,7 @@ from sklearn.metrics import (
 )
 
 from app.core.errors import ValidationFailed
-from app.ml.calibration import apply_calibrator, compute_log_loss
+from app.ml.calibration import apply_calibrator, compute_log_loss, validate_binary_labels
 from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
 
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
@@ -84,15 +84,13 @@ def compute_metrics(
     threshold: float = 0.5,
 ) -> Metrics:
     """Compute deterministic binary-classification metrics for scores in [0, 1]."""
-    y = np.asarray(y_true, dtype=np.int64)
+    y = validate_binary_labels(y_true)
     scores = np.asarray(y_score, dtype=np.float64)
 
-    if y.ndim != 1 or scores.ndim != 1 or len(y) != len(scores) or len(y) == 0:
+    if scores.ndim != 1 or len(y) != len(scores) or len(scores) == 0:
         raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
     if not np.all(np.isfinite(scores)):
         raise ValueError("y_score must contain only finite numbers.")
-    if not set(np.unique(y).tolist()).issubset({0, 1}):
-        raise ValueError("y_true must contain binary labels {0, 1}.")
     if k is not None and k < 1:
         raise ValueError("k must be >= 1 when provided.")
 
@@ -171,7 +169,7 @@ class SingleTouchTestEvaluator:
 
     def __init__(self, X_test: Any, y_test: Sequence[int]) -> None:
         self._X_test = X_test
-        self._y_test = np.asarray(y_test, dtype=np.int64)
+        self._y_test = validate_binary_labels(y_test)
         self._touch_count = 0
         self._evaluated_run_id: str | None = None
 

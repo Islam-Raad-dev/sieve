@@ -26,7 +26,9 @@ from app.ml.calibration import (
     attach_calibration_plot,
     build_calibration_plot,
     compute_calibration_curve,
+    compute_log_loss,
     fit_and_select_calibrator,
+    validate_binary_labels,
 )
 from app.ml.contracts import (
     PreparedSplit,
@@ -1080,3 +1082,72 @@ def test_train_models_job_evaluates_isotonic_when_calibration_meets_threshold(st
         assert by_method["uncalibrated"].status == "evaluated"
         assert by_method["platt"].status == "evaluated"
         assert by_method["isotonic"].status == "evaluated"
+
+
+# --- Fix 1: strict binary label validation before int64 cast -------------------------
+@pytest.mark.parametrize(
+    "y_valid",
+    [
+        [True, False, True, False],
+        np.array([True, False, True, False], dtype=np.bool_),
+        [0, 1, 0, 1],
+        np.array([0, 1, 0, 1], dtype=np.int8),
+        np.array([0, 1, 0, 1], dtype=np.uint8),
+        [0.0, 1.0, 0.0, 1.0],
+        np.array([0.0, 1.0, -0.0, 1.0], dtype=np.float32),
+        np.array([True, 0, 1.0, False], dtype=object),
+    ],
+)
+def test_strict_binary_label_validation_accepts_valid_inputs(y_valid):
+    scores = [0.2, 0.8, 0.3, 0.7]
+    validated = validate_binary_labels(y_valid)
+    assert validated.dtype == np.int64
+    assert set(validated.tolist()).issubset({0, 1})
+
+    curve = compute_calibration_curve(y_valid, scores, n_bins=4)
+    assert sum(b.count for b in curve) == 4
+    loss = compute_log_loss(y_valid, scores)
+    assert np.isfinite(loss) and loss >= 0.0
+    metrics = compute_metrics(y_valid, scores, k=2)
+    assert metrics.brier is not None and 0.0 <= metrics.brier <= 1.0
+    outcome = fit_and_select_calibrator(
+        scores, y_valid, scores, y_valid, isotonic_min_rows=100, seed=42
+    )
+    assert outcome.report.calibration_set_size == 4
+    evaluator = SingleTouchTestEvaluator(np.zeros((4, 1)), y_valid)
+    assert evaluator.y_test.dtype == np.int64
+
+
+@pytest.mark.parametrize(
+    "y_invalid",
+    [
+        [0.0, 0.5, 1.0, 0.0],
+        [0.0, 1.0000000001, 0.0, 1.0],
+        [0, 1, 2, 0],
+        [-1, 0, 1, 0],
+        [0.0, np.nan, 1.0, 0.0],
+        [0.0, np.inf, 1.0, 0.0],
+        [0.0, -np.inf, 1.0, 0.0],
+        ["0", "1", "0", "1"],
+        [0, None, 1, 0],
+        np.array([0, 2**63, 1, 0], dtype=np.uint64),
+    ],
+)
+def test_strict_binary_label_validation_rejects_invalid_inputs(y_invalid):
+    valid_y = [0, 1, 0, 1]
+    scores = [0.2, 0.8, 0.3, 0.7]
+
+    with pytest.raises(ValueError):
+        validate_binary_labels(y_invalid)
+    with pytest.raises(ValueError):
+        compute_calibration_curve(y_invalid, scores, n_bins=4)
+    with pytest.raises(ValueError):
+        compute_log_loss(y_invalid, scores)
+    with pytest.raises(ValueError):
+        fit_and_select_calibrator(scores, y_invalid, scores, valid_y, isotonic_min_rows=100)
+    with pytest.raises(ValueError):
+        fit_and_select_calibrator(scores, valid_y, scores, y_invalid, isotonic_min_rows=100)
+    with pytest.raises(ValueError):
+        compute_metrics(y_invalid, scores, k=2)
+    with pytest.raises(ValueError):
+        SingleTouchTestEvaluator(np.zeros((4, 1)), y_invalid)

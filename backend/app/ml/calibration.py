@@ -55,18 +55,82 @@ UNCALIBRATED_FALLBACK_LIMITATION = (
 )
 
 
+def validate_binary_labels(y_true: Sequence[Any] | np.ndarray) -> np.ndarray:
+    """Validate 1D binary labels {0, 1} before casting to int64.
+
+    Accepts booleans, integer values in {0, 1}, and finite floats equal to 0.0 or 1.0.
+    Rejects fractional values, values outside {0, 1}, NaN/inf, and non-numeric values.
+    """
+    try:
+        raw = np.asarray(y_true)
+    except ValueError as exc:
+        raise ValueError("y_true must be a non-empty 1D sequence of binary labels {0, 1}.") from exc
+
+    if raw.ndim != 1 or len(raw) == 0:
+        raise ValueError("y_true must be a non-empty 1D sequence of binary labels {0, 1}.")
+
+    if raw.dtype == np.bool_:
+        return raw.astype(np.int64)
+
+    if np.issubdtype(raw.dtype, np.integer):
+        if not np.all((raw == 0) | (raw == 1)):
+            raise ValueError(
+                "y_true must contain only binary labels {0, 1}; "
+                "values outside {0, 1} are not allowed."
+            )
+        return raw.astype(np.int64)
+
+    if np.issubdtype(raw.dtype, np.floating):
+        if not np.all(np.isfinite(raw)):
+            raise ValueError("y_true must contain only finite binary labels {0, 1}.")
+        if not np.all((raw == 0.0) | (raw == 1.0)):
+            raise ValueError(
+                "y_true must contain only binary labels {0, 1}; "
+                "fractional or out-of-range labels are not allowed."
+            )
+        return raw.astype(np.int64)
+
+    if raw.dtype == object:
+        parsed: list[int] = []
+        for item in raw.tolist():
+            if isinstance(item, (bool, np.bool_)):
+                parsed.append(int(item))
+            elif isinstance(item, (int, np.integer)):
+                if item not in (0, 1):
+                    raise ValueError(
+                        "y_true must contain only binary labels {0, 1}; "
+                        "values outside {0, 1} are not allowed."
+                    )
+                parsed.append(int(item))
+            elif isinstance(item, (float, np.floating)):
+                if not np.isfinite(item) or (item != 0.0 and item != 1.0):
+                    raise ValueError(
+                        "y_true must contain only finite binary labels {0, 1}; "
+                        "fractional or out-of-range labels are not allowed."
+                    )
+                parsed.append(int(item))
+            else:
+                raise ValueError(
+                    "y_true must contain only binary labels {0, 1} "
+                    "(bool or exact 0/1 numeric values)."
+                )
+        return np.asarray(parsed, dtype=np.int64)
+
+    raise ValueError(
+        "y_true must contain only binary labels {0, 1} (bool or exact 0/1 numeric values)."
+    )
+
+
 def _validate_binary_inputs(
-    y_true: Sequence[int] | np.ndarray,
+    y_true: Sequence[Any] | np.ndarray,
     y_score: Sequence[float] | np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    y = np.asarray(y_true, dtype=np.int64)
+    y = validate_binary_labels(y_true)
     scores = np.asarray(y_score, dtype=np.float64)
-    if y.ndim != 1 or scores.ndim != 1 or len(y) != len(scores) or len(y) == 0:
+    if scores.ndim != 1 or len(y) != len(scores) or len(scores) == 0:
         raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
     if not np.all(np.isfinite(scores)):
         raise ValueError("y_score must contain only finite numbers.")
-    if not set(np.unique(y).tolist()).issubset({0, 1}):
-        raise ValueError("y_true must contain binary labels {0, 1}.")
     return y, scores
 
 
