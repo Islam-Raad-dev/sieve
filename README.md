@@ -5,19 +5,19 @@ leads, check data quality and leakage, compare Logistic Regression, XGBoost, and
 TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
 classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
-> **Implementation status (2026-12-06):** Core upload, setup, data-quality, model-training, and
-> model-comparison workflows are available on `main`. The complete product is still in progress;
-> consult [TASKS.md](TASKS.md) for the authoritative task status.
+> **Implementation status (2026-12-08):** Upload, setup, data quality, model training and
+> comparison, dashboard, and export are available on `main`. The complete product is still in
+> progress; see [TASKS.md](TASKS.md) for authoritative task status.
 
 ### Current implementation
 
 - **Available on `main`:** CSV upload and inspection; session management; prediction setup,
   including target, positive label, confirmed features, primary metric, K, and optional split
   columns; data-quality, leakage, and personal-data findings; Logistic Regression and XGBoost
-  training with baselines; validation-based model comparison and single-touch holdout evaluation;
-  and local report export.
+  training with baselines; validation-based model comparison and single-touch holdout evaluation
+  with calibration reporting; dashboard and local report export.
 - **Still in progress:** Training still uses a temporary preprocessing/splitting adapter while
-  A2 integration is completed. EDA, calibration reporting, warning acknowledgement, agent-backed
+  A2 integration is completed. EDA, warning acknowledgement, agent-backed
   chat, and the user-facing Explain and Score workflows are incomplete. Local Logistic Regression
   scoring and SHAP services exist, but their API/UI integration and XGBoost support remain pending.
 - **Mock mode:** The frontend can demonstrate the workflow using sample fixtures. Model metrics,
@@ -59,7 +59,8 @@ python scripts/export_openapi.py   # after any API change; a test checks it
 | `backend/tests` | pytest tests and small synthetic fixtures |
 | `frontend/src` | React app: `app` shell, `api` client + mocks, `pages`, `components`, `hooks` |
 | `scripts` | setup, dev, fixtures, OpenAPI export, dataset instructions |
-| `docs` | [BRD](docs/BRD.md), [Architecture](docs/ARCHITECTURE.md), [Project context](docs/PROJECT_CONTEXT.md), `openapi.json` |
+| `docs` | [BRD](docs/BRD.md), [Architecture](docs/ARCHITECTURE.md), [Project context](docs/PROJECT_CONTEXT.md), [detection evaluation](docs/detection_evaluation.md), `openapi.json` |
+| `report` | Capstone final report (draft, Word) |
 
 Start with [AGENTS.md](AGENTS.md) (rules for people and AI tools) and [TASKS.md](TASKS.md).
 

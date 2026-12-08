@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +33,13 @@ class Finding(BaseModel):
     message: str = Field(description="Plain-language explanation for a sales user.")
     column: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
+    risk: Literal["high", "medium", "low"] | None = Field(
+        default=None,
+        description=(
+            "How likely the problem is real, for findings that are suspicions (leakage). High and "
+            "medium are WARNINGs; low is INFO, listed for the user to review. None elsewhere."
+        ),
+    )
 
 
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {

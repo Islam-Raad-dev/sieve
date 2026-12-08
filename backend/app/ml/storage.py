@@ -27,7 +27,8 @@ from pydantic import ValidationError
 
 from app.core.errors import SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore, atomic_write_json
-from app.ml.contracts import RunMetadata
+from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
+from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName
 
@@ -98,6 +99,17 @@ def save_run_artifacts(
         store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME), pipeline
     )
     if calibrator is not None:
+        if not isinstance(calibrator, ProbabilityCalibrator):
+            raise ValidationFailed("Calibrator artifact must be a ProbabilityCalibrator.")
+        if (
+            type(calibrator.schema_version) is not int
+            or calibrator.schema_version != CALIBRATOR_SCHEMA_VERSION
+        ):
+            raise ValidationFailed("Calibrator artifact has an unsupported schema version.")
+        if calibrator.run_id != run_id:
+            raise ValidationFailed("Calibrator run_id must match the target training run.")
+        if calibrator.method != metadata.calibration_method:
+            raise ValidationFailed("Calibrator method must match run metadata.")
         atomic_write_joblib(
             store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
             calibrator,
@@ -147,6 +159,52 @@ def load_run_metadata(store: SessionStore, session_id: str, run_id: str) -> RunM
         return RunMetadata.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError, ValidationError) as exc:
         raise SessionCorrupted("This run metadata file is damaged.") from exc
+
+
+def load_calibrator(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+) -> ProbabilityCalibrator:
+    """Load and verify `<session>/runs/<run_id>/calibrator.joblib` against run metadata."""
+    validate_run_id(run_id)
+    store.load(session_id)
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+    path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME)
+    if run_dir.name != run_id or path.parent != run_dir or path.name != CALIBRATOR_FILENAME:
+        raise SessionCorrupted("This calibrator path does not belong to this training run.")
+
+    metadata = load_run_metadata(store, session_id, run_id)
+    if metadata.schema_version != RUN_METADATA_SCHEMA_VERSION:
+        raise SessionCorrupted("This run metadata uses an unsupported schema version.")
+    if metadata.run_id != run_id:
+        raise SessionCorrupted("This run metadata does not match the run folder.")
+    if metadata.score_type != "calibrated" or metadata.calibration_method not in (
+        "platt",
+        "isotonic",
+    ):
+        raise SessionCorrupted("This run metadata does not declare a persisted calibrator.")
+    if not path.is_file():
+        raise SessionCorrupted("This run's calibrator file is missing.")
+
+    try:
+        calibrator = joblib.load(path)
+    except Exception as exc:  # noqa: BLE001 - joblib/pickle decoding can raise arbitrary errors
+        raise SessionCorrupted("This run's calibrator file is damaged.") from exc
+
+    if not isinstance(calibrator, ProbabilityCalibrator):
+        raise SessionCorrupted("This calibrator artifact has an unexpected object type.")
+    schema_version = getattr(calibrator, "schema_version", None)
+    if type(schema_version) is not int or schema_version != CALIBRATOR_SCHEMA_VERSION:
+        raise SessionCorrupted("This calibrator uses an unsupported schema version.")
+    if getattr(calibrator, "method", None) != metadata.calibration_method:
+        raise SessionCorrupted("This calibrator method does not match run metadata.")
+    cal_run_id = getattr(calibrator, "run_id", None)
+    if not isinstance(cal_run_id, str) or cal_run_id != run_id or cal_run_id != metadata.run_id:
+        raise SessionCorrupted("This calibrator does not belong to this training run.")
+    if getattr(calibrator, "estimator", None) is None:
+        raise SessionCorrupted("This calibrator artifact is missing its fitted estimator.")
+    return calibrator
 
 
 def load_baselines_record(store: SessionStore, session_id: str) -> dict[str, Any]:

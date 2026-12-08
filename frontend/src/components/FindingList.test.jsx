@@ -26,6 +26,37 @@ describe('FindingList', () => {
     expect(onToggle).toHaveBeenCalledWith('w1');
   });
 
+  it('shows the risk level and lists higher risk first within a severity', () => {
+    const leaks = [
+      { id: 'l1', severity: 'INFO', code: 'LEAKAGE_X', title: 'Maybe', message: 'm', risk: 'low' },
+      {
+        id: 'm1',
+        severity: 'WARNING',
+        code: 'LEAKAGE_X',
+        title: 'Medium',
+        message: 'm',
+        risk: 'medium',
+      },
+      {
+        id: 'h1',
+        severity: 'WARNING',
+        code: 'LEAKAGE_X',
+        title: 'High',
+        message: 'm',
+        risk: 'high',
+      },
+    ];
+    render(<FindingList findings={leaks} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((i) => i.querySelector('strong').textContent)).toEqual([
+      'High',
+      'Medium',
+      'Maybe',
+    ]);
+    expect(items[0]).toHaveTextContent('High risk');
+    expect(items[2]).toHaveTextContent('Low risk: please check it');
+  });
+
   it('renders HTML in titles as plain text', () => {
     const evil = [{ ...findings[0], title: '<img src=x onerror=alert(1)>' }];
     const { container } = render(<FindingList findings={evil} />);
@@ -41,6 +72,7 @@ describe('detailsText', () => {
     );
     expect(detailsText({ n_unique: 1 })).toBe('1 distinct values');
     expect(detailsText({ count: 12, threshold: 100 })).toBe('12 · limit 100');
+    expect(detailsText({ threshold: 0.95 }, 'LEAKAGE_STRONG_PREDICTOR')).toBe('score limit 0.95');
     expect(detailsText({})).toBe('');
     expect(detailsText(undefined)).toBe('');
   });

@@ -12,6 +12,14 @@ vi.mock('../../api/client.js', async (importOriginal) => {
   return { ...original, api: makeMockApi(), USE_MOCKS: false };
 });
 
+vi.mock('../../components/PlotlyChart.jsx', () => ({
+  PlotlyChart: ({ figure, title }) => (
+    <div data-testid="calibration-plotly-chart" data-traces={figure?.data?.length ?? 0}>
+      {title || figure?.layout?.title?.text || 'Calibration chart'}
+    </div>
+  ),
+}));
+
 const SESSION = '0123456789abcdef0123456789abcdef';
 
 function renderPage(sessionId = SESSION) {
@@ -29,7 +37,7 @@ const comparisonWithTest = {
   primary_metric: 'pr_auc',
   k: 20,
   selected_model: 'xgboost',
-  selection_basis: 'validation',
+  selection_basis: 'validation_selection',
   models: [
     {
       model_name: 'logistic_regression',
@@ -43,12 +51,66 @@ const comparisonWithTest = {
         pr_auc: 0.55,
         precision_at_k: 0.6,
         brier: 0.19,
+        log_loss: 0.54,
       },
       test_metrics: null,
       training_time_s: 0.12,
       inference_time_s: 0.01,
       calibrated: false,
-      limitations: ['Scores are shown as relative rankings, not calibrated probabilities.'],
+      calibration: {
+        selected_method: 'uncalibrated',
+        score_type: 'relative',
+        calibration_set_size: 30,
+        selection_set_size: 30,
+        isotonic_min_rows: 1000,
+        n_bins: 10,
+        brier: 0.19,
+        log_loss: 0.54,
+        candidates: [
+          {
+            method: 'uncalibrated',
+            status: 'evaluated',
+            reason: null,
+            brier: 0.19,
+            log_loss: 0.54,
+            selected: true,
+            curve: [],
+          },
+          {
+            method: 'platt',
+            status: 'evaluated',
+            reason: null,
+            brier: 0.21,
+            log_loss: 0.58,
+            selected: false,
+            curve: [],
+          },
+          {
+            method: 'isotonic',
+            status: 'skipped',
+            reason:
+              'Calibration set has 30 rows; isotonic calibration requires at least 1000 rows.',
+            brier: null,
+            log_loss: null,
+            selected: false,
+            curve: [],
+          },
+        ],
+        curve: [],
+        plot: {
+          data: [
+            { type: 'scatter', name: 'Perfect calibration', x: [0, 1], y: [0, 1] },
+            { type: 'scatter', name: 'Uncalibrated', x: [0.2, 0.7], y: [0.22, 0.68] },
+          ],
+          layout: { title: { text: 'logistic_regression: Calibration curve (selection split)' } },
+        },
+        warnings: [
+          'Calibration set has 30 rows (fewer than 1000); isotonic calibration was skipped and only Platt scaling was evaluated.',
+        ],
+      },
+      limitations: [
+        'Calibration did not improve Brier score on the selection set; scores remain relative rankings, not calibrated conversion probabilities.',
+      ],
     },
     {
       model_name: 'xgboost',
@@ -61,7 +123,8 @@ const comparisonWithTest = {
         roc_auc: 0.79,
         pr_auc: 0.62,
         precision_at_k: 0.7,
-        brier: 0.17,
+        brier: 0.15,
+        log_loss: 0.46,
       },
       test_metrics: {
         precision: 0.54,
@@ -70,12 +133,65 @@ const comparisonWithTest = {
         roc_auc: 0.77,
         pr_auc: 0.59,
         precision_at_k: 0.65,
-        brier: 0.18,
+        brier: 0.16,
+        log_loss: 0.48,
       },
       training_time_s: 0.45,
       inference_time_s: 0.02,
-      calibrated: false,
-      limitations: ['Scores are shown as relative rankings, not calibrated probabilities.'],
+      calibrated: true,
+      calibration: {
+        selected_method: 'platt',
+        score_type: 'calibrated',
+        calibration_set_size: 30,
+        selection_set_size: 30,
+        isotonic_min_rows: 1000,
+        n_bins: 10,
+        brier: 0.15,
+        log_loss: 0.46,
+        candidates: [
+          {
+            method: 'uncalibrated',
+            status: 'evaluated',
+            reason: null,
+            brier: 0.18,
+            log_loss: 0.52,
+            selected: false,
+            curve: [],
+          },
+          {
+            method: 'platt',
+            status: 'evaluated',
+            reason: null,
+            brier: 0.15,
+            log_loss: 0.46,
+            selected: true,
+            curve: [],
+          },
+          {
+            method: 'isotonic',
+            status: 'skipped',
+            reason:
+              'Calibration set has 30 rows; isotonic calibration requires at least 1000 rows.',
+            brier: null,
+            log_loss: null,
+            selected: false,
+            curve: [],
+          },
+        ],
+        curve: [],
+        plot: {
+          data: [
+            { type: 'scatter', name: 'Perfect calibration', x: [0, 1], y: [0, 1] },
+            { type: 'scatter', name: 'Uncalibrated', x: [0.2, 0.8], y: [0.3, 0.7] },
+            { type: 'scatter', name: 'Selected: platt', x: [0.28, 0.72], y: [0.3, 0.7] },
+          ],
+          layout: { title: { text: 'xgboost: Calibration curve (selection split)' } },
+        },
+        warnings: [
+          'Calibration set has 30 rows (fewer than 1000); isotonic calibration was skipped and only Platt scaling was evaluated.',
+        ],
+      },
+      limitations: [],
     },
     {
       model_name: 'tabpfn',
@@ -86,6 +202,7 @@ const comparisonWithTest = {
       training_time_s: null,
       inference_time_s: null,
       calibrated: false,
+      calibration: null,
       limitations: [],
     },
   ],
@@ -100,6 +217,7 @@ const comparisonWithTest = {
         pr_auc: 0.31,
         precision_at_k: 0.3,
         brier: 0.33,
+        log_loss: 1.01,
       },
       test_metrics: {
         precision: 0.29,
@@ -109,6 +227,7 @@ const comparisonWithTest = {
         pr_auc: 0.3,
         precision_at_k: 0.28,
         brier: 0.34,
+        log_loss: 1.04,
       },
     },
     {
@@ -121,6 +240,7 @@ const comparisonWithTest = {
         pr_auc: 0.32,
         precision_at_k: 0.32,
         brier: 0.22,
+        log_loss: 0.63,
       },
       test_metrics: {
         precision: 0.0,
@@ -130,6 +250,7 @@ const comparisonWithTest = {
         pr_auc: 0.31,
         precision_at_k: 0.31,
         brier: 0.21,
+        log_loss: 0.61,
       },
     },
   ],
@@ -145,7 +266,7 @@ describe('ModelsPage', () => {
     expect((await screen.findAllByText('Precision@20')).length).toBe(2);
     expect(screen.getAllByText('baseline: random_ranking').length).toBeGreaterThan(0);
     expect(screen.getAllByText('baseline: prior_rate').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Relative ranking').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Relative ranking/).length).toBeGreaterThan(0);
     expect(screen.getByText('TabPFN is not installed (optional).')).toBeInTheDocument();
     expect(screen.getByText('Holdout test evaluation (touched once)')).toBeInTheDocument();
     expect(screen.getByText('0.45s')).toBeInTheDocument();
@@ -276,5 +397,42 @@ describe('ModelsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Train models' }));
     expect(await screen.findByText('Cannot reach the Sieve backend.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Train models' })).not.toBeDisabled();
+  });
+
+  it('renders backend calibration curve, candidate metrics, model switch, and calibration vs confidence guide', async () => {
+    api.getModels.mockResolvedValueOnce(comparisonWithTest);
+    renderPage();
+
+    expect(await screen.findByText('Calibration and score reliability')).toBeInTheDocument();
+    expect(screen.getByText(/Calibration vs\. confidence/i)).toBeInTheDocument();
+    expect(screen.getByText(/real conversion rates/i)).toBeInTheDocument();
+    expect(screen.getByText(/how sure or extreme/i)).toBeInTheDocument();
+
+    // Defaults to the selected model (xgboost, calibrated with platt)
+    const chart = screen.getByTestId('calibration-plotly-chart');
+    expect(chart).toHaveAttribute('data-traces', '3');
+    expect(screen.getByText('Calibrated probability (platt)')).toBeInTheDocument();
+    expect(screen.getByText('Relative ranking (uncalibrated)')).toBeInTheDocument();
+    expect(screen.getAllByText('Log loss').length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByText(
+        'Calibration set has 30 rows; isotonic calibration requires at least 1000 rows.',
+      ),
+    ).toBeInTheDocument();
+
+    // Switching to logistic_regression shows its uncalibrated curve and fallback notice
+    await userEvent.click(screen.getByRole('button', { name: 'logistic_regression' }));
+    expect(screen.getByTestId('calibration-plotly-chart')).toHaveAttribute('data-traces', '2');
+  });
+
+  it('renders calibration warning strings as plain text without HTML injection', async () => {
+    const xssPayload = '<script>window.pwned=1</script>';
+    const custom = structuredClone(comparisonWithTest);
+    custom.models[1].calibration.warnings = [xssPayload];
+    api.getModels.mockResolvedValueOnce(custom);
+
+    const { container } = renderPage();
+    expect(await screen.findByText(xssPayload)).toBeInTheDocument();
+    expect(container.querySelector('script')).toBeNull();
   });
 });

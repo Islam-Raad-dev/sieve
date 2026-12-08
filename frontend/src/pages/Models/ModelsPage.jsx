@@ -5,6 +5,7 @@ import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
+import { PlotlyChart } from '../../components/PlotlyChart.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates, EmptyState, ErrorState, LoadingState } from '../../components/StateViews.jsx';
 
@@ -19,9 +20,18 @@ const ACTIVE_JOB_STATUSES = new Set(['QUEUED', 'RUNNING']);
 const fmt = (v) => (typeof v === 'number' ? v.toFixed(3) : null);
 const fmtSeconds = (v) => (typeof v === 'number' ? `${v.toFixed(2)}s` : null);
 
+function formatSelectionBasis(basis) {
+  if (basis === 'validation_selection') return 'validation selection';
+  return basis || 'validation';
+}
+
 function scoreTypeLabel(model) {
   if (model.status !== 'ok') return null;
-  return model.calibrated ? 'Calibrated probability' : 'Relative ranking';
+  const method = model.calibration?.selected_method;
+  if (model.calibrated) {
+    return method ? `Calibrated probability (${method})` : 'Calibrated probability';
+  }
+  return method ? `Relative ranking (${method})` : 'Relative ranking';
 }
 
 function modelNote(model) {
@@ -31,6 +41,117 @@ function modelNote(model) {
   }
   return null;
 }
+
+function CalibrationPanel({ models, selectedModel }) {
+  const calibratedModels = models.filter((m) => m.status === 'ok' && m.calibration);
+  const defaultName =
+    calibratedModels.find((m) => m.model_name === selectedModel)?.model_name ??
+    calibratedModels[0]?.model_name ??
+    null;
+  const [activeModelName, setActiveModelName] = useState(defaultName);
+
+  useEffect(() => {
+    setActiveModelName((prev) =>
+      calibratedModels.some((m) => m.model_name === prev) ? prev : defaultName,
+    );
+  }, [calibratedModels, defaultName]);
+
+  if (calibratedModels.length === 0) return null;
+
+  const activeModel =
+    calibratedModels.find((m) => m.model_name === activeModelName) || calibratedModels[0];
+  const cal = activeModel.calibration;
+
+  return (
+    <section className="report-panel" aria-label="Calibration report">
+      <h2>Calibration and score reliability</h2>
+      <div className="muted" style={{ marginBottom: '1rem' }}>
+        <p style={{ margin: '0 0 0.4rem' }}>
+          <strong>Calibration vs. confidence:</strong> Calibration measures whether predicted scores
+          match real conversion rates (for example, leads scored 0.30 should convert roughly 30% of
+          the time). Confidence describes how sure or extreme a model&apos;s score appears (such as
+          0.90), which can still be overconfident if actual conversions are much lower.
+        </p>
+        <p style={{ margin: 0 }}>
+          Calibrators are fitted only on the held-out calibration split and chosen by the lowest
+          Brier score on the separate selection split. If no calibrator beats the raw model, scores
+          stay labeled as relative rankings instead of real probabilities.
+        </p>
+      </div>
+
+      {calibratedModels.length > 1 ? (
+        <div
+          role="group"
+          aria-label="Select model calibration report"
+          style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}
+        >
+          {calibratedModels.map((m) => {
+            const isActive = m.model_name === activeModel.model_name;
+            return (
+              <button
+                key={m.model_name}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => setActiveModelName(m.model_name)}
+                style={{ opacity: isActive ? 1 : 0.72 }}
+              >
+                {m.model_name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <p className="muted" style={{ marginTop: 0 }}>
+        Model: <strong>{activeModel.model_name}</strong> · Selected method:{' '}
+        <strong>{cal.selected_method}</strong> · Score interpretation:{' '}
+        <strong>
+          {cal.score_type === 'calibrated' ? 'Calibrated probability' : 'Relative ranking'}
+        </strong>{' '}
+        · Selection Brier: <strong>{fmt(cal.brier) ?? '—'}</strong> · Selection log loss:{' '}
+        <strong>{fmt(cal.log_loss) ?? '—'}</strong> · Splits: {cal.calibration_set_size} calibration
+        / {cal.selection_set_size} selection rows.
+      </p>
+
+      {cal.plot ? (
+        <div style={{ marginBottom: '1rem' }}>
+          <PlotlyChart
+            figure={cal.plot}
+            title={`${activeModel.model_name}: Calibration curve (selection split)`}
+          />
+        </div>
+      ) : null}
+
+      {Array.isArray(cal.candidates) && cal.candidates.length > 0 ? (
+        <DataTable
+          caption="Calibration candidates evaluated on the selection split"
+          columns={[
+            { key: 'method', label: 'Method' },
+            { key: 'status', label: 'Status' },
+            { key: 'brier', label: 'Brier', render: (r) => fmt(r.brier) },
+            { key: 'log_loss', label: 'Log loss', render: (r) => fmt(r.log_loss) },
+            { key: 'selected', label: 'Selected', render: (r) => (r.selected ? 'Yes' : 'No') },
+            { key: 'reason', label: 'Notes' },
+          ]}
+          rows={cal.candidates}
+        />
+      ) : null}
+
+      {Array.isArray(cal.warnings) && cal.warnings.length > 0 ? (
+        <ul style={{ marginTop: '0.75rem', paddingLeft: '1.25rem' }}>
+          {cal.warnings.map((warning, idx) => (
+            <li key={`${activeModel.model_name}-cal-warn-${idx}`}>{warning}</li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+CalibrationPanel.propTypes = {
+  models: PropTypes.arrayOf(PropTypes.object).isRequired,
+  selectedModel: PropTypes.string,
+};
 
 function Models({ sessionId, pollIntervalMs }) {
   const result = useApi(() => api.getModels(sessionId), [sessionId]);
@@ -181,14 +302,14 @@ function Models({ sessionId, pollIntervalMs }) {
             return (
               <>
                 <p className="model-selection">
-                  Compared on <strong>{cmp.selection_basis}</strong> data using{' '}
-                  <strong>{cmp.primary_metric}</strong>
+                  Compared on <strong>{formatSelectionBasis(cmp.selection_basis)}</strong> data
+                  using <strong>{cmp.primary_metric}</strong>
                   {cmp.k ? ` (K=${cmp.k})` : ''}. Selected:{' '}
                   <strong>{cmp.selected_model || 'none'}</strong>.
                 </p>
 
                 <DataTable
-                  caption="Validation comparison (candidate models and reference baselines)"
+                  caption="Selection-split comparison (candidate models and reference baselines)"
                   columns={[
                     { key: 'name', label: 'Model' },
                     { key: 'status', label: 'Status' },
@@ -203,6 +324,7 @@ function Models({ sessionId, pollIntervalMs }) {
                     { key: 'precision', label: 'Precision', render: (r) => fmt(r.m?.precision) },
                     { key: 'recall', label: 'Recall', render: (r) => fmt(r.m?.recall) },
                     { key: 'brier', label: 'Brier', render: (r) => fmt(r.m?.brier) },
+                    { key: 'log_loss', label: 'Log loss', render: (r) => fmt(r.m?.log_loss) },
                     {
                       key: 'train_s',
                       label: 'Train time',
@@ -238,13 +360,15 @@ function Models({ sessionId, pollIntervalMs }) {
                   ]}
                 />
 
+                <CalibrationPanel models={cmp.models} selectedModel={cmp.selected_model} />
+
                 {selectedEntry ? (
                   <section className="report-panel" aria-label="Final holdout test evaluation">
                     <h2>Holdout test evaluation (touched once)</h2>
                     <p className="muted">
-                      Model selection used {cmp.selection_basis} metrics only. The holdout test set
-                      was evaluated once for the selected model ({selectedEntry.model_name})
-                      alongside the reference baselines.
+                      Model selection used {formatSelectionBasis(cmp.selection_basis)} metrics only.
+                      The holdout test set was evaluated once for the selected model (
+                      {selectedEntry.model_name}) alongside the reference baselines.
                     </p>
                     <DataTable
                       columns={[
@@ -258,6 +382,7 @@ function Models({ sessionId, pollIntervalMs }) {
                         { key: 'roc_auc', label: 'ROC-AUC', render: (r) => fmt(r.m?.roc_auc) },
                         { key: 'f1', label: 'F1', render: (r) => fmt(r.m?.f1) },
                         { key: 'brier', label: 'Brier', render: (r) => fmt(r.m?.brier) },
+                        { key: 'log_loss', label: 'Log loss', render: (r) => fmt(r.m?.log_loss) },
                       ]}
                       rows={[
                         { name: selectedEntry.model_name, m: selectedEntry.test_metrics },

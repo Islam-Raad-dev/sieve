@@ -80,7 +80,7 @@ def test_select_best_model_picks_highest_validation_primary_metric(primary_metri
     )
     assert decision.selected_model == "xgboost"
     assert decision.selected_run_id == "run_xgb_bbbbbbbb"
-    assert decision.selection_basis == "validation"
+    assert decision.selection_basis == "validation_selection"
     assert decision.primary_metric == primary_metric
 
 
@@ -401,7 +401,7 @@ def test_full_job_compares_lr_and_xgboost_and_evaluates_test_once(client, config
     job1 = client.get(f"/api/v1/sessions/{configured_session}/jobs/{job1_id}").json()
     assert job1["status"] == "SUCCEEDED", job1
     result1 = job1["result"]
-    assert result1["selection_basis"] == "validation"
+    assert result1["selection_basis"] == "validation_selection"
     assert result1["test_evaluation_count"] == 1
     assert result1["selected_model"] in ("logistic_regression", "xgboost")
 

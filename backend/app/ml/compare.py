@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from app.core.errors import AppError, SessionCorrupted
 from app.core.session_store import SessionStore
+from app.ml.calibration import UNCALIBRATED_FALLBACK_LIMITATION, attach_calibration_plot
 from app.ml.evaluate import SelectionCandidate, select_best_model
 from app.ml.storage import (
     BASELINES_FILENAME,
@@ -78,7 +79,10 @@ def _build_limitations(
 ) -> list[str]:
     limitations: list[str] = []
     if record.score_type != "calibrated":
-        limitations.append(UNCALIBRATED_LIMITATION)
+        if UNCALIBRATED_FALLBACK_LIMITATION in record.warnings:
+            limitations.append(UNCALIBRATED_FALLBACK_LIMITATION)
+        else:
+            limitations.append(UNCALIBRATED_LIMITATION)
 
     model_score = getattr(record.validation_metrics, primary_metric.value)
     if (
@@ -99,6 +103,11 @@ def _model_result_from_record(
     primary_metric: PrimaryMetric,
     best_baseline_score: float | None,
 ) -> ModelResult:
+    calibration = (
+        attach_calibration_plot(record.calibration, model_name=record.model_name)
+        if record.calibration is not None
+        else None
+    )
     return ModelResult(
         model_name=record.model_name,  # type: ignore[arg-type]
         status="ok",
@@ -108,6 +117,7 @@ def _model_result_from_record(
         training_time_s=record.training_time_s,
         inference_time_s=record.inference_time_s,
         calibrated=record.score_type == "calibrated",
+        calibration=calibration,
         limitations=_build_limitations(record, primary_metric, best_baseline_score),
     )
 
@@ -171,7 +181,7 @@ def _compare_from_evaluation(
             raise SessionCorrupted("Saved evaluation entry has an unsupported model status.")
 
     selected_model: ModelName | None = eval_data.get("selected_model")
-    selection_basis = str(eval_data.get("selection_basis") or "validation")
+    selection_basis = str(eval_data.get("selection_basis") or "validation_selection")
     try:
         return ModelComparison(
             session_id=session_id,
@@ -227,7 +237,11 @@ def _compare_from_runs_fallback(store: SessionStore, session_id: str) -> ModelCo
         )
         for rec in ordered_records
     ]
-    decision = select_best_model(candidates, primary_metric.value)
+    decision = select_best_model(
+        candidates,
+        primary_metric.value,
+        selection_basis=latest_record.selection_basis,
+    )
     return ModelComparison(
         session_id=session_id,
         primary_metric=primary_metric,
@@ -235,7 +249,7 @@ def _compare_from_runs_fallback(store: SessionStore, session_id: str) -> ModelCo
         models=models,
         baselines=baselines,
         selected_model=decision.selected_model,
-        selection_basis="validation",
+        selection_basis=decision.selection_basis,
     )
 
 

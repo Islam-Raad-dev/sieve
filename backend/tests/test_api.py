@@ -236,13 +236,18 @@ def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
     config = {"target_column": "converted", "prediction_moment": "before the first sales call"}
     assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
     report = client.get(f"/api/v1/sessions/{session_id}/quality").json()
-    leaky = {f["column"] for f in report["findings"] if f["code"].startswith("LEAKAGE_")}
-    assert leaky == {"converted_flag_copy", "deal_stage"}
+    leakage = {f["column"]: f for f in report["findings"] if f["code"].startswith("LEAKAGE_")}
+    warned = {c for c, f in leakage.items() if f["severity"] == "WARNING"}
+    assert warned == {"converted_flag_copy", "deal_stage"}
+    assert {leakage[c]["risk"] for c in warned} == {"high"}
+    # Uncertain columns stay listed for review as low-risk INFO (recall first).
+    assert all(f["risk"] == "low" for c, f in leakage.items() if c not in warned)
     assert report["can_continue"] is True  # leakage is a WARNING, never a silent pass or block
     assert (
         report["thresholds"]["leakage_single_feature_auc"]
         == get_thresholds().leakage_single_feature_auc
     )
+    assert report["thresholds"]["leakage_unusual_auc"] == get_thresholds().leakage_unusual_auc
 
 
 @pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)

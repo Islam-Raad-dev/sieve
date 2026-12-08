@@ -1097,8 +1097,21 @@ select:focus-visible {
   gap: 0.35rem 1rem;
 }
 
-.feature-option {
+.form-field .feature-option {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 400;
   overflow-wrap: anywhere;
+}
+
+/* Plain ticks like the Models page: undo the text-box styling of form inputs. */
+.content .feature-option input[type='checkbox'] {
+  flex: none;
+  width: auto;
+  min-height: auto;
+  margin: 0;
+  padding: 0;
 }
 
 .finding-column code {

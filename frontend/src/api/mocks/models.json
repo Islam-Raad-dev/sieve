@@ -14,12 +14,90 @@
         "roc_auc": 0.74,
         "pr_auc": 0.55,
         "precision_at_k": 0.6,
-        "brier": 0.19
+        "brier": 0.19,
+        "log_loss": 0.54
       },
       "test_metrics": null,
       "training_time_s": 0.4,
       "inference_time_s": 0.01,
       "calibrated": true,
+      "calibration": {
+        "selected_method": "platt",
+        "score_type": "calibrated",
+        "calibration_set_size": 120,
+        "selection_set_size": 120,
+        "isotonic_min_rows": 1000,
+        "n_bins": 10,
+        "brier": 0.19,
+        "log_loss": 0.54,
+        "candidates": [
+          {
+            "method": "uncalibrated",
+            "status": "evaluated",
+            "reason": null,
+            "brier": 0.21,
+            "log_loss": 0.59,
+            "selected": false,
+            "curve": []
+          },
+          {
+            "method": "platt",
+            "status": "evaluated",
+            "reason": null,
+            "brier": 0.19,
+            "log_loss": 0.54,
+            "selected": true,
+            "curve": []
+          },
+          {
+            "method": "isotonic",
+            "status": "skipped",
+            "reason": "Calibration set has 120 rows; isotonic calibration requires at least 1000 rows.",
+            "brier": null,
+            "log_loss": null,
+            "selected": false,
+            "curve": []
+          }
+        ],
+        "curve": [],
+        "plot": {
+          "data": [
+            {
+              "type": "scatter",
+              "mode": "lines",
+              "name": "Perfect calibration",
+              "x": [0.0, 1.0],
+              "y": [0.0, 1.0],
+              "line": { "dash": "dash", "color": "#64748b" }
+            },
+            {
+              "type": "scatter",
+              "mode": "lines+markers",
+              "name": "Uncalibrated (Brier 0.210)",
+              "x": [0.15, 0.45, 0.78],
+              "y": [0.18, 0.4, 0.69]
+            },
+            {
+              "type": "scatter",
+              "mode": "lines+markers",
+              "name": "Selected: platt (Brier 0.190)",
+              "x": [0.17, 0.42, 0.71],
+              "y": [0.18, 0.4, 0.69]
+            }
+          ],
+          "layout": {
+            "title": { "text": "logistic_regression: Calibration curve (selection split)" },
+            "xaxis": {
+              "title": { "text": "Mean predicted conversion score" },
+              "range": [0.0, 1.0]
+            },
+            "yaxis": { "title": { "text": "Observed conversion rate" }, "range": [0.0, 1.0] }
+          }
+        },
+        "warnings": [
+          "Calibration set has 120 rows (fewer than 1000); isotonic calibration was skipped and only Platt scaling was evaluated."
+        ]
+      },
       "limitations": []
     },
     {
@@ -33,13 +111,86 @@
         "roc_auc": 0.76,
         "pr_auc": 0.57,
         "precision_at_k": 0.63,
-        "brier": 0.2
+        "brier": 0.2,
+        "log_loss": 0.57
       },
       "test_metrics": null,
       "training_time_s": 2.1,
       "inference_time_s": 0.02,
       "calibrated": false,
-      "limitations": ["Scores are shown as a ranking, not as probabilities."]
+      "calibration": {
+        "selected_method": "uncalibrated",
+        "score_type": "relative",
+        "calibration_set_size": 120,
+        "selection_set_size": 120,
+        "isotonic_min_rows": 1000,
+        "n_bins": 10,
+        "brier": 0.2,
+        "log_loss": 0.57,
+        "candidates": [
+          {
+            "method": "uncalibrated",
+            "status": "evaluated",
+            "reason": null,
+            "brier": 0.2,
+            "log_loss": 0.57,
+            "selected": true,
+            "curve": []
+          },
+          {
+            "method": "platt",
+            "status": "evaluated",
+            "reason": null,
+            "brier": 0.21,
+            "log_loss": 0.59,
+            "selected": false,
+            "curve": []
+          },
+          {
+            "method": "isotonic",
+            "status": "skipped",
+            "reason": "Calibration set has 120 rows; isotonic calibration requires at least 1000 rows.",
+            "brier": null,
+            "log_loss": null,
+            "selected": false,
+            "curve": []
+          }
+        ],
+        "curve": [],
+        "plot": {
+          "data": [
+            {
+              "type": "scatter",
+              "mode": "lines",
+              "name": "Perfect calibration",
+              "x": [0.0, 1.0],
+              "y": [0.0, 1.0],
+              "line": { "dash": "dash", "color": "#64748b" }
+            },
+            {
+              "type": "scatter",
+              "mode": "lines+markers",
+              "name": "Uncalibrated (Brier 0.200)",
+              "x": [0.18, 0.51, 0.82],
+              "y": [0.22, 0.46, 0.72]
+            }
+          ],
+          "layout": {
+            "title": { "text": "xgboost: Calibration curve (selection split)" },
+            "xaxis": {
+              "title": { "text": "Mean predicted conversion score" },
+              "range": [0.0, 1.0]
+            },
+            "yaxis": { "title": { "text": "Observed conversion rate" }, "range": [0.0, 1.0] }
+          }
+        },
+        "warnings": [
+          "Calibration set has 120 rows (fewer than 1000); isotonic calibration was skipped and only Platt scaling was evaluated."
+        ]
+      },
+      "limitations": [
+        "Calibration did not improve Brier score on the selection set; scores remain relative rankings, not calibrated conversion probabilities."
+      ]
     },
     {
       "model_name": "tabpfn",
@@ -50,21 +201,32 @@
       "training_time_s": null,
       "inference_time_s": null,
       "calibrated": false,
+      "calibration": null,
       "limitations": []
     }
   ],
   "baselines": [
     {
       "name": "random_ranking",
-      "validation_metrics": { "pr_auc": 0.32, "precision_at_k": 0.3 },
+      "validation_metrics": {
+        "pr_auc": 0.32,
+        "precision_at_k": 0.3,
+        "brier": 0.33,
+        "log_loss": 1.01
+      },
       "test_metrics": null
     },
     {
       "name": "prior_rate",
-      "validation_metrics": { "pr_auc": 0.32, "precision_at_k": 0.32 },
+      "validation_metrics": {
+        "pr_auc": 0.32,
+        "precision_at_k": 0.32,
+        "brier": 0.22,
+        "log_loss": 0.63
+      },
       "test_metrics": null
     }
   ],
   "selected_model": "xgboost",
-  "selection_basis": "validation"
+  "selection_basis": "validation_selection"
 }
