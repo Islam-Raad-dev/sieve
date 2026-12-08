@@ -488,6 +488,55 @@ def test_api_default_train_request_attempts_all_four_core_models_and_skips_tabpf
             assert rec.skipped_models["tabpfn"] == by_name["tabpfn"]["reason"]
 
 
+def test_api_tabpfn_honors_warning_acknowledgement_gate_and_filters_user_overrides(
+    settings, fixture_bytes, monkeypatch
+):
+    """TabPFN API training passes through T-014's gate and records only validated warnings."""
+    leak_warning = "LEAKAGE_STRONG_PREDICTOR:converted_flag_copy"
+    monkeypatch.setattr("app.ml.train.tabpfn_status", lambda: (True, None))
+    monkeypatch.setattr("app.ml.train.resolve_tabpfn_device", lambda: "cpu")
+    monkeypatch.setattr("app.ml.train.create_tabpfn_v2_classifier", _fake_factory)
+
+    with TestClient(create_app(settings, _SMALL_THRESHOLDS)) as client:
+        upload = client.post(
+            "/api/v1/sessions",
+            files={"file": ("leaky_leads.csv", fixture_bytes("leaky_leads.csv"), "text/csv")},
+        )
+        assert upload.status_code == 201
+        sid = upload.json()["session_id"]
+
+        base_cfg = {
+            "target_column": "converted",
+            "positive_label": "1",
+            "prediction_moment": "after first contact, before demo",
+            "confirmed_features": ["industry", "pages_visited", "converted_flag_copy"],
+            "primary_metric": "pr_auc",
+            "k": 15,
+            "acknowledged_warnings": [],
+        }
+        assert client.put(f"/api/v1/sessions/{sid}/config", json=base_cfg).status_code == 200
+
+        blocked = client.post(f"/api/v1/sessions/{sid}/train", json={"models": ["tabpfn"]})
+        assert blocked.status_code == 422
+        assert blocked.json()["error"]["code"] == "WARNINGS_NOT_ACKNOWLEDGED"
+
+        accepted_cfg = {**base_cfg, "acknowledged_warnings": [leak_warning, "UNKNOWN:dataset"]}
+        assert client.put(f"/api/v1/sessions/{sid}/config", json=accepted_cfg).status_code == 200
+
+        res = client.post(f"/api/v1/sessions/{sid}/train", json={"models": ["tabpfn"], "seed": 42})
+        assert res.status_code == 202, res.text
+        job_id = res.json()["job_id"]
+        client.app.state.sieve.jobs.wait(job_id, timeout=20)
+        job = client.get(f"/api/v1/sessions/{sid}/jobs/{job_id}").json()
+        assert job["status"] == "SUCCEEDED", job
+        tabpfn_summary = job["result"]["models"][0]
+        assert tabpfn_summary["model_name"] == "tabpfn"
+        assert tabpfn_summary["status"] == "ok"
+
+        record = load_experiment_record(client.app.state.sieve.store, sid, tabpfn_summary["run_id"])
+        assert record.user_overrides == [leak_warning]
+
+
 @pytest.mark.skipif(
     not has_local_tabpfn_v2_weights(),
     reason="TabPFN v2 weights are not cached locally (CI runs weights-free).",

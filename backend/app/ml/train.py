@@ -800,7 +800,7 @@ def train_models_job(
                     prediction_moment=config.prediction_moment,
                     primary_metric=config.primary_metric.value,
                     k=config.k,
-                    user_overrides=list(config.acknowledged_warnings),
+                    user_overrides=user_overrides,
                     extra_warnings=sufficiency_warnings,
                     calibrate=True,
                     isotonic_min_rows=resolved_isotonic_min_rows,
