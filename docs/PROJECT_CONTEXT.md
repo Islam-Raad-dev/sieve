@@ -104,15 +104,20 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
     it; Quality shows the setup used, skips columns left out of the model (except repeated IDs) and
     counts each severity. `pytest` 574 passed, `npm test` 68 passed, ruff, lint and build clean;
     checked in the browser.
+  - 2026-12-08 (T-014): warning ticks are saved in the setup; training is refused on BLOCKERs or
+    unaccepted WARNINGs; accepted warnings are in the experiment record and export. `pytest` 628
+    passed, `npm test` 74 passed, ruff, lint and build clean; checked in the browser.
 - **Tests:** `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
   clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
   identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
   levels with `leaky_leads.csv`.
 - **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
   The Bank Marketing tests are skipped when the file is absent (CI).
-- **Next step:** PR for T-013 after PR #15 merges; a teammate reviews the held-out set; add
-  LeadForge `opportunity_*` columns to the evaluation once T-041 downloads it; then T-014.
+- **Next step:** PR for T-014; a teammate reviews the held-out set; add LeadForge
+  `opportunity_*` columns to the evaluation once T-041 downloads it.
 - **Open issues:**
+  - The export's `quality_findings` is still empty, so the Export page lists accepted warnings by
+    ID. Filling it would also send those findings to the cloud LLM (AGENTS §10): ask first.
   - Single-column AUC is in-sample, so columns with about 100 distinct values can look
     "unusually strong" by chance (`phone`, `postcode` in 2 of 5 seeded datasets).
   - Bank Marketing truth labels for `month`, `day_of_week`, `campaign` are an interpretation of

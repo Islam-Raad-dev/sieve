@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-08: Accepting data-quality warnings (T-014)
+- Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
+  the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.
+- Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
+  the prediction moment changes.
+- Updated: each training run and the export record only the warnings accepted for that training.
+
 ## 2026-12-07: Saved setup is shown again (T-011, T-012)
 - Added: `config` in the session response (`GET` and `POST /sessions`): the saved setup, or null
   (additive contract change).

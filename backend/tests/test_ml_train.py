@@ -496,7 +496,8 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert record.dataset.sha256 == expected_sha
     assert record.dataset.rows == 300
     assert record.dataset.columns == 11
-    assert record.user_overrides == ["WARN_TEST_OVERRIDE"]
+    # "WARN_TEST_OVERRIDE" is not a real finding, so it is not recorded (T-014).
+    assert record.user_overrides == []
     assert record.primary_metric == "precision_at_k"
     assert record.calibration is not None
     assert record.score_type == record.calibration.score_type

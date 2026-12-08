@@ -17,13 +17,18 @@ const METRICS = [
 /**
  * Saved settings this form does not show, kept when the same outcome is saved again because
  * PUT /config replaces the whole setup. A split column the user now uses elsewhere is dropped.
+ * Accepted warnings are kept only while the outcome and prediction moment stay the same: a
+ * leakage warning means something different otherwise (T-014).
  */
 function hiddenSettings(form, saved) {
   if (!saved || saved.target_column !== form.target_column) return {};
   const used = [...form.confirmed_features, form.target_column];
   const keep = (column) => (column && !used.includes(column) ? column : null);
+  const sameQuestion =
+    saved.positive_label === form.positive_label.trim() &&
+    saved.prediction_moment === form.prediction_moment;
   return {
-    acknowledged_warnings: saved.acknowledged_warnings ?? [],
+    acknowledged_warnings: sameQuestion ? (saved.acknowledged_warnings ?? []) : [],
     group_column: keep(saved.group_column),
     time_column: keep(saved.time_column),
   };

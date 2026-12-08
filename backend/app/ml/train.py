@@ -422,6 +422,9 @@ def train_models_job(
         columns=int(df.shape[1]),
     )
 
+    # The WARNINGs accepted when training was requested (FR-007, T-014).
+    user_overrides = list(params.get("user_overrides", config.acknowledged_warnings))
+
     progress(0.15, "Preparing shared split (train / calibration / selection / test)")
     raw_prepared = split_builder(
         df,
@@ -477,7 +480,7 @@ def train_models_job(
                 prediction_moment=config.prediction_moment,
                 primary_metric=config.primary_metric.value,
                 k=config.k,
-                user_overrides=list(config.acknowledged_warnings),
+                user_overrides=user_overrides,
                 calibrate=True,
                 isotonic_min_rows=resolved_isotonic_min_rows,
             )
