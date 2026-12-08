@@ -93,7 +93,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## A1 session (2026-12-08)
 - **Date / author:** 2026-12-05 to 2026-12-08, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013 follow-up (PR #16, merged) and T-014 (PR #19, in review).
+- **Done:** T-013 follow-up (PR #16, merged) and T-014 (PR #19, merged).
   - `backend/app/data/detection_eval.py` + `scripts/evaluate_detection.py` →
     `docs/detection_evaluation.md`: seeded benchmark, frozen held-out leakage set (committed in
     63a06e7 before any rule change), UCI Bank Marketing.
@@ -113,8 +113,8 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
   levels with `leaky_leads.csv`.
 - **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
   The Bank Marketing tests are skipped when the file is absent (CI).
-- **Next step:** review and merge PR #19 (`main` with PR #18 is merged in: `pytest` 660 passed,
-  `npm test` 75 passed). A teammate reviews the held-out set; add LeadForge
+- **Next step:** T-014 is done (with PR #18 merged in: `pytest` 660 passed, `npm test` 75
+  passed). A teammate reviews the held-out set; add LeadForge
   `opportunity_*` columns to the evaluation once T-041 downloads it.
 - **Open issues:**
   - The export's `quality_findings` is still empty, so the Export page lists accepted warnings by
