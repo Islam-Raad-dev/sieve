@@ -379,9 +379,22 @@ def _split_outer_group(
     seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     unique_groups = pd.unique(group_arr)
-    if len(unique_groups) < 3:
+    if len(unique_groups) < 4:
         raise ValidationFailed(
-            "At least 3 distinct groups are required to create train, validation, and test splits."
+            "At least 4 distinct groups are required so train, test, and validation "
+            "(with at least 2 distinct groups for calibration and selection) stay group-disjoint."
+        )
+
+    def _valid_outer_group_parts(
+        train_p: np.ndarray, valid_p: np.ndarray, test_p: np.ndarray
+    ) -> bool:
+        y_tr, y_va, y_te = y[train_p], y[valid_p], y[test_p]
+        return (
+            len(np.unique(y_tr)) == 2
+            and len(np.unique(y_te)) == 2
+            and len(y_va) >= 4
+            and min(int(np.sum(y_va == 0)), int(np.sum(y_va == 1))) >= 2
+            and len(pd.unique(group_arr[valid_p])) >= 2
         )
 
     if len(unique_groups) >= 5:
@@ -389,28 +402,39 @@ def _split_outer_group(
             sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
             folds = [test_idx for _, test_idx in sgkf.split(positions, y, group_arr)]
             if len(folds) == 5 and all(len(f) > 0 for f in folds):
-                train_pos = np.concatenate([folds[0], folds[1], folds[2]])
-                valid_pos = folds[3]
-                test_pos = folds[4]
-                if (
-                    len(np.unique(y[train_pos])) == 2
-                    and len(np.unique(y[valid_pos])) == 2
-                    and len(np.unique(y[test_pos])) == 2
-                ):
-                    return train_pos, valid_pos, test_pos
+                pair_order = [(3, 4), (4, 3)] + [
+                    (v_idx, t_idx)
+                    for v_idx in range(5)
+                    for t_idx in range(5)
+                    if v_idx != t_idx and (v_idx, t_idx) not in ((3, 4), (4, 3))
+                ]
+                for v_idx, t_idx in pair_order:
+                    train_pos = np.concatenate(
+                        [folds[i] for i in range(5) if i not in (v_idx, t_idx)]
+                    )
+                    valid_pos = folds[v_idx]
+                    test_pos = folds[t_idx]
+                    if _valid_outer_group_parts(train_pos, valid_pos, test_pos):
+                        return train_pos, valid_pos, test_pos
         except ValueError:
             pass
 
     gss_outer = GroupShuffleSplit(n_splits=1, test_size=0.4, random_state=seed)
     train_pos, temp_pos = next(gss_outer.split(positions, y, group_arr))
     temp_groups = group_arr[temp_pos]
-    if len(pd.unique(temp_groups)) < 2:
+    if len(pd.unique(temp_groups)) < 3:
         raise ValidationFailed(
-            "Not enough distinct groups remain for separate validation and test splits."
+            "Not enough distinct groups remain for test and validation "
+            "(validation requires at least 2 distinct groups for calibration and selection)."
         )
     gss_inner = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 1)
     valid_rel, test_rel = next(gss_inner.split(temp_pos, y[temp_pos], temp_groups))
-    return train_pos, temp_pos[valid_rel], temp_pos[test_rel]
+    valid_pos, test_pos = temp_pos[valid_rel], temp_pos[test_rel]
+    if not _valid_outer_group_parts(train_pos, valid_pos, test_pos) and _valid_outer_group_parts(
+        train_pos, test_pos, valid_pos
+    ):
+        return train_pos, test_pos, valid_pos
+    return train_pos, valid_pos, test_pos
 
 
 def _split_outer_chronological(
@@ -421,28 +445,42 @@ def _split_outer_chronological(
     order = np.argsort(time_keys, kind="mergesort")
     sorted_keys = time_keys[order]
     cuts = [i for i in range(1, n) if sorted_keys[i] > sorted_keys[i - 1]]
-    if len(cuts) < 2:
+    if len(cuts) < 3:
         raise ValidationFailed(
-            "At least 3 distinct timestamps are required for a chronological split."
+            "At least 4 distinct timestamps are required for a chronological split with "
+            "ordered calibration and selection sets."
         )
 
     target_train = 0.6 * n
     target_valid_end = 0.8 * n
 
-    # Fast O(n) selection: evaluate the closest distinct-timestamp cuts near 60% and 80%.
+    # Fast selection: evaluate the closest distinct-timestamp cuts near 60% and 80%.
     y_sorted = y[order]
     pos_prefix = np.concatenate(([0], np.cumsum(y_sorted)))
 
-    def _has_both(start: int, end: int) -> bool:
+    def _has_min_per_class(start: int, end: int, minimum: int) -> bool:
         total = end - start
-        if total < 2:
+        if total < 2 * minimum:
             return False
         positives = int(pos_prefix[end] - pos_prefix[start])
-        return 0 < positives < total
+        negatives = total - positives
+        return positives >= minimum and negatives >= minimum
+
+    def _valid_can_partition(start: int, end: int) -> bool:
+        if not _has_min_per_class(start, end, 2):
+            return False
+        if sorted_keys[end - 1] <= sorted_keys[start]:
+            return False
+        return any(
+            _has_min_per_class(start, mid, 1) and _has_min_per_class(mid, end, 1)
+            for mid in cuts
+            if start < mid < end
+        )
 
     c1_candidates = sorted(cuts[:-1], key=lambda c: (abs(c - target_train), c))[:25]
     c2_candidates = sorted(cuts[1:], key=lambda c: (abs(c - target_valid_end), c))[:25]
 
+    best_partitionable: tuple[float, int, int] | None = None
     best_valid: tuple[float, int, int] | None = None
     best_fallback: tuple[float, int, int] | None = None
     for c1 in c1_candidates:
@@ -453,11 +491,15 @@ def _split_outer_chronological(
             item = (cost, c1, c2)
             if best_fallback is None or item < best_fallback:
                 best_fallback = item
-            if _has_both(0, c1) and _has_both(c1, c2) and _has_both(c2, n):
-                if best_valid is None or item < best_valid:
-                    best_valid = item
+            if _has_min_per_class(0, c1, 1) and _has_min_per_class(c2, n, 1):
+                if _valid_can_partition(c1, c2):
+                    if best_partitionable is None or item < best_partitionable:
+                        best_partitionable = item
+                elif _has_min_per_class(c1, c2, 2):
+                    if best_valid is None or item < best_valid:
+                        best_valid = item
 
-    chosen = best_valid or best_fallback or (0.0, cuts[0], cuts[-1])
+    chosen = best_partitionable or best_valid or best_fallback or (0.0, cuts[0], cuts[-1])
     _, best_c1, best_c2 = chosen
     return order[:best_c1], order[best_c1:best_c2], order[best_c2:]
 
@@ -537,9 +579,10 @@ def temporary_prepare_split(
     X_all = df.loc[valid_index, features].copy()
     positions = np.arange(len(X_all))
 
-    if len(positions) < 6 or min(int(np.sum(y == 0)), int(np.sum(y == 1))) < 3:
+    if len(positions) < 8 or min(int(np.sum(y == 0)), int(np.sum(y == 1))) < 4:
         raise ValidationFailed(
-            "Not enough examples of both classes to create train, validation, and test splits."
+            "Not enough examples of both classes to create train, validation (calibration and "
+            "selection), and test splits."
         )
 
     valid_groups: pd.Series | None = None
@@ -570,11 +613,16 @@ def temporary_prepare_split(
                 "Could not stratify the dataset into train, validation, and test splits."
             ) from exc
 
-    for split_y in (y_train, y_valid, y_test):
+    for split_y in (y_train, y_test):
         if len(np.unique(split_y)) < 2:
             raise ValidationFailed(
                 "Each split must contain both classes; dataset has too few minority examples."
             )
+    if len(y_valid) < 4 or min(int(np.sum(y_valid == 0)), int(np.sum(y_valid == 1))) < 2:
+        raise ValidationFailed(
+            "The validation split must contain at least 2 positive and 2 negative examples "
+            "to create calibration and selection sets."
+        )
 
     X_train = X_all.iloc[train_pos].reset_index(drop=True)
     X_valid = X_all.iloc[valid_pos].reset_index(drop=True)
@@ -630,7 +678,8 @@ def temporary_build_preprocessor(
 ) -> PreprocessorBundle:
     """TEMPORARY: replace with A2 code when T-015/T-016 are merged.
 
-    Returns an unfitted per-model preprocessing pipeline (scaling enabled for LR).
+    Returns an unfitted per-model preprocessing pipeline (numeric scaling enabled for
+    logistic_regression only; tree models such as random_forest and xgboost stay unscaled).
     """
     transformers: list[tuple[str, Any, list[str]]] = []
     scale_numeric = model_type == "logistic_regression"

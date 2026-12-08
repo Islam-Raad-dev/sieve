@@ -279,7 +279,7 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     if not inp.request.models:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
 
-    register_train_job(ctx.jobs, ctx.store)
+    register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
     record = ctx.jobs.submit(
         inp.session_id,
         TRAIN_JOB_KIND,

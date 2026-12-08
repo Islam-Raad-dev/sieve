@@ -21,6 +21,18 @@ class FeatureDecision(BaseModel):
     reason: str
 
 
+class ClassImbalanceRecord(BaseModel):
+    """Training-split class distribution and imbalance weights applied (T-047, D6)."""
+
+    strategy: str
+    computed_on: str = "train"
+    train_class_counts: dict[str, int]
+    train_positive_rate: float
+    class_weight: str | None = None
+    effective_weights: dict[str, float] = Field(default_factory=dict)
+    scale_pos_weight: float | None = None
+
+
 class ExperimentRecord(BaseModel):
     schema_version: int = 1
     run_id: str
@@ -33,6 +45,7 @@ class ExperimentRecord(BaseModel):
     split_strategy: str = Field(description="chronological | group | stratified")
     seed: int
     split_class_balance: dict[str, dict[str, int]] = Field(default_factory=dict)
+    class_imbalance: ClassImbalanceRecord | None = None
     preprocessing_config: dict[str, Any]
     model_name: str
     model_version: str
