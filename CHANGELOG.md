@@ -6,6 +6,8 @@
 - Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
   the prediction moment changes.
 - Updated: each training run and the export record only the warnings accepted for that training.
+- Fixed: the dashboard's data-quality card counts only warnings that are not accepted yet.
+- Fixed: the dashboard's Models card says "Not trained yet" instead of showing an error.
 
 ## 2026-12-08: Random Forest model, split sufficiency gate, and class-imbalance handling (T-046, T-047)
 - Added: deterministic `RandomForestClassifier` (`random_forest`, unscaled numeric pipeline via temporary `contracts.py` adapter, centralized conservative defaults in `backend/app/ml/train.py`, `schema_version = 1`, positive class last) wired into `ModelName`, `train_models_job`, `compare_models`, shared calibration, `docs/openapi.json` (additive enum value), and the Models page checkboxes (unchecked by default).
