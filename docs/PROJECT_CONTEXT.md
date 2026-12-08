@@ -158,8 +158,9 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 
 - An explicit run ID bypasses `runs/evaluation.json` and uses the existing artifact validation.
   Otherwise, the shared loader uses the last published A3 selection. It checks the v1 winner,
-  cohort, and experiment record before loading binary artifacts. Invalid selections and
-  valid all-skipped evaluations stop implicit resolution.
+  cohort, and experiment record before loading binary artifacts. The accepted bases are
+  `validation` and `validation_selection`, and the selected record must match the published
+  basis exactly. Invalid selections and valid all-skipped evaluations stop implicit resolution.
 - If the evaluation file is absent, a single run directory can be used after normal artifact
   validation. Multiple directories, including incomplete ones, require an explicit run ID or
   retraining. A complete singleton from an interrupted first job can be indistinguishable from
@@ -225,8 +226,12 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 
 - A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
   production split persistence, and A4 still needs to consume the saved positions for SHAP.
-- A4 needs XGBoost TreeExplainer support and a calibration artifact and inference contract
-  from T-022.
+- Legacy LR runs can fail split replay because the merged temporary splitter adds calibration
+  and selection counts, and small legacy validation sets can fail the inner partition.
+  Step 6.2 covers legacy replay compatibility.
+- T-022 publishes calibrated artifacts. A4 can resolve their run IDs, and artifact loading
+  still rejects the calibrated score type until Step 5.6 consumes the saved calibrator.
+  XGBoost TreeExplainer support remains pending.
 - Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
   safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
@@ -375,7 +380,7 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - **Next step** The Step 5.1 changes are ready for manual commit. T-025 and T-027 remain
   `IN_PROGRESS`, with XGBoost SHAP and integration still pending.
 
-## Last session - A4 selected-run resolver (T-025, T-027, Step 5.2-B)
+## A4 selected-run resolver (T-025, T-027, Step 5.2-B)
 
 - **Date / branch** 2026-12-07, `kareem.dev` at `4181b9c`.
 - **Done** The shared loader resolves A3's published validation winner for implicit scoring
@@ -390,6 +395,18 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   `TASKS.md`, `CHANGELOG.md`, and this handoff.
 - **Next step** The resolver is ready for manual review and commit. T-025 and T-027 remain
   `IN_PROGRESS`. The open integration work is listed above.
+
+## Last session - A4 dual-basis selected-run compatibility (T-025, T-027, Step 6.1)
+
+- **Branch** 2026-12-08, `kareem.dev` at `9a1a75f`.
+- **Done** The strict v1 resolver accepts `validation` and `validation_selection` and still
+  requires exact agreement with the selected experiment record. Regression tests cover both
+  bases, both mismatch directions, and rejection of genuine calibrated winners at artifact load.
+- **Verification** Windows base Python 3.13.3. Focused resolver 52 passed, dedicated A4
+  181 passed, A3 regression 91 passed and 1 skipped, full backend 700 passed and 2 skipped
+  with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
+- **Next step** Independent review of the loader, tests, and A4 notes before committing.
+  Legacy split replay (Step 6.2) and calibrator consumption (Step 5.6) remain pending.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

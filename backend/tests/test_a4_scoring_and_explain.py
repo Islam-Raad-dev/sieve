@@ -29,7 +29,15 @@ from app.explain.shap_explain import (
     global_importance,
     local_contributions,
 )
-from app.ml.storage import EVALUATION_FILENAME, RUNS_DIRNAME, load_evaluation_record
+from app.ml.evaluate import SingleTouchTestEvaluator, compute_metrics
+from app.ml.storage import (
+    EVALUATION_FILENAME,
+    RUNS_DIRNAME,
+    load_evaluation_record,
+    load_experiment_record,
+    load_run_metadata,
+    save_evaluation_record,
+)
 from app.ml.train import train_models_job
 from app.schemas.common import Severity
 from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
@@ -392,15 +400,71 @@ def authoritative_selection(store, session_id, run):
     return path, data
 
 
+@pytest.fixture
+def legacy_authoritative_selection(store, session_id, run):
+    """Publish a v1 legacy selection for an uncalibrated model evaluated on full validation."""
+    bundle, record = load_run(store, session_id, run.run_id)
+    split = run.split
+    valid_scores = bundle.model.predict_proba(bundle.pipeline.transform(split.X_valid))[:, 1]
+    evaluator = SingleTouchTestEvaluator(split.X_test, split.y_test)
+    test_metrics, _ = evaluator.evaluate_once(
+        bundle.model, bundle.pipeline, run_id=run.run_id, k=None
+    )
+    legacy_record = record.model_copy(
+        update={
+            "selection_basis": "validation",
+            "validation_metrics": compute_metrics(split.y_valid, valid_scores, k=None),
+            "split_class_balance": {
+                part: split.split_class_balance[part] for part in ("train", "valid", "test")
+            },
+            "selected_for_test": True,
+            "test_evaluation_count": evaluator.touch_count,
+            "test_metrics": test_metrics,
+        }
+    )
+    (run.run_dir / "experiment_record.json").write_text(
+        legacy_record.model_dump_json(), encoding="utf-8"
+    )
+    data = {
+        "schema_version": 1,
+        "selection_basis": "validation",
+        "selected_run_id": run.run_id,
+        "selected_model": record.model_name,
+        "run_ids": [run.run_id],
+        "models": [{"model_name": record.model_name, "status": "ok", "run_id": run.run_id}],
+        "seed": record.seed,
+        "primary_metric": record.primary_metric,
+        "split_strategy": record.split_strategy,
+        "test_evaluation_count": evaluator.touch_count,
+    }
+    return save_evaluation_record(store, session_id, data), data
+
+
+def test_authoritative_legacy_validation_winner_loads(
+    store, session_id, legacy_authoritative_selection
+):
+    _, data = legacy_authoritative_selection
+    assert select_run_id(store, session_id) == data["selected_run_id"]
+    _, record = load_run(store, session_id)
+    assert record.run_id == data["selected_run_id"]
+    assert record.selection_basis == "validation"
+    assert record.score_type == "relative"
+
+
 def test_authoritative_retraining_resolves_new_published_cohort(store, session_id):
     previous = _publish_training_selection(store, session_id, "logistic_regression")
+    assert previous["selection_basis"] == "validation_selection"
     assert select_run_id(store, session_id) == previous["selected_run_id"]
 
     updated = _publish_training_selection(store, session_id, "logistic_regression", "xgboost")
+    assert updated["selection_basis"] == "validation_selection"
     assert len(updated["run_ids"]) == 2
     assert previous["selected_run_id"] not in updated["run_ids"]
     assert select_run_id(store, session_id) == updated["selected_run_id"]
-    assert load_run(store, session_id)[1].run_id == updated["selected_run_id"]
+    _, record = load_run(store, session_id)
+    assert record.run_id == updated["selected_run_id"]
+    assert record.selection_basis == "validation_selection"
+    assert record.score_type == "relative"
 
 
 @pytest.mark.parametrize(
@@ -416,10 +480,13 @@ def test_authoritative_older_run_controls_scoring_and_explanations(
         store, session_id, model_name=other_model, run_id="run_newer_unselected"
     )
     assert selection["selected_model"] == selected_model
+    assert selection["selection_basis"] == "validation_selection"
     assert selection["run_ids"] == [selected_id]
     assert select_run_id(store, session_id) == selected_id
     _, selected_record = load_run(store, session_id, selected_id)
     _, other_record = load_run(store, session_id, other.run_id)
+    assert selected_record.selection_basis == "validation_selection"
+    assert selected_record.score_type == "relative"
     assert selected_record.timestamp < other_record.timestamp
 
     scored = score_leads(store, session_id, new_leads(8))
@@ -525,6 +592,11 @@ def test_authoritative_unreadable_evaluation_never_falls_back(
         pytest.param(lambda data: data.update(selected_run_id=None), id="null-id-with-winner"),
         pytest.param(lambda data: data.update(selected_model=None), id="null-model-with-winner"),
         pytest.param(lambda data: data.update(selection_basis="test"), id="wrong-basis"),
+        pytest.param(lambda data: data.update(selection_basis=1), id="integer-basis"),
+        pytest.param(lambda data: data.update(selection_basis=None), id="null-basis"),
+        pytest.param(
+            lambda data: data.update(selection_basis=["validation_selection"]), id="list-basis"
+        ),
         pytest.param(lambda data: data.update(primary_metric="__unknown"), id="invalid-metric"),
         pytest.param(lambda data: data.update(primary_metric="roc_auc"), id="metric-mismatch"),
         pytest.param(lambda data: data.update(seed=43), id="seed-mismatch"),
@@ -544,6 +616,29 @@ def test_authoritative_invalid_fields_are_rejected_before_joblib(
 ):
     path, data = authoritative_selection
     change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+
+    with pytest.raises(SessionCorrupted, match="saved model selection is damaged"):
+        load_run(store, session_id)
+    load_binary.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("selection_fixture", "different_basis"),
+    [
+        pytest.param("legacy_authoritative_selection", "validation_selection", id="legacy-record"),
+        pytest.param("authoritative_selection", "validation", id="selection-set-record"),
+    ],
+)
+def test_authoritative_basis_mismatch_is_rejected_before_joblib(
+    store, session_id, request, monkeypatch, selection_fixture, different_basis
+):
+    path, data = request.getfixturevalue(selection_fixture)
+    record = load_experiment_record(store, session_id, data["selected_run_id"])
+    assert record.selection_basis == data["selection_basis"] != different_basis
+    data["selection_basis"] = different_basis
     path.write_text(json.dumps(data), encoding="utf-8")
     load_binary = Mock()
     monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
@@ -620,17 +715,48 @@ def test_authoritative_corrupt_binary_never_falls_back(store, session_id, author
         load_run(store, session_id)
 
 
+@pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost"])
+def test_authoritative_calibrated_winner_resolves_but_cannot_load(store, monkeypatch, model_name):
+    # This synthetic dataset produces genuinely calibrated winners through the production job.
+    session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+    selection = _publish_training_selection(store, session_id, model_name)
+    winner = selection["selected_run_id"]
+    alternate = build_model_run(store, session_id)
+    assert winner != alternate.run_id
+    assert selection["selection_basis"] == "validation_selection"
+    assert select_run_id(store, session_id) == winner
+    record = load_experiment_record(store, session_id, winner)
+    metadata = load_run_metadata(store, session_id, winner)
+    assert record.selection_basis == selection["selection_basis"]
+    assert record.score_type == metadata.score_type == "calibrated"
+    assert store.resolve_in_session(session_id, RUNS_DIRNAME, winner, "calibrator.joblib").is_file()
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+
+    with pytest.raises(SessionCorrupted, match="saved score type is unsupported"):
+        load_run(store, session_id)
+    with pytest.raises(SessionCorrupted, match="saved score type is unsupported"):
+        load_run(store, session_id, winner)
+    load_binary.assert_not_called()
+
+
+@pytest.mark.parametrize("basis", ["validation_selection", "validation"], ids=["new", "legacy"])
 @pytest.mark.parametrize("inconsistent", [False, True], ids=["all-skipped", "inconsistent"])
-def test_authoritative_all_skipped_never_selects_an_older_run(store, session_id, run, inconsistent):
+def test_authoritative_all_skipped_never_selects_an_older_run(
+    store, session_id, run, inconsistent, basis
+):
     data = _publish_training_selection(store, session_id, "tabpfn")
+    assert data["selection_basis"] == "validation_selection"
     assert data["selected_run_id"] is None
     assert data["selected_model"] is None
     assert data["run_ids"] == []
     assert data["models"][0]["status"] == "skipped"
+    if basis != data["selection_basis"] or inconsistent:
+        data["selection_basis"] = basis
+        if inconsistent:
+            data["test_evaluation_count"] = 1
+        save_evaluation_record(store, session_id, data)
     if inconsistent:
-        data["test_evaluation_count"] = 1
-        path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
-        path.write_text(json.dumps(data), encoding="utf-8")
         with pytest.raises(SessionCorrupted, match="saved model selection is damaged"):
             load_run(store, session_id)
     else:

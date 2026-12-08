@@ -110,7 +110,8 @@
   `ExperimentRecord`.
 ## Unreleased — Local A4 scoring and explanations (T-025, T-027)
 
-- Scoring and explanations use the published validation winner when the caller omits a run ID.
+- Scoring and explanations resolve published v1 winners under either `validation` or
+  `validation_selection` when the selected experiment record matches the published basis.
   Sessions without an evaluation file can use a single saved run implicitly.
 - Added local relative scoring for saved XGBoost v1.0 runs, with fitted booster, objective,
   binary class, feature width, and preprocessing validation. Scoring returns an informational

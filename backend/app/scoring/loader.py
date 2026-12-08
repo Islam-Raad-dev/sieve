@@ -270,7 +270,7 @@ class _EvaluationSelection(BaseModel):
     """Fields from A3's v1 evaluation used to resolve the published run."""
 
     schema_version: int
-    selection_basis: Literal["validation"]
+    selection_basis: Literal["validation", "validation_selection"]
     selected_run_id: str | None
     selected_model: ModelName | None
     run_ids: list[str]
