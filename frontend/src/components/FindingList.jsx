@@ -6,9 +6,18 @@ const LABEL = {
   WARNING: 'Warning: needs your confirmation',
   INFO: 'Info',
 };
+const RISK_ORDER = { high: 0, medium: 1, low: 2 };
+const RISK_LABEL = {
+  high: 'High risk',
+  medium: 'Medium risk',
+  low: 'Low risk: please check it',
+};
 
-/** Short plain-language summary of a finding's numeric details. Exported for tests. */
-export function detailsText(details = {}) {
+/**
+ * Short plain-language summary of a finding's numeric details. Leakage thresholds are scores
+ * from 0.5 to 1, not shares of rows. Exported for tests.
+ */
+export function detailsText(details = {}, code = '') {
   const parts = [];
   if (typeof details.count === 'number') {
     parts.push(
@@ -21,7 +30,8 @@ export function detailsText(details = {}) {
   if (typeof details.threshold === 'number') {
     // Fractions (e.g. 0.3) are shares of rows; whole numbers are counts.
     const t = details.threshold;
-    parts.push(t < 1 ? `limit ${Math.round(t * 1000) / 10}%` : `limit ${t}`);
+    if (code.startsWith('LEAKAGE_')) parts.push(`score limit ${t}`);
+    else parts.push(t < 1 ? `limit ${Math.round(t * 1000) / 10}%` : `limit ${t}`);
   }
   return parts.join(' · ');
 }
@@ -32,20 +42,24 @@ export function detailsText(details = {}) {
  */
 export function FindingList({ findings, acknowledged = [], onToggleAcknowledge }) {
   if (!findings.length) return <p className="muted">No issues found.</p>;
-  const sorted = [...findings].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
+  const rank = (f) => ORDER[f.severity] * 10 + (f.risk ? RISK_ORDER[f.risk] : 0);
+  const sorted = [...findings].sort((a, b) => rank(a) - rank(b));
   return (
     <ul className="findings">
       {sorted.map((f) => (
         <li key={f.id} className={`finding finding-${f.severity.toLowerCase()}`}>
           <span className="badge">{LABEL[f.severity] || f.severity}</span>
           <strong>{f.title}</strong>
+          {f.risk ? <p className={`finding-risk risk-${f.risk}`}>{RISK_LABEL[f.risk]}</p> : null}
           {f.column ? (
             <p className="finding-column">
               Column: <code>{f.column}</code>
             </p>
           ) : null}
           <p>{f.message}</p>
-          {detailsText(f.details) ? <p className="muted">{detailsText(f.details)}</p> : null}
+          {detailsText(f.details, f.code) ? (
+            <p className="muted">{detailsText(f.details, f.code)}</p>
+          ) : null}
           {f.severity === 'WARNING' && onToggleAcknowledge ? (
             <label>
               <input
@@ -70,6 +84,7 @@ export const findingShape = PropTypes.shape({
   message: PropTypes.string.isRequired,
   column: PropTypes.string,
   details: PropTypes.objectOf(PropTypes.number),
+  risk: PropTypes.oneOf(['high', 'medium', 'low']),
 });
 
 FindingList.propTypes = {

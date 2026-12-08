@@ -97,7 +97,7 @@ def test_get_models_returns_models_baselines_timings_and_single_test_winner(
     assert cmp.session_id == configured_session
     assert cmp.primary_metric.value == "pr_auc"
     assert cmp.k == 15
-    assert cmp.selection_basis == "validation"
+    assert cmp.selection_basis == "validation_selection"
     assert cmp.selected_model == train_result["selected_model"]
 
     # AC-007: both required baselines are always present
@@ -113,10 +113,15 @@ def test_get_models_returns_models_baselines_timings_and_single_test_winner(
         m = by_name[name]
         assert m.status == "ok"
         assert m.validation_metrics is not None
+        assert m.validation_metrics.log_loss is not None
         assert m.training_time_s is not None and m.training_time_s >= 0.0
         assert m.inference_time_s is not None and m.inference_time_s >= 0.0
-        assert m.calibrated is False
-        assert UNCALIBRATED_LIMITATION in m.limitations
+        assert m.calibration is not None
+        assert m.calibrated == (m.calibration.score_type == "calibrated")
+        if m.calibrated:
+            assert UNCALIBRATED_LIMITATION not in m.limitations
+        else:
+            assert any("relative rankings" in note for note in m.limitations)
 
     # Single-touch test-set rule: only the selected model has test_metrics
     winner = by_name[cmp.selected_model]
@@ -169,7 +174,7 @@ def test_compare_models_fallback_without_evaluation_json(client, configured_sess
     assert [b.name for b in cmp.baselines] == ["random_ranking", "prior_rate"]
     assert {m.model_name for m in cmp.models} == {"logistic_regression", "xgboost"}
     assert cmp.selected_model in ("logistic_regression", "xgboost")
-    assert cmp.selection_basis == "validation"
+    assert cmp.selection_basis == "validation_selection"
 
 
 def test_compare_models_rejects_missing_required_baselines(client, configured_session):

@@ -1,11 +1,11 @@
-"""Evaluation protocol and metrics (A3, T-021).
+"""Evaluation protocol and metrics (A3, T-021, T-022).
 
 Implements:
-- `compute_metrics`: deterministic precision, recall, F1, ROC-AUC, PR-AUC, Precision@K, Brier.
-- `select_best_model`: validation-only model selection using the pre-declared primary metric.
+- `compute_metrics`: deterministic precision, recall, F1, ROC-AUC, PR-AUC, Precision@K, Brier,
+  and log loss.
+- `select_best_model`: selection-set-only model selection using the pre-declared primary metric.
 - `SingleTouchTestEvaluator`: enforces that the test split is evaluated at most once, for the
-  single validation-selected model, without refitting preprocessing.
-TODO(T-022): calibration curve and calibration-aware score_type updates.
+  single selection-set winner, without refitting preprocessing or calibration.
 """
 
 from __future__ import annotations
@@ -25,6 +25,12 @@ from sklearn.metrics import (
 )
 
 from app.core.errors import ValidationFailed
+from app.ml.calibration import (
+    apply_calibrator,
+    compute_log_loss,
+    validate_binary_labels,
+    validate_probability_scores,
+)
 from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
 
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
@@ -83,15 +89,11 @@ def compute_metrics(
     threshold: float = 0.5,
 ) -> Metrics:
     """Compute deterministic binary-classification metrics for scores in [0, 1]."""
-    y = np.asarray(y_true, dtype=np.int64)
-    scores = np.asarray(y_score, dtype=np.float64)
+    y = validate_binary_labels(y_true)
+    scores = validate_probability_scores(y_score, allow_empty=False, name="y_score")
 
-    if y.ndim != 1 or scores.ndim != 1 or len(y) != len(scores) or len(y) == 0:
+    if len(y) != len(scores):
         raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
-    if not np.all(np.isfinite(scores)):
-        raise ValueError("y_score must contain only finite numbers.")
-    if not set(np.unique(y).tolist()).issubset({0, 1}):
-        raise ValueError("y_true must contain binary labels {0, 1}.")
     if k is not None and k < 1:
         raise ValueError("k must be >= 1 when provided.")
 
@@ -107,7 +109,6 @@ def compute_metrics(
         top_indices = np.argsort(-scores, kind="mergesort")[:eff_k]
         precision_at_k = float(np.mean(y[top_indices]))
 
-    clipped_scores = np.clip(scores, 0.0, 1.0)
     return Metrics(
         precision=float(precision_score(y, y_pred, zero_division=0)),
         recall=float(recall_score(y, y_pred, zero_division=0)),
@@ -115,15 +116,18 @@ def compute_metrics(
         roc_auc=roc_auc,
         pr_auc=pr_auc,
         precision_at_k=precision_at_k,
-        brier=float(brier_score_loss(y, clipped_scores)),
+        brier=float(brier_score_loss(y, scores)),
+        log_loss=compute_log_loss(y, scores),
     )
 
 
 def select_best_model(
     candidates: Sequence[SelectionCandidate],
     primary_metric: str,
+    *,
+    selection_basis: str = "validation_selection",
 ) -> SelectionDecision:
-    """Select the winning model strictly from validation metrics using primary_metric.
+    """Select the winning model strictly from selection-set metrics using primary_metric.
 
     Deterministic tie-breaking: primary_metric -> pr_auc -> roc_auc -> fixed model order.
     """
@@ -157,7 +161,7 @@ def select_best_model(
         selected_run_id=winner.run_id,
         selected_model=winner.model_name,
         primary_metric=primary_metric,
-        selection_basis="validation",
+        selection_basis=selection_basis,
         candidate_scores=candidate_scores,
     )
 
@@ -167,7 +171,7 @@ class SingleTouchTestEvaluator:
 
     def __init__(self, X_test: Any, y_test: Sequence[int]) -> None:
         self._X_test = X_test
-        self._y_test = np.asarray(y_test, dtype=np.int64)
+        self._y_test = validate_binary_labels(y_test)
         self._touch_count = 0
         self._evaluated_run_id: str | None = None
 
@@ -191,8 +195,9 @@ class SingleTouchTestEvaluator:
         run_id: str,
         k: int | None,
         threshold: float = 0.5,
+        calibrator: Any | None = None,
     ) -> tuple[Metrics, list[str]]:
-        """Score the selected model on the test set once without refitting preprocessing."""
+        """Score the selected model on the test set once without refitting anything."""
         if self._touch_count >= 1:
             raise RuntimeError(
                 "Test set has already been evaluated once; refusing a second test-set evaluation."
@@ -201,7 +206,8 @@ class SingleTouchTestEvaluator:
         self._evaluated_run_id = run_id
 
         X_test_t = pipeline.transform(self._X_test)
-        y_test_score = model.predict_proba(X_test_t)[:, -1]
+        y_test_raw = model.predict_proba(X_test_t)[:, -1]
+        y_test_score = apply_calibrator(y_test_raw, calibrator)
         metrics = compute_metrics(self._y_test, y_test_score, k=k, threshold=threshold)
 
         warnings: list[str] = []

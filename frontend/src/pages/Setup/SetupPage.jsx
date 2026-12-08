@@ -14,13 +14,30 @@ const METRICS = [
   ['f1', 'F1-score'],
 ];
 
-/** Request body for PUT /config. Exported for tests. */
-export function toConfigRequest(form) {
+/**
+ * Saved settings this form does not show, kept when the same outcome is saved again because
+ * PUT /config replaces the whole setup. A split column the user now uses elsewhere is dropped.
+ */
+function hiddenSettings(form, saved) {
+  if (!saved || saved.target_column !== form.target_column) return {};
+  const used = [...form.confirmed_features, form.target_column];
+  const keep = (column) => (column && !used.includes(column) ? column : null);
   return {
+    acknowledged_warnings: saved.acknowledged_warnings ?? [],
+    group_column: keep(saved.group_column),
+    time_column: keep(saved.time_column),
+  };
+}
+
+/** Request body for PUT /config. `saved` is the setup saved earlier, if any. Exported for tests. */
+export function toConfigRequest(form, saved = null) {
+  return {
+    ...hiddenSettings(form, saved),
     target_column: form.target_column,
     positive_label: form.positive_label.trim() ? form.positive_label.trim() : null,
     prediction_moment: form.prediction_moment,
     confirmed_features: form.confirmed_features.filter((c) => c !== form.target_column),
+    personal_data_columns: form.personal_data_columns.filter((c) => c !== form.target_column),
     primary_metric: form.primary_metric,
     k: form.k ? Number(form.k) : null,
   };
@@ -33,22 +50,30 @@ export function piiColumns(report) {
 }
 
 /**
- * Step 2 form (A1, T-011): target, positive label, prediction moment, confirmed features,
- * primary metric, and K. Column names come from the dataset and are shown as plain text.
- * Columns flagged as personal data (`personal`) start unticked (T-013).
+ * Step 2 form (A1, T-011): target, positive label, prediction moment, personal-data review,
+ * confirmed features, primary metric, and K. Column names come from the dataset and are shown
+ * as plain text. Columns the quality report flags as personal data (`personal`) start marked
+ * as personal data; the user confirms or corrects them, and marked columns are never model
+ * inputs (T-013, FR-006). A setup saved earlier (`saved`) fills the form.
  */
-function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
+function SetupForm({ sessionId, columns, personal, personalCheckFailed, saved }) {
   const [form, setForm] = useState({
-    target_column: '',
-    positive_label: '',
-    prediction_moment: '',
-    confirmed_features: [],
-    primary_metric: 'pr_auc',
-    k: '',
+    target_column: saved?.target_column ?? '',
+    positive_label: saved?.positive_label ?? '',
+    prediction_moment: saved?.prediction_moment ?? '',
+    confirmed_features: saved?.confirmed_features ?? [],
+    personal_data_columns: saved?.personal_data_columns ?? personal,
+    primary_metric: saved?.primary_metric ?? 'pr_auc',
+    k: saved?.k != null ? String(saved.k) : '',
   });
   const [status, setStatus] = useState({ busy: false, error: null, saved: null });
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const features = columns.filter((c) => c !== form.target_column);
+  const marked = form.personal_data_columns.filter((c) => c !== form.target_column);
+  const features = columns.filter((c) => c !== form.target_column && !marked.includes(c));
+  const reviewList = [...new Set([...personal, ...form.personal_data_columns])].filter(
+    (c) => c !== form.target_column,
+  );
+  const markable = columns.filter((c) => c !== form.target_column && !marked.includes(c));
 
   function chooseTarget(event) {
     const target = event.target.value;
@@ -58,8 +83,23 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
       target_column: target,
       positive_label: '',
       confirmed_features: target
-        ? columns.filter((c) => c !== target && !personal.includes(c))
+        ? columns.filter((c) => c !== target && !f.personal_data_columns.includes(c))
         : [],
+    }));
+  }
+
+  /** Mark or unmark a column as personal data. Marked columns leave the model inputs. */
+  function setPersonal(column, isPersonal) {
+    setForm((f) => ({
+      ...f,
+      personal_data_columns: isPersonal
+        ? [...f.personal_data_columns.filter((c) => c !== column), column]
+        : f.personal_data_columns.filter((c) => c !== column),
+      confirmed_features: isPersonal
+        ? f.confirmed_features.filter((c) => c !== column)
+        : f.target_column && !f.confirmed_features.includes(column)
+          ? [...f.confirmed_features, column]
+          : f.confirmed_features,
     }));
   }
 
@@ -76,8 +116,8 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
     event.preventDefault();
     setStatus({ busy: true, error: null, saved: null });
     try {
-      const saved = await api.putConfig(sessionId, toConfigRequest(form));
-      setStatus({ busy: false, error: null, saved });
+      const result = await api.putConfig(sessionId, toConfigRequest(form, saved));
+      setStatus({ busy: false, error: null, saved: result });
     } catch (error) {
       setStatus({ busy: false, error, saved: null });
     }
@@ -133,6 +173,54 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
             onChange={set('prediction_moment')}
           />
         </div>
+        <fieldset className="form-field feature-picker personal-review">
+          <legend>Which columns hold personal data?</legend>
+          {reviewList.length ? (
+            <small>
+              Sieve thinks these columns hold personal data. Personal data is never used by the
+              model. Untick any that are not personal data.
+            </small>
+          ) : (
+            <small>
+              Sieve found no personal data. If a column holds names, emails, phone numbers, or
+              notes, mark it below.
+            </small>
+          )}
+          {personalCheckFailed ? (
+            <small role="alert">
+              Sieve could not check for personal data. Mark names, emails, phone numbers, and notes
+              yourself.
+            </small>
+          ) : null}
+          {reviewList.length ? (
+            <div className="feature-options">
+              {reviewList.map((c) => (
+                <label key={c} className="feature-option">
+                  <input
+                    type="checkbox"
+                    checked={marked.includes(c)}
+                    onChange={(e) => setPersonal(c, e.target.checked)}
+                  />{' '}
+                  {c}
+                  {personal.includes(c) ? null : <span className="muted"> (marked by you)</span>}
+                </label>
+              ))}
+            </div>
+          ) : null}
+          <label htmlFor="mark-personal">Mark another column as personal data</label>
+          <select
+            id="mark-personal"
+            value=""
+            onChange={(e) => e.target.value && setPersonal(e.target.value, true)}
+          >
+            <option value="">Choose a column</option>
+            {markable.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </fieldset>
         <fieldset className="form-field feature-picker">
           <legend>Which columns may the model use?</legend>
           {form.target_column ? (
@@ -150,22 +238,15 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
                       onChange={() => toggleFeature(c)}
                     />{' '}
                     {c}
-                    {personal.includes(c) ? <span className="muted"> (personal data)</span> : null}
                   </label>
                 ))}
               </div>
               <small>
                 {form.confirmed_features.length} of {features.length} columns selected.
-                {personal.length
-                  ? ' Columns that look like personal data are left out by default.'
+                {marked.length
+                  ? ` ${marked.length} personal-data ${marked.length === 1 ? 'column is' : 'columns are'} left out.`
                   : null}
               </small>
-              {personalCheckFailed ? (
-                <small role="alert">
-                  Sieve could not check for personal data. Untick names, emails, phone numbers, and
-                  notes yourself.
-                </small>
-              ) : null}
             </>
           ) : (
             <small>Choose the outcome column first.</small>
@@ -200,7 +281,8 @@ function SetupForm({ sessionId, columns, personal, personalCheckFailed }) {
           {status.saved ? (
             <p className="form-success" role="status">
               Setup saved: &quot;{status.saved.positive_label}&quot; in {status.saved.target_column}{' '}
-              counts as converted, {status.saved.confirmed_features.length} columns confirmed.{' '}
+              counts as converted, {status.saved.confirmed_features.length} columns confirmed,{' '}
+              {status.saved.personal_data_columns?.length ?? 0} marked as personal data.{' '}
               <Link to="/quality">Check data quality</Link>
             </p>
           ) : null}
@@ -217,6 +299,7 @@ SetupForm.propTypes = {
   columns: PropTypes.arrayOf(PropTypes.string).isRequired,
   personal: PropTypes.arrayOf(PropTypes.string).isRequired,
   personalCheckFailed: PropTypes.bool,
+  saved: PropTypes.object,
 };
 
 function SetupLoader({ sessionId }) {
@@ -232,6 +315,7 @@ function SetupLoader({ sessionId }) {
           columns={data.inspection.column_info.map((c) => c.name)}
           personal={piiColumns(quality.data)}
           personalCheckFailed={Boolean(quality.error)}
+          saved={data.config ?? null}
         />
       )}
     </ApiStates>

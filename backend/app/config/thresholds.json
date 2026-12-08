@@ -9,7 +9,13 @@
   "high_cardinality_max_unique": 100,
   "severe_imbalance_minority_ratio": 0.05,
   "leakage_single_feature_auc": 0.95,
+  "leakage_unusual_auc": 0.8,
+  "leakage_fill_pattern_auc": 0.7,
+  "leakage_fill_pattern_high_auc": 0.85,
   "pii_value_match_fraction": 0.3,
+  "calibration_isotonic_min_rows": 1000,
+  "pii_email_match_fraction": 0.05,
+  "pii_email_min_count": 3,
   "max_upload_mb": 50,
   "session_expiry_hours": 72
 }

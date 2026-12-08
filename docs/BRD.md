@@ -28,7 +28,7 @@ non-expert through data suitability, leakage, fair evaluation, and explanation.
 | Sales manager | Rank the pipeline, understand why, export results for the team |
 | Capstone evaluators / mentors | Sound methodology, clear limitations, working demo |
 
-Stakeholders: the six team members, the instructor and mentors. Team roles: `TBD(team roles)`.
+Stakeholders: the six team members, the instructor and mentors. Team roles: see `TASKS.md`.
 
 ## 5. MVP scope
 Upload and inspection, target and prediction-moment setup, data-quality/leakage/PII report,
@@ -103,8 +103,8 @@ Priority: `MUST` (MVP), `SHOULD` (planned if time allows), `COULD` (optional).
 | AC-002 | `empty.csv`, `malformed.csv`, and non-CSV files return the standard error format. | FR-001, NFR-007 |
 | AC-003 | A session ID such as `../x` is rejected. | NFR-005 |
 | AC-004 | `single_class.csv` and `tiny.csv` produce a BLOCKER. | FR-004 |
-| AC-005 | The leakage detector flags `converted_flag_copy` and `deal_stage` in `leaky_leads.csv`, and `duration` in UCI Bank Marketing for "before contacting". | FR-005 |
-| AC-006 | `full_name`, `email`, `phone`, `notes` in `pii_leads.csv` are flagged and excluded by default. | FR-006 |
+| AC-005 | The leakage detector flags `converted_flag_copy` and `deal_stage` in `leaky_leads.csv`, and `duration` in UCI Bank Marketing for "before contacting". Measured in `docs/detection_evaluation.md`. | FR-005 |
+| AC-006 | `full_name`, `email`, `phone`, `notes` in `pii_leads.csv` are flagged and excluded by default; the user confirms or corrects them in Setup. Measured in `docs/detection_evaluation.md`. | FR-006 |
 | AC-007 | The model comparison always lists random-ranking and prior-rate baselines. | FR-011, FR-015 |
 | AC-008 | Every explanation carries the non-causal disclaimer. | FR-016 |
 | AC-009 | With no API key, the app works and the chat shows "LLM unavailable" with the reason. | BR-005, NFR-009 |
@@ -125,8 +125,13 @@ until the team confirms them.
 | `high_cardinality_unique_ratio` | 0.5 | Categorical with unique/rows above this → WARNING |
 | `high_cardinality_max_unique` | 100 | Categorical with more distinct values → WARNING |
 | `severe_imbalance_minority_ratio` | 0.05 | Minority share below this → WARNING |
-| `leakage_single_feature_auc` | 0.95 | A single column that predicts the target with ROC-AUC at or above this → leakage WARNING |
-| `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like an email or phone number → likely PII |
+| `leakage_single_feature_auc` | 0.95 | A single column that predicts the target with ROC-AUC at or above this → high-risk leakage WARNING |
+| `leakage_unusual_auc` | 0.80 | Single-column ROC-AUC at or above this (below the line above) → medium-risk leakage WARNING |
+| `leakage_fill_pattern_auc` | 0.70 | Whether a column is filled in separates the classes with ROC-AUC at or above this → medium-risk leakage WARNING |
+| `leakage_fill_pattern_high_auc` | 0.85 | Same fill-in check at or above this → high-risk leakage WARNING |
+| `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like a phone number → likely PII |
+| `pii_email_match_fraction` | 0.05 | Text column where at least this share of values are email addresses → likely PII |
+| `pii_email_min_count` | 3 | …and at least this many email addresses |
 | `max_upload_mb` | 50 | Larger uploads rejected (HTTP 413) |
 | `session_expiry_hours` | 72 | Sessions older than this are refused (HTTP 410) |
 
@@ -159,8 +164,8 @@ without the LLM; report, slides, and demo delivered on time.
 ## 13. Datasets and licenses (checked 2026-11-25)
 | Dataset | Use | License | Citation / notes |
 |---|---|---|---|
-| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | VERIFY. The page's metadata tag says `mit`; the README was not checked. | Target `converted_within_90_days`; accounts repeat (group split); review `opportunity_*` / `expected_acv` for leakage |
-| UCI Bank Marketing (id 222) | Secondary benchmark, different domain | CC BY 4.0 per the UCI page; VERIFY for the version used | Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. `duration` is leakage for "before contacting" |
+| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | MIT, according to the dataset card (read 2026-12-06). Confirm for the exact version downloaded (T-041). | Palachy Affek, S. LeadForge B2B Lead Scoring [Dataset]. Hugging Face. Target `converted_within_90_days`. The ready-made splits share accounts (about 93% of test accounts in the intermediate one), so make our own group split. `total_touches_all` is a deliberate leakage column; review `opportunity_*` / `expected_acv` too |
+| UCI Bank Marketing (id 222) | Secondary benchmark, different domain | CC BY 4.0, verified on the UCI page on 2026-12-05 (`bank-additional`, 2014 release) | Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. `duration` is leakage for "before contacting" |
 
 Never combine the two datasets. Datasets are downloaded by script and never committed.
 
@@ -170,3 +175,4 @@ Never combine the two datasets. Datasets are downloaded by script and never comm
 | 2026-11-25 | Initial draft from AGENTS.md, BOOTSTRAP_PROMPT.md, and the SOTA proposal | Bootstrap (T-001) |
 | 2026-11-25 | Decision: Streamlit replaced by React + FastAPI | Team's frontend choice. Impact: API layer, state on disk, extra frontend and integration work |
 | 2026-11-25 | Decision: uploaded data stored on local disk per session, with delete action and expiry | Needed for React + API; refines "do not persist unnecessarily" |
+| 2026-12-06 | LeadForge license and leakage notes (section 13), team-roles pointer (section 4); no requirement changed | Found while writing the capstone report (T-043) |
