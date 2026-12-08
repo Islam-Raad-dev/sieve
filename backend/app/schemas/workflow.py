@@ -23,7 +23,7 @@ class PrimaryMetric(StrEnum):
     F1 = "f1"
 
 
-ModelName = Literal["logistic_regression", "xgboost", "tabpfn"]
+ModelName = Literal["logistic_regression", "random_forest", "xgboost", "tabpfn"]
 CalibrationMethod = Literal["uncalibrated", "platt", "isotonic"]
 
 

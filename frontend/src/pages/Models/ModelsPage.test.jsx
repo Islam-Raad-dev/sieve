@@ -435,4 +435,39 @@ describe('ModelsPage', () => {
     expect(await screen.findByText(xssPayload)).toBeInTheDocument();
     expect(container.querySelector('script')).toBeNull();
   });
+
+  it('offers Random Forest unchecked by default, includes it when selected, and shows PR-AUC next to Precision@K', async () => {
+    api.getModels.mockResolvedValueOnce(comparisonWithTest);
+    api.train.mockResolvedValueOnce({
+      job_id: 'dddddddddddddddddddddddddddddddd',
+      session_id: SESSION,
+      kind: 'train',
+      status: 'SUCCEEDED',
+      progress: 1.0,
+      message: 'Done',
+    });
+    api.getModels.mockResolvedValueOnce(comparisonWithTest);
+
+    renderPage();
+    await screen.findByText('Holdout test evaluation (touched once)');
+
+    const rfCheckbox = screen.getByLabelText('Random Forest');
+    expect(rfCheckbox).not.toBeChecked();
+    expect(screen.getByLabelText('Logistic Regression')).toBeChecked();
+    expect(screen.getByLabelText('XGBoost')).toBeChecked();
+
+    // Verify PR-AUC is placed directly next to Precision@K in comparison tables
+    const headers = screen.getAllByRole('columnheader').map((el) => el.textContent);
+    const prAucIdx = headers.indexOf('PR-AUC');
+    expect(prAucIdx).toBeGreaterThan(-1);
+    expect(headers[prAucIdx + 1]).toBe('Precision@20');
+
+    await userEvent.click(rfCheckbox);
+    expect(rfCheckbox).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Train models' }));
+
+    expect(api.train).toHaveBeenCalledWith(SESSION, {
+      models: ['logistic_regression', 'xgboost', 'random_forest'],
+    });
+  });
 });
