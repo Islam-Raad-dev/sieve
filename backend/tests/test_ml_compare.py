@@ -88,8 +88,12 @@ def test_get_models_before_training_returns_404_standard_error(client, configure
 
 
 def test_get_models_returns_models_baselines_timings_and_single_test_winner(
-    client, configured_session
+    client, configured_session, monkeypatch
 ):
+    monkeypatch.setattr(
+        "app.ml.train.tabpfn_status",
+        lambda: (False, "TabPFN v2 weights are not cached locally."),
+    )
     train_result = _run_training(
         client,
         configured_session,
@@ -218,7 +222,13 @@ def test_compare_models_service_raises_when_untrained(store):
         compare_models(store, session.session_id)
 
 
-def test_compare_models_handles_all_skipped_models_with_baselines(client, configured_session):
+def test_compare_models_handles_all_skipped_models_with_baselines(
+    client, configured_session, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.ml.train.tabpfn_status",
+        lambda: (False, "TabPFN v2 weights are not cached locally."),
+    )
     _run_training(client, configured_session, {"models": ["tabpfn"], "seed": 42})
 
     res = client.get(f"/api/v1/sessions/{configured_session}/models")
