@@ -24,6 +24,7 @@ class PrimaryMetric(StrEnum):
 
 
 ModelName = Literal["logistic_regression", "xgboost", "tabpfn"]
+CalibrationMethod = Literal["uncalibrated", "platt", "isotonic"]
 
 
 # --- config (T-011) ------------------------------------------------------------------
@@ -130,6 +131,41 @@ class Metrics(BaseModel):
     pr_auc: float | None = None
     precision_at_k: float | None = None
     brier: float | None = None
+    log_loss: float | None = None
+
+
+class CalibrationCurveBin(BaseModel):
+    bin_index: int = Field(ge=0)
+    bin_lower: float = Field(ge=0.0, le=1.0)
+    bin_upper: float = Field(ge=0.0, le=1.0)
+    count: int = Field(ge=0)
+    mean_predicted: float | None = None
+    observed_rate: float | None = None
+
+
+class CalibrationCandidateMetrics(BaseModel):
+    method: CalibrationMethod
+    status: Literal["evaluated", "skipped"] = "evaluated"
+    reason: str | None = None
+    brier: float | None = None
+    log_loss: float | None = None
+    selected: bool = False
+    curve: list[CalibrationCurveBin] = Field(default_factory=list)
+
+
+class CalibrationReport(BaseModel):
+    selected_method: CalibrationMethod = "uncalibrated"
+    score_type: Literal["relative", "calibrated"] = "relative"
+    calibration_set_size: int = Field(ge=0)
+    selection_set_size: int = Field(ge=0)
+    isotonic_min_rows: int = Field(ge=2)
+    n_bins: int = Field(ge=2)
+    brier: float | None = None
+    log_loss: float | None = None
+    candidates: list[CalibrationCandidateMetrics] = Field(default_factory=list)
+    curve: list[CalibrationCurveBin] = Field(default_factory=list)
+    plot: dict[str, Any] | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ModelResult(BaseModel):
@@ -141,6 +177,7 @@ class ModelResult(BaseModel):
     training_time_s: float | None = None
     inference_time_s: float | None = None
     calibrated: bool = False
+    calibration: CalibrationReport | None = None
     limitations: list[str] = Field(default_factory=list)
 
 

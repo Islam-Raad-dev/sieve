@@ -1455,6 +1455,240 @@
         ],
         "title": "Body_post_score_api_v1_sessions__session_id__score_post"
       },
+      "CalibrationCandidateMetrics": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "uncalibrated",
+              "platt",
+              "isotonic"
+            ],
+            "title": "Method"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "evaluated",
+              "skipped"
+            ],
+            "title": "Status",
+            "default": "evaluated"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "brier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier"
+          },
+          "log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Loss"
+          },
+          "selected": {
+            "type": "boolean",
+            "title": "Selected",
+            "default": false
+          },
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationCurveBin"
+            },
+            "type": "array",
+            "title": "Curve"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "title": "CalibrationCandidateMetrics"
+      },
+      "CalibrationCurveBin": {
+        "properties": {
+          "bin_index": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Bin Index"
+          },
+          "bin_lower": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Bin Lower"
+          },
+          "bin_upper": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Bin Upper"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "mean_predicted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Predicted"
+          },
+          "observed_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bin_index",
+          "bin_lower",
+          "bin_upper",
+          "count"
+        ],
+        "title": "CalibrationCurveBin"
+      },
+      "CalibrationReport": {
+        "properties": {
+          "selected_method": {
+            "type": "string",
+            "enum": [
+              "uncalibrated",
+              "platt",
+              "isotonic"
+            ],
+            "title": "Selected Method",
+            "default": "uncalibrated"
+          },
+          "score_type": {
+            "type": "string",
+            "enum": [
+              "relative",
+              "calibrated"
+            ],
+            "title": "Score Type",
+            "default": "relative"
+          },
+          "calibration_set_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Calibration Set Size"
+          },
+          "selection_set_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Selection Set Size"
+          },
+          "isotonic_min_rows": {
+            "type": "integer",
+            "minimum": 2.0,
+            "title": "Isotonic Min Rows"
+          },
+          "n_bins": {
+            "type": "integer",
+            "minimum": 2.0,
+            "title": "N Bins"
+          },
+          "brier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier"
+          },
+          "log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Loss"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationCandidateMetrics"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationCurveBin"
+            },
+            "type": "array",
+            "title": "Curve"
+          },
+          "plot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plot"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calibration_set_size",
+          "selection_set_size",
+          "isotonic_min_rows",
+          "n_bins"
+        ],
+        "title": "CalibrationReport"
+      },
       "ChartSpec": {
         "properties": {
           "id": {
@@ -2222,6 +2456,17 @@
               }
             ],
             "title": "Brier"
+          },
+          "log_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Loss"
           }
         },
         "type": "object",
@@ -2371,6 +2616,16 @@
             "type": "boolean",
             "title": "Calibrated",
             "default": false
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalibrationReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "limitations": {
             "items": {

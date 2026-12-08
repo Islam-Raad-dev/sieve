@@ -32,6 +32,8 @@ class Thresholds(BaseModel):
     leakage_fill_pattern_auc: float = Field(gt=0.5, le=1)
     leakage_fill_pattern_high_auc: float = Field(gt=0.5, le=1)
     pii_value_match_fraction: float = Field(gt=0, le=1)
+    # [ASSUMPTION] Use Platt only below this calibration-set size; fit Platt + isotonic at/above.
+    calibration_isotonic_min_rows: int = Field(default=1000, ge=2)
     pii_email_match_fraction: float = Field(gt=0, le=1)
     pii_email_min_count: int = Field(ge=1)
     max_upload_mb: float = Field(gt=0)

@@ -465,7 +465,7 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert len(result1["run_ids"]) == 2
     assert result1["primary_metric"] == "precision_at_k"
     assert result1["k"] == 15
-    assert result1["selection_basis"] == "validation"
+    assert result1["selection_basis"] == "validation_selection"
     assert result1["test_evaluation_count"] == 1
     assert result1["selected_model"] in ("logistic_regression", "xgboost")
     assert [b["name"] for b in result1["baselines"]] == ["random_ranking", "prior_rate"]
@@ -482,7 +482,6 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert (run_dir / PIPELINE_FILENAME).is_file()
     assert (run_dir / METADATA_FILENAME).is_file()
     assert (run_dir / EXPERIMENT_RECORD_FILENAME).is_file()
-    assert not (run_dir / CALIBRATOR_FILENAME).exists()
     assert (
         state.store.resolve_in_session(configured_session, RUNS_DIRNAME, BASELINES_FILENAME)
     ).is_file()
@@ -499,8 +498,10 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert record.dataset.columns == 11
     assert record.user_overrides == ["WARN_TEST_OVERRIDE"]
     assert record.primary_metric == "precision_at_k"
-    assert record.score_type == "relative"
-    # Test set evaluated exactly once, for the validation-selected model only
+    assert record.calibration is not None
+    assert record.score_type == record.calibration.score_type
+    assert (run_dir / CALIBRATOR_FILENAME).is_file() == (record.score_type == "calibrated")
+    # Test set evaluated exactly once, for the selection-set-selected model only
     evaluated_records = [r for r in (record, xgb_record) if r.selected_for_test]
     unevaluated_records = [r for r in (record, xgb_record) if not r.selected_for_test]
     assert len(evaluated_records) == 1
@@ -515,11 +516,14 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
         "created_at",
     }
     _assert_metrics_in_unit_range(record.validation_metrics, expect_k=True)
+    assert record.validation_metrics.log_loss is not None
+    assert record.validation_metrics.log_loss >= 0.0
 
     assert metadata.schema_version == 1
     assert metadata.run_id == run1_id
     assert metadata.model_type == "logistic_regression"
-    assert metadata.score_type == "relative"
+    assert metadata.score_type == record.score_type
+    assert metadata.calibration_method == record.calibration.selected_method
     assert metadata.classes == [0, 1]
     assert metadata.positive_label == "1"
     assert set(metadata.feature_groups.keys()) == set(metadata.feature_names_out)

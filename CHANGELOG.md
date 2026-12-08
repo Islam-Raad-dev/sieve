@@ -19,6 +19,27 @@
   length-capped dataset text inside a delimited data block that the system prompt marks as data.
 - Removed: the T-030 xfail marker in `tests/test_stub_contracts.py`.
 
+## 2026-12-05: Shared calibration module and selection-set evaluation (T-022)
+- Added: shared `backend/app/ml/calibration.py` module (`ProbabilityCalibrator`, `fit_and_select_calibrator`,
+  deterministic fixed-bin calibration curves, and backend Plotly figure generation) evaluating
+  `uncalibrated`, `platt`, and (at/above `calibration_isotonic_min_rows = 1000` in `thresholds.json`)
+  `isotonic` on the calibration split and selecting the lowest selection-set Brier score, saving
+  `calibrator.joblib` only when calibrated and falling back to `score_type = "relative"` with a
+  limitation note otherwise.
+- Updated: temporary split adapter in `backend/app/ml/contracts.py` honors `group_column`
+  (disjoint groups, rejecting `< 2` validation groups), `time_column` (strictly earlier
+  calibration vs later selection), or stratified random with fixed seed for both the 60/20/20
+  split and 50/50 calibration/selection partition, and rejects `group_column` + `time_column`
+  together with the standard error format; model selection and baselines run strictly on the
+  selection split (`validation_selection`); test set remains touched once with the winning
+  model's calibrator applied; `Metrics` includes `log_loss`; `ExperimentRecord`, `ModelResult`,
+  and `docs/openapi.json` include additive `CalibrationReport` fields.
+- Updated: Models page displays selection-split log loss, calibration curve rendered from backend Plotly
+  JSON, per-candidate Brier/log-loss table, model switcher, and a plain-language Calibration vs.
+  confidence explanation.
+- Fixed (2026-12-07): hardened `backend/app/ml/{calibration,evaluate,train,storage}.py` with pre-cast binary label validation, `SCORE_TOLERANCE = 1e-9` score range/finiteness checks across calibrated and uncalibrated paths, `run_id` binding on `ProbabilityCalibrator` (`schema_version = 1`), and verified `load_calibrator` path/metadata checks.
+- Verified: backend `pytest` 404 passed, 2 xfailed; Ruff clean; `export_openapi.py` 14 paths; frontend
+  lint, 56 Vitest tests, and production build passed.
 ## 2026-12-06: Capstone report draft (T-043)
 - Added: final report draft in `report/` (cover page, Introduction, Project Execution).
 - Updated: README, BRD, ARCHITECTURE, PROJECT_CONTEXT and TASKS to match the current state
@@ -50,6 +71,7 @@
 - Updated: internal split artifacts use schema v2 with both the original CSV fingerprint and
   a source-dataframe fingerprint captured at split creation. V1 metadata remains readable,
   but validation-row recovery requires v2 provenance. A4 production recovery wiring is pending.
+
 ## 2026-12-03: Model comparison endpoint and Models page (T-023)
 - Added: `GET /sessions/{session_id}/models` (`compare_models` tool) assembling `ModelComparison`
   from local session artifacts with required `random_ranking` and `prior_rate` baselines,

@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.workflow import Metrics
+from app.schemas.workflow import CalibrationReport, Metrics
 
 
 class DatasetFingerprint(BaseModel):
@@ -37,6 +37,7 @@ class ExperimentRecord(BaseModel):
     model_name: str
     model_version: str
     score_type: Literal["relative", "calibrated"] = "relative"
+    calibration: CalibrationReport | None = None
     hyperparameters: dict[str, Any]
     primary_metric: str
     selection_basis: str = "validation"
