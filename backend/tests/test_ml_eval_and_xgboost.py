@@ -349,9 +349,16 @@ def test_xgboost_positive_class_last_on_string_target():
 
 
 # --- Full API + job integration tests (LR + XGBoost + evaluation protocol) -----------
+# Small per-split minimums for existing 300-row clean_leads.csv integration tests;
+# default 20-per-part enforcement is tested directly in test_ml_rf_and_sufficiency.py.
+_SMALL_FIXTURE_THRESHOLDS = get_thresholds().model_copy(
+    update={"min_split_class_count": 2, "min_split_groups": 2}
+)
+
+
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings, get_thresholds())) as test_client:
+    with TestClient(create_app(settings, _SMALL_FIXTURE_THRESHOLDS)) as test_client:
         yield test_client
 
 
