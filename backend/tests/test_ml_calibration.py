@@ -469,7 +469,10 @@ def test_fewer_than_two_groups_in_validation_raises_standard_error():
 def test_train_models_job_honors_group_and_time_columns_from_session_config(
     settings, fixture_bytes
 ):
-    with TestClient(create_app(settings, get_thresholds())) as client:
+    small_thresholds = get_thresholds().model_copy(
+        update={"min_split_class_count": 2, "min_split_groups": 2}
+    )
+    with TestClient(create_app(settings, small_thresholds)) as client:
         state = client.app.state.sieve
 
         # 1. Group split via session config on duplicate_entities.csv
@@ -947,7 +950,10 @@ def test_calibrated_training_never_touches_test_and_isolates_cal_from_sel():
 def test_full_api_train_and_models_include_calibration_report_and_artifacts(
     settings, fixture_bytes
 ):
-    with TestClient(create_app(settings, get_thresholds())) as client:
+    small_thresholds = get_thresholds().model_copy(
+        update={"min_split_class_count": 2, "min_split_groups": 2}
+    )
+    with TestClient(create_app(settings, small_thresholds)) as client:
         state = client.app.state.sieve
         upload = client.post(
             "/api/v1/sessions",

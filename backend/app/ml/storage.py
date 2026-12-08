@@ -44,6 +44,7 @@ EVALUATION_FILENAME = "evaluation.json"
 
 _MODEL_PREFIX: dict[ModelName, str] = {
     "logistic_regression": "lr",
+    "random_forest": "rf",
     "xgboost": "xgb",
     "tabpfn": "tabpfn",
 }

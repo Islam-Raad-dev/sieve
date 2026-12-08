@@ -2118,6 +2118,7 @@
             "type": "string",
             "enum": [
               "logistic_regression",
+              "random_forest",
               "xgboost",
               "tabpfn"
             ],
@@ -2321,6 +2322,7 @@
             "type": "string",
             "enum": [
               "logistic_regression",
+              "random_forest",
               "xgboost",
               "tabpfn"
             ],
@@ -2512,6 +2514,7 @@
                 "type": "string",
                 "enum": [
                   "logistic_regression",
+                  "random_forest",
                   "xgboost",
                   "tabpfn"
                 ]
@@ -2545,6 +2548,7 @@
             "type": "string",
             "enum": [
               "logistic_regression",
+              "random_forest",
               "xgboost",
               "tabpfn"
             ],
@@ -2736,6 +2740,7 @@
             "type": "string",
             "enum": [
               "logistic_regression",
+              "random_forest",
               "xgboost",
               "tabpfn"
             ],
@@ -3083,6 +3088,7 @@
               "type": "string",
               "enum": [
                 "logistic_regression",
+                "random_forest",
                 "xgboost",
                 "tabpfn"
               ]

@@ -14,7 +14,9 @@ LEAK = "LEAKAGE_STRONG_PREDICTOR:converted_flag_copy"
 
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings, get_thresholds())) as test_client:
+    # The fixtures are small; the per-split size gate (T-047) has its own tests.
+    thresholds = get_thresholds().model_copy(update={"min_split_class_count": 2})
+    with TestClient(create_app(settings, thresholds)) as test_client:
         yield test_client
 
 
