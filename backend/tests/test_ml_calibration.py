@@ -502,6 +502,8 @@ def test_train_models_job_honors_group_and_time_columns_from_session_config(
                 ],
                 "primary_metric": "pr_auc",
                 "group_column": "account_id",
+                # Training requires accepting the fixture's real warnings (T-014).
+                "acknowledged_warnings": ["DUPLICATE_IDS:lead_id", "DUPLICATE_ROWS:dataset"],
             },
         )
         assert cfg_grp.status_code == 200, cfg_grp.text

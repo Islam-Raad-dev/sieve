@@ -28,6 +28,20 @@ class ValidationFailed(AppError):
     message = "The request is invalid."
 
 
+class QualityBlocked(AppError):
+    status_code = 422
+    code = "QUALITY_BLOCKED"
+    message = (
+        "This dataset has blockers, so training cannot start. Open Data quality to see what to fix."
+    )
+
+
+class WarningsNotAcknowledged(AppError):
+    status_code = 422
+    code = "WARNINGS_NOT_ACKNOWLEDGED"
+    message = "Open Data quality and accept the warnings before training."
+
+
 class InvalidSessionId(AppError):
     status_code = 400
     code = "INVALID_SESSION_ID"

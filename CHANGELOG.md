@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-08: Accepting data-quality warnings (T-014)
+- Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
+  the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.
+- Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
+  the prediction moment changes.
+- Updated: each training run and the export record only the warnings accepted for that training.
+
 ## 2026-12-08: Random Forest model, split sufficiency gate, and class-imbalance handling (T-046, T-047)
 - Added: deterministic `RandomForestClassifier` (`random_forest`, unscaled numeric pipeline via temporary `contracts.py` adapter, centralized conservative defaults in `backend/app/ml/train.py`, `schema_version = 1`, positive class last) wired into `ModelName`, `train_models_job`, `compare_models`, shared calibration, `docs/openapi.json` (additive enum value), and the Models page checkboxes (unchecked by default).
 - Added: pure per-split training-data sufficiency gate (`backend/app/ml/sufficiency.py`) reading `[ASSUMPTION]` thresholds (`min_split_class_count = 20`, `min_split_groups = 5`, `min_calibration_rows_warning = 1000`) from `backend/app/config/thresholds.json`, enforced in all runtime training paths (`POST /train`, `train_models` tool, job manager) with `ValidationFailed` naming failing parts and missing counts and a non-blocking `< 1000` calibration-row warning in `ExperimentRecord.warnings`.

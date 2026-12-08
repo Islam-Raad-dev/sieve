@@ -40,7 +40,7 @@ export function detailsText(details = {}, code = '') {
  * Displays BLOCKER / WARNING / INFO findings. Optional acknowledgement checkboxes for
  * WARNINGs (BLOCKERs can never be acknowledged). All text is rendered as plain text.
  */
-export function FindingList({ findings, acknowledged = [], onToggleAcknowledge }) {
+export function FindingList({ findings, acknowledged = [], onToggleAcknowledge, busy = false }) {
   if (!findings.length) return <p className="muted">No issues found.</p>;
   const rank = (f) => ORDER[f.severity] * 10 + (f.risk ? RISK_ORDER[f.risk] : 0);
   const sorted = [...findings].sort((a, b) => rank(a) - rank(b));
@@ -61,9 +61,10 @@ export function FindingList({ findings, acknowledged = [], onToggleAcknowledge }
             <p className="muted">{detailsText(f.details, f.code)}</p>
           ) : null}
           {f.severity === 'WARNING' && onToggleAcknowledge ? (
-            <label>
+            <label className="finding-acknowledge">
               <input
                 type="checkbox"
+                disabled={busy}
                 checked={acknowledged.includes(f.id)}
                 onChange={() => onToggleAcknowledge(f.id)}
               />{' '}
@@ -91,4 +92,5 @@ FindingList.propTypes = {
   findings: PropTypes.arrayOf(findingShape).isRequired,
   acknowledged: PropTypes.arrayOf(PropTypes.string),
   onToggleAcknowledge: PropTypes.func,
+  busy: PropTypes.bool,
 };

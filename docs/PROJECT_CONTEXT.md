@@ -2,7 +2,7 @@
 
 ## Current status
 
-As of 2026-12-06, upload, setup, quality/leakage checks, training, model comparison, dashboard
+As of 2026-12-08, upload, setup, quality/leakage checks, training, model comparison, dashboard
 and export work. Not connected yet: EDA, explanations, new-lead scoring and the chat agent (see
 the endpoint table in `docs/ARCHITECTURE.md` §3). Training still uses the temporary stratified
 split (KI-6). Task status lives in `TASKS.md`.
@@ -91,9 +91,9 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## A1 session (2026-12-06)
-- **Date / author:** 2026-12-05 to 2026-12-06, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013 follow-up.
+## A1 session (2026-12-08)
+- **Date / author:** 2026-12-05 to 2026-12-08, Heba (area A1, branch `heba.dev`).
+- **Done:** T-013 follow-up (PR #16, merged) and T-014 (PR #19, in review).
   - `backend/app/data/detection_eval.py` + `scripts/evaluate_detection.py` →
     `docs/detection_evaluation.md`: seeded benchmark, frozen held-out leakage set (committed in
     63a06e7 before any rule change), UCI Bank Marketing.
@@ -104,15 +104,21 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
     it; Quality shows the setup used, skips columns left out of the model (except repeated IDs) and
     counts each severity. `pytest` 574 passed, `npm test` 68 passed, ruff, lint and build clean;
     checked in the browser.
-- **Tests:** `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
+  - 2026-12-08 (T-014): warning ticks are saved in the setup; training is refused on BLOCKERs or
+    unaccepted WARNINGs; accepted warnings are in the experiment record and export. `pytest` 628
+    passed, `npm test` 74 passed, ruff, lint and build clean; checked in the browser.
+- **Tests:** T-013 (2026-12-06): `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
   clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
   identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
   levels with `leaky_leads.csv`.
 - **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
   The Bank Marketing tests are skipped when the file is absent (CI).
-- **Next step:** PR for T-013 after PR #15 merges; a teammate reviews the held-out set; add
-  LeadForge `opportunity_*` columns to the evaluation once T-041 downloads it; then T-014.
+- **Next step:** review and merge PR #19 (`main` with PR #18 is merged in: `pytest` 660 passed,
+  `npm test` 75 passed). A teammate reviews the held-out set; add LeadForge
+  `opportunity_*` columns to the evaluation once T-041 downloads it.
 - **Open issues:**
+  - The export's `quality_findings` is still empty, so the Export page lists accepted warnings by
+    ID. Filling it would also send those findings to the cloud LLM (AGENTS §10): ask first.
   - Single-column AUC is in-sample, so columns with about 100 distinct values can look
     "unusually strong" by chance (`phone`, `postcode` in 2 of 5 seeded datasets).
   - Bank Marketing truth labels for `month`, `day_of_week`, `campaign` are an interpretation of
