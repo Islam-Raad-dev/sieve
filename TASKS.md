@@ -5,17 +5,15 @@ Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
 Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 
 ## Status Summary
-Updated 2026-11-30.
-- M0 foundation is merged into `main` and verified (T-010: backend tests, OpenAPI export,
-  frontend lint/tests/build all run).
-- On `main` after PR #8: backend `pytest` 193 passed, 4 xfailed; frontend `npm test` 43 passed.
-  On `heba.dev` with T-013 (not merged yet): backend 246 passed, 2 xfailed; frontend 46 passed.
-- Status counts: 9 COMPLETED, 7 NEEDS_REVIEW, 1 IN_PROGRESS, 28 NOT_STARTED.
-- Owners so far: Heba (A1: T-011..T-013), Kefah (A6: T-009, T-010, T-033..T-035), Islam (A3:
-  T-019). Other rows and all reviewers are `UNASSIGNED`.
-- Open PRs: #4 (`islam.dev`, T-020/T-021) and #7 (`kefah.dev`, T-033). Row owners should check
-  that their rows match: T-020/T-021 still say NOT_STARTED, and T-033/T-034 were partly merged in
-  PR #6. T-002 and T-006..T-008 still say tests NOT RUN, although T-010 later ran them.
+Updated 2026-12-06.
+- M0 foundation is merged into `main` and verified (T-010).
+- On `heba.dev` with the T-013 follow-up (PR #16, not merged yet): backend `pytest` 556 passed,
+  1 xfailed; frontend `npm test` 61 passed.
+- Status counts: 13 COMPLETED, 5 NEEDS_REVIEW, 6 IN_PROGRESS, 21 NOT_STARTED.
+- Area roles (Action Plan, capstone report Table 2): A1 Heba (team leader), A2 Azzahraa,
+  A3 Islam, A4 Kareem, A5 Nataly, A6 Kefah. Task owners are in the table below.
+- Open PRs: #14 (`islam.dev`, T-022) and #16 (`heba.dev`, T-013). T-022 still says NOT_STARTED.
+  T-002 and T-007 still say tests NOT RUN, although T-010 later ran them.
 
 ## Current Milestone
 `[PROPOSED]` milestones:
@@ -27,10 +25,10 @@ Updated 2026-11-30.
 | M3 | Agent + dashboard | 2026-12-13 |
 | M4 | Freeze, report, slides, demo | 2026-12-16 |
 
-Current: **M1** (walking skeleton, target 2026-12-02). Done: session config (T-011), quality
-report (T-012). In review: upload (T-006/T-008), leakage + PII (T-013). Remaining: split/preprocessing
-(T-015/T-016), Logistic Regression (T-019, in progress), scoring (T-027), one real chat tool
-call (T-030/T-031).
+Current: **M1** (walking skeleton, target 2026-12-02). Done: upload
+(T-006/T-008), session config (T-011), quality report (T-012). In review: leakage + PII (T-013),
+model comparison (T-023). In progress: split (T-016), Logistic Regression (T-019), scoring (T-027).
+Not started: preprocessing (T-015), one real chat tool call (T-030/T-031).
 
 ## Tasks
 | ID | Task | Area | Status | Priority | Depends on | Requirement IDs | Points | Owner | Reviewer | Acceptance criteria | Verification |
@@ -40,14 +38,14 @@ call (T-030/T-031).
 | T-003 | Session store on disk | A6 | COMPLETED | MUST | T-002 | FR-022, NFR-005 | 3 | UNASSIGNED | UNASSIGNED | Random IDs, traversal blocked, atomic writes, schema_version, clear corrupt/missing/expired errors | `pytest tests/test_session_store.py`: 20 passed |
 | T-004 | Background job manager | A6 | COMPLETED | MUST | T-003 | FR-023 | 3 | UNASSIGNED | UNASSIGNED | Demo job runs; failures safe; restart → INTERRUPTED | `pytest tests/test_jobs.py`: 4 passed |
 | T-005 | Tool registry + `inspect_dataset`, `get_job_status`; other tools as stubs | A5 | COMPLETED | MUST | T-003 | NFR-001 | 3 | UNASSIGNED | UNASSIGNED | Allowlist; invalid calls rejected; stubs → NOT_IMPLEMENTED with task ID | `pytest tests/test_tool_registry.py`: 9 passed |
-| T-006 | Upload, get, delete session endpoints + 501 stubs + SSE chat stub | A1 | NEEDS_REVIEW | MUST | T-002..T-005 | FR-001, FR-002, FR-022, AC-001..AC-003 | 3 | Heba | UNASSIGNED | Uploading `clean_leads.csv` returns its inspection; `empty.csv`, `malformed.csv`, non-CSV, binary, non-UTF-8 and one-column files return the standard error format; a session ID like `../x` is rejected; get/delete return 404/410/409 for missing/expired/damaged sessions; every stub endpoint returns 501 `NOT_IMPLEMENTED` | 2026-12-02 audit: one-column files now rejected (`TOO_FEW_COLUMNS`); a damaged stored dataset returns 409 `SESSION_CORRUPTED` on get, config and quality; API tests added for expired, damaged and missing sessions, binary and non-UTF-8 files. `pytest` 273 passed, 2 xfailed; ruff clean. Manual upload/error checks against the real backend passed 2026-12-02 (Heba). After syncing with `main` (PR #10, #12) on 2026-12-05: `pytest` 398 passed, 2 xfailed; `ruff check` clean. |
+| T-006 | Upload, get, delete session endpoints + 501 stubs + SSE chat stub | A1 | COMPLETED | MUST | T-002..T-005 | FR-001, FR-002, FR-022, AC-001..AC-003 | 3 | Heba | UNASSIGNED | Uploading `clean_leads.csv` returns its inspection; `empty.csv`, `malformed.csv`, non-CSV, binary, non-UTF-8 and one-column files return the standard error format; a session ID like `../x` is rejected; get/delete return 404/410/409 for missing/expired/damaged sessions; every stub endpoint returns 501 `NOT_IMPLEMENTED` | 2026-12-02 audit: one-column files now rejected (`TOO_FEW_COLUMNS`); a damaged stored dataset returns 409 `SESSION_CORRUPTED` on get, config and quality; API tests added for expired, damaged and missing sessions, binary and non-UTF-8 files. `pytest` 273 passed, 2 xfailed; ruff clean. Manual upload/error checks against the real backend passed 2026-12-02 (Heba). After syncing with `main` (PR #10, #12) on 2026-12-05: `pytest` 398 passed, 2 xfailed; `ruff check` clean. Merged in PR #15 (2026-12-06). |
 | T-007 | Frontend shell, routes, API client + mock mode, shared state components, chat panel | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-004, NFR-011, AC-009 | 5 | UNASSIGNED | UNASSIGNED | Every page reachable in mock mode; LLM-unavailable state shown | esbuild bundle OK; Prettier OK; `npm run lint/test/build` NOT RUN |
-| T-008 | Upload page + inspection view + delete action | A1 | NEEDS_REVIEW | MUST | T-006, T-007 | FR-001, FR-002, FR-022 | 3 | Heba | UNASSIGNED | Works against the real backend; dataset text shown as plain text; delete asks for confirmation and clears the session; an expired or deleted session is forgotten with a message | 2026-12-02 audit: delete now asks for confirmation; an expired or missing session ID is cleared with the backend message. `UploadPage.test.jsx` (9 tests); `npm test` 51 passed, lint and build passed. Manual check against the real backend passed 2026-12-02 (Heba: upload, reload, delete, error messages, plain-text `<script>`); confirmation dialog (cancel and OK), expired and deleted session messages, and one-column rejection re-checked by hand 2026-12-02 (Heba), all passed. After syncing with `main` on 2026-12-05: `npm test` 59 passed, lint and build passed. |
+| T-008 | Upload page + inspection view + delete action | A1 | COMPLETED | MUST | T-006, T-007 | FR-001, FR-002, FR-022 | 3 | Heba | UNASSIGNED | Works against the real backend; dataset text shown as plain text; delete asks for confirmation and clears the session; an expired or deleted session is forgotten with a message | 2026-12-02 audit: delete now asks for confirmation; an expired or missing session ID is cleared with the backend message. `UploadPage.test.jsx` (9 tests); `npm test` 51 passed, lint and build passed. Manual check against the real backend passed 2026-12-02 (Heba: upload, reload, delete, error messages, plain-text `<script>`); confirmation dialog (cancel and OK), expired and deleted session messages, and one-column rejection re-checked by hand 2026-12-02 (Heba), all passed. After syncing with `main` on 2026-12-05: `npm test` 59 passed, lint and build passed. Merged in PR #15 (2026-12-06). |
 | T-009 | Scripts, fixtures, CI, PR template, CODEOWNERS fallback | A6 | COMPLETED | MUST | T-001 | NFR-010 | 3 | Kefah | UNASSIGNED | `setup.py`, `dev.py`, `export_openapi.py` work on Windows/macOS/Linux; CI green | Merged through PR #5; CI and merge commit verified |
 | T-010 | First real install and full verification of M0; pin versions; commit `docs/openapi.json` and `package-lock.json` | A6 | COMPLETED | MUST | T-002..T-009 | NFR-008, NFR-010 | 3 | Kefah | UNASSIGNED | All 9 BOOTSTRAP_PROMPT success criteria pass; exact pins in requirements; CI uses `npm ci` | `.venv311` `pip check` clean, `pytest`: 110 passed, 6 xfailed; `ruff check . ../scripts` clean; `export_openapi.py` 14 paths; `npm ci --dry-run`, `npm run lint` (ESLint + Prettier w/ `endOfLine: auto`), `npm test` (26 passed), `npm run build` passed; recorded in `PROJECT_CONTEXT.md` |
-| T-011 | Session config: target, positive label, prediction moment, features, primary metric, K (`PUT /config`, Setup page) | A1 | COMPLETED | MUST | T-010 | FR-003, FR-013 | 3 | Heba | UNASSIGNED | Config saved in session.json; target validated against columns | Backend: pytest 193 passed, 4 xfailed; ruff clean. Setup page: target picked from dataset columns, positive label, confirmed features, metric, K; `SetupPage.test.jsx`; `npm test` 43 passed, lint and build passed; checked against the real backend 2026-11-30. Backend merged through PR #2, Setup page through PR #8 (2026-11-30). 2026-12-01: added optional `group_column` and `time_column` (for A2 splitting) to the config contract, validated (real column, not the target, not both; [ASSUMPTION] not in confirmed_features, to confirm with A2); `pytest` 261 passed, 2 xfailed; ruff clean. 2026-12-03 team decision: group and time columns are never combined (ARCHITECTURE D-7), as already enforced. |
-| T-012 | Quality report (`GET /quality`, Quality page) | A1 | COMPLETED | MUST | T-011 | FR-004, AC-004 | 5 | Heba | UNASSIGNED | xfail tests for single_class/tiny pass | `app/data/quality.py` + `finding_codes.py`, `assess_quality` tool on `GET /quality`; single_class/tiny xfails removed; `pytest` 193 passed, 4 xfailed; ruff clean. Quality page shows column and counts per finding, re-check; `QualityPage.test.jsx`; `npm test` 43 passed, lint and build passed; checked against the real backend 2026-11-30. Merged through PR #8 (2026-11-30). |
-| T-013 | Leakage + PII detection | A1 | NEEDS_REVIEW | MUST | T-012 | FR-005, FR-006, AC-005, AC-006 | 5 | Heba | UNASSIGNED | Leaky and PII fixture columns flagged | `app/data/leakage.py` + `pii.py` in the `GET /quality` report; T-013 xfails removed; `pytest` 246 passed, 2 xfailed; ruff clean; `npm test` 46 passed, lint and build passed; Setup leaves PII columns unticked by default; checked against the real backend 2026-11-30. AC-005 `duration` checked on a synthetic column only (UCI dataset not in repo). Committed on `heba.dev` (037211e); PR not opened yet. |
+| T-011 | Session config: target, positive label, prediction moment, features, primary metric, K (`PUT /config`, Setup page) | A1 | COMPLETED | MUST | T-010 | FR-003, FR-013 | 3 | Heba | UNASSIGNED | Config saved in session.json; target validated against columns | Backend: pytest 193 passed, 4 xfailed; ruff clean. Setup page: target picked from dataset columns, positive label, confirmed features, metric, K; `SetupPage.test.jsx`; `npm test` 43 passed, lint and build passed; checked against the real backend 2026-11-30. Backend merged through PR #2, Setup page through PR #8 (2026-11-30). 2026-12-01: added optional `group_column` and `time_column` (for A2 splitting) to the config contract, validated (real column, not the target, not both; [ASSUMPTION] not in confirmed_features, to confirm with A2); `pytest` 261 passed, 2 xfailed; ruff clean. 2026-12-03 team decision: group and time columns are never combined (ARCHITECTURE D-7), as already enforced. 2026-12-07: `GET /sessions/{id}` returns the saved setup and the Setup page starts from it; `pytest` 572 passed, `npm test` 66 passed. |
+| T-012 | Quality report (`GET /quality`, Quality page) | A1 | COMPLETED | MUST | T-011 | FR-004, AC-004 | 5 | Heba | UNASSIGNED | xfail tests for single_class/tiny pass | `app/data/quality.py` + `finding_codes.py`, `assess_quality` tool on `GET /quality`; single_class/tiny xfails removed; `pytest` 193 passed, 4 xfailed; ruff clean. Quality page shows column and counts per finding, re-check; `QualityPage.test.jsx`; `npm test` 43 passed, lint and build passed; checked against the real backend 2026-11-30. Merged through PR #8 (2026-11-30). 2026-12-07: the Quality page shows the setup used, confirms a re-check, skips columns left out of the model (except repeated IDs) and counts each severity; `pytest` 574 passed, `npm test` 68 passed. |
+| T-013 | Leakage + PII detection | A1 | NEEDS_REVIEW | MUST | T-012 | FR-005, FR-006, AC-005, AC-006 | 5 | Heba | UNASSIGNED | Leaky and PII fixture columns flagged | Merged in PR #9 (detectors). 2026-12-05/06 follow-up (in review, PR #16): measured on seeded, frozen held-out and UCI Bank Marketing columns (`docs/detection_evaluation.md`, `scripts/evaluate_detection.py`); AC-005 now passes on the real file (`duration` high risk before the call). Recall-first leakage risk levels (high/medium WARNING, low INFO, `Finding.risk`): held-out recall 44%→100% before contact, 42%→100% after; critical-case recall 100%. Personal-data review step in Setup (`personal_data_columns`). after syncing with `main` (PR #13, #15): `pytest` 556 passed, 1 xfailed; ruff clean; `npm test` 61 passed, lint and build passed; checked in the browser 2026-12-05/06. Held-out set awaits a teammate's review. |
 | T-014 | Warning acknowledgement and override recording | A1 | NOT_STARTED | MUST | T-012 | FR-007 | 2 | UNASSIGNED | UNASSIGNED | BLOCKER never overridable; overrides in experiment record and export | pytest + Vitest |
 | T-015 | Preprocessing pipeline (fit on train only) | A2 | NOT_STARTED | MUST | T-011 | FR-009 | 3 | UNASSIGNED | UNASSIGNED | Pipeline saved with model; no test-set fitting | pytest |
 | T-016 | Leakage-aware splitting | A2 | IN_PROGRESS | MUST | T-011 | FR-010, AC-012 | 3 | Azzahraa | UNASSIGNED | Group split passes xfail test; split recorded | A2 service, prepare_run_split interface, v2 provenance and A4 row-recovery tests implemented; T-016 xfail removed. Post-sync non-pinned A2 tests: 84 passed, 1 unrelated xfailed (T-030); changed-file Ruff clean. Local exact-pin installation blocked by pandas 3.1.1 download timeouts (isolated env; pins unchanged). Pending: A1 config, A3 production wiring, A4 saved-position consumption. Exact-pinned verification via GitHub CI pending. |
@@ -77,7 +75,7 @@ call (T-030/T-031).
 | T-040 | `export_wbs` script for the team's WBS Excel template | A6 | NOT_STARTED | SHOULD | T-001 | none | 2 | UNASSIGNED | UNASSIGNED | `TBD(WBS template)` | manual |
 | T-041 | Dataset download + license verification (LeadForge, UCI) | A2 | NOT_STARTED | MUST | T-001 | BRD §13 | 2 | UNASSIGNED | UNASSIGNED | Licenses verified and recorded | BRD updated |
 | T-042 | Usability check with non-technical users (research question 3) | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Report section |
-| T-043 | Capstone report | all | NOT_STARTED | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
+| T-043 | Capstone report | all | IN_PROGRESS | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Draft in `report/SIC_AI_Capstone_Project_Final_Report_DataHolics.docx`: cover page, sections 1 and 2 filled (Heba, 2026-12-06); sections 3–6 blank; yellow highlights must be updated or confirmed before submission |
 | T-044 | Slides | all | NOT_STARTED | MUST | M3 | none | 3 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
 | T-045 | Demo rehearsal | all | NOT_STARTED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Rehearsed twice |
 | T-046 | Random Forest model (`random_forest`, unscaled numeric pipeline) | A3 | NOT_STARTED | MUST | T-019 | FR-011, FR-015 | 3 | Islam | UNASSIGNED | Deterministic `RandomForestClassifier` on shared split/seed, unscaled numeric pipeline, `class_weight="balanced"`, saved artifacts | Planned for PR-5; pytest |
@@ -92,15 +90,16 @@ call (T-030/T-031).
 - KI-6: `backend/app/ml/contracts.py` is a temporary A2 adapter until T-015/T-016 merge (T-019).
 - KI-7: quality, leakage, and PII severities the BRD does not specify, and the two T-013
   thresholds, are `[ASSUMPTION]`; the team must confirm them (BRD section 8).
-- KI-8: AC-005's UCI `duration` case is tested only on a synthetic column; the UCI dataset is
-  not in the repo (T-041).
+- KI-8 (AC-005's UCI `duration` case tested only on a synthetic column): resolved by the T-013
+  follow-up on 2026-12-06. The real-file tests are skipped when the dataset is absent (CI).
 
 ## Immediate Next Steps
-1. Open and review the T-013 PR (`heba.dev`), then review open PRs #4 and #7.
+1. Review open PRs #14 (T-022) and #16 (T-013).
 2. T-014: warning acknowledgement and override recording (needs KI-4 resolved).
 3. T-015/T-016: preprocessing and leakage-aware split, then retire the T-019 adapter (KI-6).
 4. T-027 scoring, then T-030/T-031 for the first real chat tool call to close M1.
 5. Assign owners and reviewers for the remaining `UNASSIGNED` rows.
+6. T-043: write report sections 3–6 and clear the yellow highlights in sections 1–2.
 
 ## Change Log
 | Date | Change |
@@ -110,3 +109,4 @@ call (T-030/T-031).
 | 2026-11-30 | T-012 COMPLETED (quality report backend + Quality page, PR #8). |
 | 2026-11-30 | T-013 NEEDS_REVIEW (leakage + PII detection on `heba.dev`, PR pending). |
 | 2026-11-30 | Status summary, milestone (M1), known issues, and next steps refreshed. |
+| 2026-12-06 | T-043 IN_PROGRESS (report sections 1–2 drafted); status summary, milestone, known issues, and next steps refreshed. |

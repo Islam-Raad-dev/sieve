@@ -53,13 +53,20 @@ def test_clean_frame_has_no_leakage():
     assert detect_leakage(base_frame(), TARGET, BEFORE_CALL) == []
 
 
+def _warnings(findings):
+    return [f for f in findings if f.severity == Severity.WARNING]
+
+
 @pytest.mark.parametrize("name", ["clean_leads.csv", "duplicate_entities.csv", "pii_leads.csv"])
-def test_clean_fixtures_have_no_leakage(name):
-    assert detect_leakage(_fixture(name), TARGET, BEFORE_CALL) == []
+def test_clean_fixtures_have_no_high_or_medium_leakage(name):
+    findings = detect_leakage(_fixture(name), TARGET, BEFORE_CALL)
+    assert _warnings(findings) == []
+    # Recall first: uncertain names stay listed for review as low-risk INFO, never dropped.
+    assert all(f.risk == "low" and f.severity == Severity.INFO for f in findings)
 
 
 def test_leaky_fixture_columns_are_strong_predictors():
-    found = _by_column(detect_leakage(_fixture("leaky_leads.csv"), TARGET, BEFORE_CALL))
+    found = _by_column(_warnings(detect_leakage(_fixture("leaky_leads.csv"), TARGET, BEFORE_CALL)))
     assert found == {
         "converted_flag_copy": codes.LEAKAGE_STRONG_PREDICTOR,
         "deal_stage": codes.LEAKAGE_STRONG_PREDICTOR,
@@ -143,13 +150,14 @@ def test_non_binary_target_still_checks_names():
     }
 
 
-def test_leakage_findings_are_warnings_with_stable_ids():
+def test_leakage_severity_follows_risk_and_ids_are_stable():
     df = _fixture("leaky_leads.csv")
     first = detect_leakage(df, TARGET, BEFORE_CALL)
     second = detect_leakage(df.copy(), TARGET, BEFORE_CALL)
     assert [f.id for f in first] == [f.id for f in second]
     for f in first:
-        assert f.severity == Severity.WARNING
+        assert f.risk in {"high", "medium", "low"}
+        assert f.severity == (Severity.INFO if f.risk == "low" else Severity.WARNING)
         assert f.id == f"{f.code}:{f.column}"
         assert set(f.details) <= codes.DETAIL_KEYS
 
@@ -182,6 +190,9 @@ def test_leakage_does_not_modify_input():
         ("Notes", "free_text"),
         ("industry", None),
         ("lead_id", None),
+        ("owner", "person_name"),
+        ("sales_rep", "person_name"),
+        ("assignee", "person_name"),
     ],
 )
 def test_kind_from_name(column, kind):
@@ -220,10 +231,21 @@ def test_pii_found_by_values_under_a_neutral_name():
 
 def test_value_share_below_threshold_is_not_flagged():
     df = base_frame()
-    share = int(ROWS * T.pii_value_match_fraction) - 1
-    df["ref_code"] = ["zq.person@example.org"] * share + ["zq_ok"] * (ROWS - share)
+    phones = int(ROWS * T.pii_value_match_fraction) - 1
+    df["ref_code"] = ["+44 20 7946 0000"] * phones + ["zq_ok"] * (ROWS - phones)
+    emails = T.pii_email_min_count - 1
+    df["misc"] = ["zq.person@example.org"] * emails + ["zq_ok"] * (ROWS - emails)
     df["company_size"] = ["201-1000", "11-50", "1-10", "51-200"] * (ROWS // 4)
     assert detect_pii(df) == []
+
+
+def test_a_few_emails_are_enough():
+    df = base_frame()
+    share = max(T.pii_email_min_count, int(ROWS * T.pii_email_match_fraction))
+    df["misc"] = ["zq.person@example.org"] * share + ["zq_ok"] * (ROWS - share)
+    found = {f.column: f for f in detect_pii(df)}
+    assert set(found) == {"misc"}
+    assert "email" in found["misc"].message
 
 
 def _string_cells(df: pd.DataFrame) -> set[str]:
@@ -245,3 +267,108 @@ def test_no_cell_value_in_serialized_findings(name):
     text = json.dumps([f.model_dump(mode="json") for f in findings])
     assert not {cell for cell in _string_cells(df) if cell in text}
     assert "example.com" not in text
+
+
+# --- risk levels (recall first) --------------------------------------------------------
+OLD_NAME_WORDS = [
+    "stage",
+    "status",
+    "won",
+    "lost",
+    "closed",
+    "close",
+    "outcome",
+    "result",
+    "opportunity",
+    "opp",
+    "deal",
+    "contract",
+    "signed",
+    "churn",
+    "churned",
+    "revenue",
+    "acv",
+    "invoice",
+    "invoiced",
+    "payment",
+    "paid",
+    "renewal",
+]
+OLD_CONTACT_WORDS = [
+    "duration",
+    "call",
+    "calls",
+    "called",
+    "contact",
+    "contacts",
+    "contacted",
+    "meeting",
+    "meetings",
+    "demo",
+    "demos",
+]
+
+
+@pytest.mark.parametrize("word", OLD_NAME_WORDS + OLD_CONTACT_WORDS)
+def test_every_word_that_flagged_before_still_flags(word):
+    df = base_frame()
+    df[f"zq_{word}"] = np.random.default_rng(5).choice(["zq_a", "zq_b"], ROWS)  # no signal
+    found = {f.column for f in detect_leakage(df, TARGET, "before contacting the client")}
+    assert f"zq_{word}" in found
+
+
+def _risk(df, column, moment=BEFORE_CALL):
+    found = {f.column: f for f in detect_leakage(df, TARGET, moment)}
+    return found[column].risk if column in found else None
+
+
+def test_fill_pattern_is_caught():
+    df = base_frame()
+    rng = np.random.default_rng(6)
+    filled = rng.random(ROWS) < np.where(df[TARGET] == 1, 0.9, 0.1)
+    df["zq_field"] = np.where(filled, rng.integers(1, 100, ROWS), np.nan)
+    finding = next(f for f in detect_leakage(df, TARGET, BEFORE_CALL) if f.column == "zq_field")
+    assert (finding.code, finding.risk) == (codes.LEAKAGE_FILL_PATTERN, "high")
+    assert finding.details == {"threshold": T.leakage_fill_pattern_high_auc}
+
+
+def test_unusually_strong_neutral_column_is_medium():
+    df = base_frame()
+    df["zq_score"] = np.random.default_rng(7).normal(0, 1, ROWS) + 1.8 * df[TARGET]
+    finding = next(f for f in detect_leakage(df, TARGET, BEFORE_CALL) if f.column == "zq_score")
+    assert (finding.code, finding.risk) == (codes.LEAKAGE_UNUSUALLY_STRONG, "medium")
+
+
+@pytest.mark.parametrize(
+    ("column", "before", "after"),
+    [
+        ("lead_status", "high", "high"),
+        ("employment_status", "low", "low"),
+        ("customer_tier", "medium", "medium"),
+        ("annual_revenue", "low", "low"),
+        ("deal_revenue", "medium", "medium"),
+        ("updated_at", "medium", "medium"),
+        ("last_activity_date", "medium", "medium"),
+        ("num_contacts", "high", None),
+        ("contact_role", "low", None),
+        ("num_followups", "medium", None),
+        ("demo_requested", "low", None),
+        ("signup_month", "low", None),
+        ("days_since_first_touch", "low", None),
+        ("industry_code", None, None),
+    ],
+)
+def test_risk_by_name(column, before, after):
+    df = base_frame()
+    df[column] = np.random.default_rng(8).choice(["zq_a", "zq_b", "zq_c"], ROWS)  # no signal
+    assert _risk(df, column, "before contacting the client") == before
+    assert _risk(df, column, "after the first sales call") == after
+
+
+def test_numeric_campaign_count_is_medium_before_contact_only():
+    df = base_frame()
+    df["campaign"] = np.random.default_rng(9).integers(1, 6, ROWS)
+    df["campaign_name"] = np.random.default_rng(9).choice(["zq_spring", "zq_ads"], ROWS)
+    assert _risk(df, "campaign", "before contacting the client") == "medium"
+    assert _risk(df, "campaign_name", "before contacting the client") is None
+    assert _risk(df, "campaign", "after the first sales call") is None

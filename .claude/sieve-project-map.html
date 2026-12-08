@@ -1,0 +1,1110 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sieve Project Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Schibsted+Grotesk:wght@600;700;800&display=swap">
+<style>
+/* Layout: progress first, then six tabs. The flowchart runs in three rows so it fits the page; details open in a drawer beside it. */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #142029; --muted: #5d6a77; --line: #d2d9e1; --edge: #6d7a87; --hover: #eef4f6;
+  --accent: #0d6977; --accent-soft: #dff0f2; --on-accent: #ffffff;
+  --done: #1c7a4a; --review: #2b5cb0; --progress: #a86400; --todo: #63707d; --stop: #b8281f;
+  --mentor: #c0281f; --change: #b06a00; --suggest: #6a4dba;
+  --band1: #e4eff7; --band2: #e9eef9; --band3: #f6ece3; --band4: #eaf3ea; --band5: #f2eaf6;
+  --a1: #2f6fb0; --a2: #b0612f; --a3: #2f8a4f; --a4: #8a3fa6; --a5: #0d6977; --a6: #6b6f78;
+  --display: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d1318; --surface: #151e26; --ink: #e4ebf1; --muted: #97a5b2; --line: #2b3843; --edge: #8a98a5; --hover: #1c2a34;
+  --accent: #55b8c5; --accent-soft: #143238; --on-accent: #0d1318;
+  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #9aa7b3; --stop: #ff7064;
+  --mentor: #ff7064; --change: #f2a945; --suggest: #b39cff;
+  --band1: #142330; --band2: #161f33; --band3: #2a1f17; --band4: #15281b; --band5: #241a2b;
+  --a1: #6fa6e0; --a2: #e0955f; --a3: #5fc283; --a4: #c486dc; --a5: #55b8c5; --a6: #a3a8b2;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0d1318; --surface: #151e26; --ink: #e4ebf1; --muted: #97a5b2; --line: #2b3843; --edge: #8a98a5; --hover: #1c2a34;
+  --accent: #55b8c5; --accent-soft: #143238; --on-accent: #0d1318;
+  --done: #4fc58c; --review: #86a9ff; --progress: #f2a945; --todo: #9aa7b3; --stop: #ff7064;
+  --mentor: #ff7064; --change: #f2a945; --suggest: #b39cff;
+  --band1: #142330; --band2: #161f33; --band3: #2a1f17; --band4: #15281b; --band5: #241a2b;
+  --a1: #6fa6e0; --a2: #e0955f; --a3: #5fc283; --a4: #c486dc; --a5: #55b8c5; --a6: #a3a8b2;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(26px, 4vw, 36px); }
+h2 { font-size: 20px; }
+h3 { font-size: 16px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+button { font: inherit; color: inherit; }
+button:focus-visible, .node:focus-visible, .comp:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+header .t { display: grid; gap: 4px; }
+.eyebrow { font: 600 12px/1 var(--body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+.strip { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; align-items: center; }
+.strip b { font-family: var(--display); font-size: 17px; font-variant-numeric: tabular-nums; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { background: none; border: 0; padding: 10px 14px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pill { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.pill[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pill .sw { width: 10px; height: 10px; border-radius: 50%; }
+.sep { width: 1px; height: 22px; background: var(--line); }
+.hint { font-size: 13px; color: var(--muted); }
+
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; overflow-y: hidden; cursor: grab; touch-action: pan-x pan-y; }
+.chart.dragging { cursor: grabbing; user-select: none; }
+.chart svg { display: block; }
+.phasenav { display: flex; flex-wrap: wrap; gap: 6px; }
+.phasenav button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+.phasenav button .a { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: 4px; }
+
+/* svg styles */
+.band { stroke: none; }
+.bandlabel { font: 700 13px var(--display); fill: var(--ink); }
+.bandsub { font: 600 11px var(--mono); fill: var(--muted); }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.6; }
+.edge.dotted { stroke-dasharray: 2 5; stroke-linecap: round; stroke-width: 2; stroke: var(--a5); }
+.edge.cloudlink { stroke: var(--a5); stroke-dasharray: 7 5; }
+.arrowhead { fill: var(--edge); }
+.elabel { font: 600 11px var(--body); fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.node { cursor: pointer; }
+.shape { fill: var(--surface); stroke: var(--muted); stroke-width: 1.6; }
+.node:hover .shape { fill: var(--hover); }
+.st-done .shape { stroke: var(--done); stroke-width: 2.6; }
+.st-review .shape { stroke: var(--review); stroke-width: 2.6; }
+.st-progress .shape { stroke: var(--progress); stroke-width: 2.6; }
+.st-todo .shape { stroke: var(--todo); stroke-width: 2.2; stroke-dasharray: 7 4; }
+.st-none .shape { stroke: var(--muted); }
+.node.selected .shape { stroke-width: 4; fill: var(--accent-soft); }
+.inner { fill: none; stroke: inherit; }
+.nlabel { font: 600 12.5px var(--body); fill: var(--ink); text-anchor: middle; pointer-events: none; }
+.ntask { font: 600 10.5px var(--mono); fill: var(--muted); text-anchor: middle; pointer-events: none; }
+.badge { display: none; pointer-events: none; }
+.badge text { font: 700 11px var(--body); fill: var(--on-accent); text-anchor: middle; }
+.badge.c circle { fill: var(--change); }
+.show-change .badge.c { display: inline; }
+.stop { display: none; }
+.show-stop .stop { display: inline; }
+.stop line { stroke: var(--stop); stroke-width: 3; stroke-dasharray: 10 6; }
+.stop rect { fill: var(--stop); }
+.stop text { font: 700 12px var(--body); fill: var(--on-accent); letter-spacing: 0.05em; }
+.boundary { stroke: var(--a5); stroke-width: 1.5; stroke-dasharray: 4 6; fill: none; }
+.blabel { font: 600 11px var(--mono); fill: var(--a5); }
+.legend-svg .shape { stroke: var(--muted); }
+.legend-svg text { font: 500 11.5px var(--body); fill: var(--muted); text-anchor: middle; }
+
+/* detail panel */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: grid; gap: 12px; min-height: 150px; }
+.panel .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font: 600 11.5px/1 var(--body); text-transform: uppercase; letter-spacing: 0.04em; padding: 5px 8px; border-radius: 999px; border: 1.5px solid currentColor; }
+.chip.done { color: var(--done); } .chip.review { color: var(--review); } .chip.progress { color: var(--progress); } .chip.todo { color: var(--todo); } .chip.none { color: var(--muted); }
+.area { font: 600 12px/1 var(--mono); padding: 5px 7px; border-radius: 6px; color: var(--on-accent); }
+.reveal { display: flex; flex-wrap: wrap; gap: 8px; }
+.reveal button { border-radius: 8px; padding: 7px 11px; font-size: 13px; font-weight: 600; cursor: pointer; background: var(--surface); border: 1.5px solid var(--line); }
+.reveal button.m { border-color: var(--mentor); color: var(--mentor); }
+.reveal button.c { border-color: var(--change); color: var(--change); }
+.reveal button.s { border-color: var(--suggest); color: var(--suggest); }
+.reveal button[aria-expanded="true"].m { background: var(--mentor); color: var(--on-accent); }
+.reveal button[aria-expanded="true"].c { background: var(--change); color: var(--on-accent); }
+.reveal button[aria-expanded="true"].s { background: var(--suggest); color: var(--on-accent); }
+.box { border-left: 4px solid var(--line); padding: 6px 12px; font-size: 14px; max-width: 80ch; }
+.box.m { border-color: var(--mentor); } .box.c { border-color: var(--change); } .box.s { border-color: var(--suggest); }
+.box ul { margin: 4px 0 0; padding-left: 18px; }
+.overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.ov { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 2px; }
+.ov b { font: 700 24px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.ov.stop { border-color: var(--stop); }
+.ov.stop b { color: var(--stop); font-size: 18px; }
+
+/* views */
+.view[hidden] { display: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card svg { width: 100%; height: auto; display: block; }
+.card .cap { font-size: 14px; }
+.card .reveal button { padding: 5px 9px; font-size: 12.5px; }
+.cardhead { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tag { font: 700 11px var(--mono); color: var(--mentor); white-space: nowrap; }
+.tag.d { color: var(--accent); }
+/* concept svg text */
+.cv text { font: 500 11px var(--body); fill: var(--ink); }
+.cv .sm { font-size: 10px; fill: var(--muted); }
+.cv .b { font-weight: 700; }
+.cv .ax { stroke: var(--line); stroke-width: 1; }
+.cv .pos { fill: var(--accent); } .cv .neg { fill: var(--line); }
+.cv .tr { fill: var(--a1); } .cv .va { fill: var(--a3); } .cv .te { fill: var(--a4); }
+.cv .bad { fill: var(--stop); } .cv .ok { fill: var(--done); }
+.cv .curve { fill: none; stroke: var(--change); stroke-width: 2.5; }
+.cv .diag { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.cv .good { fill: none; stroke: var(--done); stroke-width: 2.5; }
+.cv .frame { fill: none; stroke: var(--line); stroke-width: 1.2; }
+.cv .cell { stroke: var(--surface); stroke-width: 2; }
+.cv .arrow { stroke: var(--edge); stroke-width: 1.6; fill: none; }
+.cv .zone { fill: var(--accent-soft); stroke: var(--a5); stroke-dasharray: 4 4; }
+.cv .cloudz { fill: var(--suggest); opacity: .18; }
+
+details.dec { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; }
+details.dec + details.dec { margin-top: 8px; }
+details.dec summary { cursor: pointer; padding: 13px 0; display: flex; gap: 12px; align-items: baseline; list-style: none; }
+details.dec summary::-webkit-details-marker { display: none; }
+details.dec summary::before { content: "+"; font: 700 16px var(--mono); color: var(--accent); width: 12px; }
+details.dec[open] summary::before { content: "−"; }
+details.dec .id { font: 700 13px var(--mono); color: var(--accent); }
+details.dec .owner { margin-left: auto; white-space: nowrap; }
+details.dec .body { padding: 0 0 14px 24px; display: grid; gap: 6px; font-size: 14px; max-width: 85ch; }
+@media (max-width: 640px) { details.dec summary { flex-wrap: wrap; } details.dec .owner { margin-left: 24px; } }
+/* team + comments */
+.sect { display: grid; gap: 10px; min-width: 0; }
+.people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .people { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .people { grid-template-columns: minmax(0, 1fr); } }
+.person { text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; align-content: start; cursor: pointer; }
+.person:hover { background: var(--hover); }
+.person[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.person .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.person .nm { font: 600 17px/1.2 var(--display); }
+.person .duty, .person .last { font-size: 13px; color: var(--muted); }
+.person .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; font-weight: 600; }
+.ready { color: var(--done); } .wait { color: var(--stop); }
+.bar { display: flex; gap: 2px; height: 12px; }
+.bar i { min-width: 4px; border-radius: 2px; }
+.bg-done { background: var(--done); } .bg-review { background: var(--review); } .bg-progress { background: var(--progress); } .bg-todo { background: var(--todo); opacity: .45; }
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .board { grid-template-columns: minmax(0, 1fr); } }
+.col { display: grid; gap: 8px; align-content: start; }
+.col h3 { border-bottom: 3px solid; padding-bottom: 6px; }
+details.task { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+details.task summary { cursor: pointer; list-style: none; display: grid; gap: 3px; }
+details.task summary::-webkit-details-marker { display: none; }
+details.task summary .id { font: 600 12px var(--mono); color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+details.task summary .id::after { content: "+"; } details.task[open] summary .id::after { content: "−"; }
+details.task .flag { font-size: 12.5px; font-weight: 600; }
+details.task p { margin-top: 8px; color: var(--muted); }
+summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.deps { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+@media (max-width: 900px) { .deps { grid-template-columns: minmax(0, 1fr); } }
+.deps svg { width: 100%; height: auto; display: block; }
+.dep path { fill: none; stroke: var(--edge); stroke-width: 2; }
+.dep .num circle { fill: var(--surface); stroke: var(--edge); stroke-width: 1.5; }
+.dep .num text { font: 700 12px var(--body); fill: var(--ink); text-anchor: middle; }
+.dep.on path { stroke: var(--stop); stroke-width: 3; } .dep.on .num circle { stroke: var(--stop); }
+.dep.off { opacity: .15; }
+.pnode { cursor: pointer; } .pnode text { text-anchor: middle; font: 600 15px var(--display); fill: var(--on-accent); pointer-events: none; }
+.pnode text.s { font: 500 11px var(--body); }
+.pnode.sel rect { stroke: var(--ink); stroke-width: 4; }
+.pnode:focus-visible { outline: 3px solid var(--accent); }
+.dlist { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
+.dlist li { border-top: 1px solid var(--line); padding-top: 8px; }
+.cmt { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 12px; }
+.cmt .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cmt .own { margin-left: auto; font-size: 13px; color: var(--muted); }
+.cmt .q { max-width: 85ch; } .cmt .ar { color: var(--muted); font-size: 14px; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 700px) { .two { grid-template-columns: minmax(0, 1fr); } .cmt .own { margin-left: 0; } }
+.two h4 { margin: 0 0 4px; font-size: 13px; } .two ul { margin: 0; padding-left: 18px; font-size: 14px; display: grid; gap: 4px; }
+.clist { display: grid; gap: 10px; }
+footer { font-size: 12.5px; color: var(--muted); }
+
+/* ---- presentation layer ---- */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: end; gap: 12px 40px; }
+h1 { letter-spacing: -0.02em; } h2 { font-size: 21px; }
+.eyebrow { text-transform: none; letter-spacing: 0; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.strip { display: grid; gap: 8px; }
+.strip .bar { height: 14px; }
+.strip .nums { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; align-items: baseline; }
+.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); scrollbar-width: none; }
+.tabs button { padding: 12px 14px; } .tabs button:hover { color: var(--ink); }
+.lead { font-size: 16px; color: var(--muted); max-width: 75ch; }
+.chip { text-transform: none; letter-spacing: 0; font-size: 12.5px; border: 0; padding: 6px 10px; background: color-mix(in srgb, currentColor 13%, transparent); white-space: nowrap; }
+.now { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.now .ov { border: 0; border-radius: 0; padding: 16px 18px; gap: 4px; align-content: start; font-size: 14px; }
+.now .ov + .ov { border-left: 1px solid var(--line); }
+.now .ov b, .now .ov.stop b { font-size: 16.5px; }
+.ov b { font-size: 18px; }
+.flowbar { justify-content: space-between; gap: 10px 20px; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key i { width: 20px; height: 14px; border-radius: 3px; border: 2.5px solid; }
+.key .todo { border-style: dashed; }
+.chart svg { width: 100%; min-width: 1040px; height: auto; }
+.chart.fit svg { min-width: 0; }
+@media (min-width: 1074px) { #t-fit, .small { display: none; } .chart { cursor: default; } }
+.st-done .shape { fill: color-mix(in srgb, var(--done) 11%, var(--surface)); }
+.st-review .shape { fill: color-mix(in srgb, var(--review) 11%, var(--surface)); }
+.st-progress .shape { fill: color-mix(in srgb, var(--progress) 12%, var(--surface)); }
+.node:hover .shape { fill: var(--accent-soft); }
+.node.selected .shape { fill: var(--accent-soft); stroke: var(--accent); }
+.bandlabel { font-size: 15px; }
+details.more { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+details.more summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+details.more svg { margin-top: 10px; }
+.drawer { position: fixed; z-index: 20; top: 0; bottom: 0; right: 0; width: min(400px, 100%); background: var(--surface); border-left: 1px solid var(--line); box-shadow: 0 0 40px rgb(0 0 0 / .22); overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(22px, env(safe-area-inset-right, 0px)) calc(22px + env(safe-area-inset-bottom, 0px)) max(22px, env(safe-area-inset-left, 0px)); }
+.drawer.left { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); }
+.drawer .panel { border: 0; border-radius: 0; padding: 0; background: none; }
+.drawer .x { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+@media (max-width: 700px) { .drawer, .drawer.left { top: auto; left: 0; right: 0; width: 100%; max-height: 60%; border: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; padding-top: 14px; } }
+/* team */
+.person { padding: 16px 18px; gap: 10px; }
+.person .nm { font-size: 19px; }
+.person .facts > span { padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, currentColor 11%, transparent); }
+.person .last { border-top: 1px solid var(--line); padding-top: 10px; }
+.pinfo { background: var(--accent-soft); border-radius: 10px; padding: 14px 18px; display: flex; gap: 12px 20px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.pinfo p { flex: 1 1 320px; max-width: 85ch; } .pinfo div { display: flex; gap: 8px; flex-wrap: wrap; }
+.dlist { gap: 0; } .dlist li { padding: 0; } .dlist li.empty { padding: 12px 0; }
+.dlist summary { cursor: pointer; padding: 11px 0; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; list-style: none; }
+.dlist summary::-webkit-details-marker { display: none; }
+.dlist summary span:last-child { font-weight: 500; color: var(--muted); white-space: nowrap; }
+.dlist summary span:last-child::after { content: " +"; } .dlist details[open] summary span:last-child::after { content: " −"; }
+.dlist p { padding: 0 0 10px; color: var(--muted); }
+.who { font: 600 12px/1 var(--body); display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.who i { width: 9px; height: 9px; border-radius: 3px; }
+details.task:hover { border-color: var(--muted); }
+details.task summary > .ttl { font-weight: 500; }
+.col .pill { justify-self: start; }
+/* comments */
+.ask { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.ask p { max-width: 80ch; } .ask h4 { margin: 0; font-size: 13.5px; color: var(--accent); }
+.meas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.meas li { background: var(--bg); border-radius: 8px; padding: 12px 14px; } .meas b { display: block; font-size: 15px; }
+details.cmt { display: block; padding: 0; }
+details.cmt summary { cursor: pointer; list-style: none; padding: 16px 20px; } details.cmt summary::-webkit-details-marker { display: none; }
+details.cmt summary:hover { background: var(--hover); border-radius: 12px; }
+details.cmt .inside { padding: 0 20px 18px; display: grid; gap: 14px; }
+details.cmt .own::after { content: "+"; display: inline-block; width: 22px; text-align: right; font: 700 16px var(--mono); color: var(--accent); } details.cmt[open] .own::after { content: "−"; }
+.cmt .q { color: var(--muted); }
+.two > div { border-top: 3px solid var(--done); padding-top: 10px; } .two > div + div { border-top-color: var(--progress); }
+.two h4 { font-size: 14px; } .two .wait { color: var(--progress); }
+/* decisions */
+#decs { display: grid; gap: 22px; } details.dec + details.dec { margin-top: 0; }
+details.dec summary { align-items: center; font-weight: 500; }
+@media (max-width: 900px) { .now { grid-template-columns: repeat(2, minmax(0, 1fr)); } .now .ov:nth-child(3) { border-left: 0; } .now .ov:nth-child(n+3) { border-top: 1px solid var(--line); } }
+@media (max-width: 700px) { header { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .now { grid-template-columns: minmax(0, 1fr); } .now .ov + .ov { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="t">
+      <span class="eyebrow">DataHolics team · status on 6 Dec 2026</span>
+      <h1>Sieve project map</h1>
+    </div>
+    <div class="strip" id="strip" role="group" aria-label="Backlog status"></div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-flow" aria-selected="true" aria-controls="v-flow">Workflow</button>
+    <button type="button" role="tab" id="tab-team" aria-selected="false" aria-controls="v-team">Team</button>
+    <button type="button" role="tab" id="tab-mentor" aria-selected="false" aria-controls="v-mentor">Comments</button>
+    <button type="button" role="tab" id="tab-arch" aria-selected="false" aria-controls="v-arch">Architecture</button>
+    <button type="button" role="tab" id="tab-concepts" aria-selected="false" aria-controls="v-concepts">Concepts</button>
+    <button type="button" role="tab" id="tab-dec" aria-selected="false" aria-controls="v-dec">Decisions</button>
+  </div>
+
+  <!-- WORKFLOW -->
+  <section class="view" id="v-flow" role="tabpanel" aria-labelledby="tab-flow" style="display:grid;gap:26px">
+    <div class="sect"><h2>Where the project stands</h2><div id="panel"></div></div>
+    <div class="sect">
+      <h2>How Sieve works, step by step</h2>
+      <p class="lead">Follow the arrows from a CSV of past leads to a ranked list. Click any step for details.</p>
+      <div class="toolbar flowbar">
+        <div class="key" aria-label="Status colors"><span><i class="done" style="border-color:var(--done)"></i>Done</span><span><i style="border-color:var(--review)"></i>In review</span><span><i style="border-color:var(--progress)"></i>In progress</span><span><i class="todo" style="border-color:var(--todo)"></i>Not started</span></div>
+        <div class="toolbar">
+          <button type="button" class="pill" id="t-stop" aria-pressed="true"><span class="sw" style="background:var(--stop)"></span>Where we stop</button>
+          <button type="button" class="pill" id="t-change" aria-pressed="false"><span class="sw" style="background:var(--change)"></span>Changes</button>
+          <button type="button" class="pill" id="t-fit" aria-pressed="false">Fit whole chart</button>
+        </div>
+      </div>
+      <nav class="phasenav" aria-label="Jump to phase" id="phasenav"></nav>
+      <span class="hint small">Swipe sideways to see the rest of the chart.</span>
+      <div class="chart" id="chart"><svg id="flow" role="group" aria-label="Sieve workflow flowchart"></svg></div>
+      <details class="more"><summary>What the shapes mean</summary><svg class="legend-svg" id="legend" role="img" aria-label="Flowchart shape key" style="width:100%;max-width:980px;height:auto"></svg></details>
+    </div>
+  </section>
+
+  <!-- TEAM -->
+  <section class="view" id="v-team" role="tabpanel" aria-labelledby="tab-team" hidden style="gap:30px">
+    <div class="sect">
+      <h2>Who is doing what</h2><p class="lead">Click a person to see their tasks and what they are waiting for.</p>
+      <div class="people" id="people"></div>
+      <div class="pinfo" id="pinfo" aria-live="polite" hidden><p id="boardnote"></p><div><button type="button" class="pill" id="t-jump">See tasks</button><button type="button" class="pill" id="t-all">Show everyone</button></div></div>
+      <p class="hint" id="teamnote"></p>
+    </div>
+    <div class="sect"><h2>Who is waiting for whom</h2><p class="lead" id="depsum"></p>
+      <div class="deps"><svg id="depsvg" viewBox="0 0 640 400" role="group" aria-label="Arrows point from the person waiting to the person they need"></svg><div class="sect"><h3 id="dephead"></h3><ul class="dlist" id="deplist"></ul></div></div>
+      <p class="hint">Each arrow goes from the person waiting to the person they need. The number counts the things they need. Waiting on your own earlier task is not counted.</p>
+    </div>
+    <div class="sect"><h2 id="boardhead"></h2><div class="board" id="board"></div></div>
+  </section>
+
+  <!-- COMMENTS -->
+  <section class="view" id="v-mentor" role="tabpanel" aria-labelledby="tab-mentor" hidden style="gap:30px">
+    <div class="sect"><h2>From the 5 Dec meeting</h2>
+      <article class="ask"><h3>Calibration with little data (Azzahraa)</h3>
+        <p>If a file is too small to calibrate, do we tell the user it is their responsibility, or should Sieve follow a set rule for each data size?</p>
+        <h4>Current status</h4>
+        <ul class="meas"><li><b>Today, in PR #14</b>Under 1,000 calibration rows only Platt is tried; if it does not help, scores are shown as a ranking, not as probabilities.</li>
+        <li><b>Planned (T-047)</b>Block training when any part has under 20 leads of either class.</li></ul></article>
+      <article class="ask"><h3>Evaluating the agent</h3>
+        <p>Which measures, and how many test questions? Islam's proposal is below.</p>
+        <h4>Current status</h4>
+        <p>From the team chat, not agreed yet. About 30 fixed questions, each with the right tool and inputs written down first.</p>
+        <h4>Core: three measures</h4>
+        <ol class="meas"><li><b>1. Right tool</b>How often the agent picks the right tool and inputs, and whether calls that are not allowed are rejected.</li>
+        <li><b>2. True numbers</b>Every number in an answer must match the tool's output. Target: no invented numbers.</li>
+        <li><b>3. Privacy</b>Log everything sent to the LLM, with personal data planted in the file. Target: no raw rows and no personal data sent.</li></ol>
+        <h4>If there is time</h4>
+        <ul class="meas"><li><b>Hard questions</b>Refuses questions outside the data, never claims a cause, and ignores instructions hidden in the CSV.</li>
+        <li><b>Stability and failure</b>Same tool when a question is repeated, response time, and what happens when a tool or the LLM fails.</li></ul></article>
+    </div>
+    <div class="sect"><h2>Earlier comments from Mrad</h2><p class="lead">What was asked, what is done, and what is left. Filter by status.</p><div class="toolbar" id="cfilter"></div></div>
+    <div class="sect"><h3>From the 3 Dec meeting</h3><div class="clist" id="c-meet"></div></div>
+    <div class="sect"><h3>Written comments on the Action Plan</h3><div class="clist" id="c-plan"></div></div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section class="view" id="v-arch" role="tabpanel" aria-labelledby="tab-arch" hidden style="gap:12px">
+    <div class="sect"><h2>How the parts of the app connect</h2><p class="lead">Click a part for details.</p></div>
+    <div class="panel" id="archpanel" style="min-height:0"></div>
+    <div class="chart" id="archchart"><svg id="arch" role="group" aria-label="Sieve architecture diagram"></svg></div>
+  </section>
+
+  <!-- CONCEPTS -->
+  <section class="view" id="v-concepts" role="tabpanel" aria-labelledby="tab-concepts" hidden>
+    <div class="sect" style="margin-bottom:14px"><h2>The ideas behind Sieve</h2><p class="lead">One picture for each idea the team or Mrad raised.</p></div>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <!-- DECISIONS -->
+  <section class="view" id="v-dec" role="tabpanel" aria-labelledby="tab-dec" hidden>
+    <div id="decs"></div>
+  </section>
+
+  <aside class="drawer" id="drawer" role="dialog" aria-label="Details" hidden><div class="x"><button type="button" class="pill" id="drawerx">Close</button></div><div class="panel" id="drawerbody"></div></aside>
+
+  <footer>Sources, checked 6 Dec 2026: TASKS.md on main and on every team branch, the code on main, pull requests #1 to #16, and the 3 Dec meeting notes. Tests on heba.dev, which includes all of main: 556 backend and 61 frontend passed, with 1 known gap (T-030). Suggestions are proposals, not decisions.</footer>
+</div>
+
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  /* ---------- standard flowchart shapes ---------- */
+  var SHAPES = {
+    process: function (g, x, y, w, h) { el('rect', { x: x, y: y, width: w, height: h, rx: 4, class: 'shape' }, g); },
+    predefined: function (g, x, y, w, h) {
+      el('rect', { x: x, y: y, width: w, height: h, rx: 2, class: 'shape' }, g);
+      el('line', { x1: x + 11, y1: y, x2: x + 11, y2: y + h, class: 'shape' }, g);
+      el('line', { x1: x + w - 11, y1: y, x2: x + w - 11, y2: y + h, class: 'shape' }, g);
+    },
+    decision: function (g, x, y, w, h) { el('polygon', { points: [x + w / 2, y, x + w, y + h / 2, x + w / 2, y + h, x, y + h / 2].join(' '), class: 'shape' }, g); },
+    data: function (g, x, y, w, h) { el('polygon', { points: [x + 16, y, x + w, y, x + w - 16, y + h, x, y + h].join(' '), class: 'shape' }, g); },
+    manualInput: function (g, x, y, w, h) { el('polygon', { points: [x, y + 16, x + w, y, x + w, y + h, x, y + h].join(' '), class: 'shape' }, g); },
+    manualOp: function (g, x, y, w, h) { el('polygon', { points: [x, y, x + w, y, x + w - 16, y + h, x + 16, y + h].join(' '), class: 'shape' }, g); },
+    terminator: function (g, x, y, w, h) { el('rect', { x: x, y: y, width: w, height: h, rx: h / 2, class: 'shape' }, g); },
+    database: function (g, x, y, w, h) {
+      var e = 10;
+      el('path', { d: 'M' + x + ',' + (y + e) + ' A' + w / 2 + ',' + e + ' 0 0 0 ' + (x + w) + ',' + (y + e) + ' V' + (y + h - e) + ' A' + w / 2 + ',' + e + ' 0 0 1 ' + x + ',' + (y + h - e) + ' Z', class: 'shape' }, g);
+      el('ellipse', { cx: x + w / 2, cy: y + e, rx: w / 2, ry: e, class: 'shape' }, g);
+    },
+    document: function (g, x, y, w, h) {
+      el('path', { d: 'M' + x + ',' + y + ' H' + (x + w) + ' V' + (y + h - 8) + ' C' + (x + w * 0.72) + ',' + (y + h - 24) + ' ' + (x + w * 0.3) + ',' + (y + h + 10) + ' ' + x + ',' + (y + h - 6) + ' Z', class: 'shape' }, g);
+    },
+    cloud: function (g, x, y, w, h) {
+      var P = function (a, b) { return (x + w * a) + ',' + (y + h * b); };
+      el('path', { d: 'M' + P(0.2, 0.92) + ' A' + w * 0.17 + ',' + h * 0.26 + ' 0 0 1 ' + P(0.16, 0.44) + ' A' + w * 0.2 + ',' + h * 0.34 + ' 0 0 1 ' + P(0.5, 0.16) + ' A' + w * 0.2 + ',' + h * 0.32 + ' 0 0 1 ' + P(0.84, 0.4) + ' A' + w * 0.17 + ',' + h * 0.27 + ' 0 0 1 ' + P(0.8, 0.92) + ' Z', class: 'shape' }, g);
+    },
+    actor: function (g, x, y, w, h) {
+      var cx = x + w / 2;
+      el('circle', { cx: cx, cy: y + 12, r: 11, class: 'shape' }, g);
+      el('path', { d: 'M' + cx + ',' + (y + 23) + ' V' + (y + h - 24) + ' M' + (cx - 20) + ',' + (y + 38) + ' H' + (cx + 20) + ' M' + cx + ',' + (y + h - 24) + ' L' + (cx - 16) + ',' + (y + h) + ' M' + cx + ',' + (y + h - 24) + ' L' + (cx + 16) + ',' + (y + h), class: 'shape', fill: 'none' }, g);
+    }
+  };
+  var SIZE = {
+    process: [140, 62], predefined: [150, 64], decision: [138, 96], data: [146, 58], manualInput: [140, 66],
+    manualOp: [146, 60], terminator: [150, 46], database: [126, 78], document: [150, 66], cloud: [170, 96], actor: [60, 92]
+  };
+
+  /* ---------- workflow data ---------- */
+  var AREA = { A1: ['A1 · Heba', 'var(--a1)'], A2: ['A2 · Azzahraa', 'var(--a2)'], A3: ['A3 · Islam', 'var(--a3)'], A4: ['A4 · Kareem', 'var(--a4)'], A5: ['A5 · Nataly', 'var(--a5)'], A6: ['A6 · Kefah', 'var(--a6)'] };
+  var STATUS = { done: 'Done', review: 'In review', progress: 'In progress', todo: 'Not started', none: 'Input / output' };
+
+  var MRAD1 = 'Data: "Define the split rule for uploads with and without a date column (time-based vs stratified random), and set minimum row and positive-class counts before training is allowed."';
+  var MRAD2 = 'Models: "Specify the calibration method (e.g., Platt or isotonic fitted on validation data) and how class imbalance is handled (e.g., Bank Marketing ~11% positives)."';
+  var MRAD3 = '"Measure leakage and PII detection on seeded test columns (e.g., Bank Marketing duration), reporting missed and false flags."';
+
+  var NODES = [
+    { id: 'csv', shape: 'data', x: 135, y: 150, label: 'CSV of\npast leads', st: 'none', area: 'A1', what: 'A CRM export the user already has: one row per lead, with a column saying whether it converted.' },
+    { id: 'upload', shape: 'process', x: 300, y: 150, label: 'Upload and\ninspect', tasks: 'T-006 · T-008', st: 'done', area: 'A1',
+      what: 'Checks the file type, size and encoding, stores the file only on this computer, and shows rows, columns, types, missing values and sample rows.',
+      state: 'Merged in PR #15: files with one column are rejected, damaged sessions are reported, and delete asks first.' },
+    { id: 'setup', shape: 'manualInput', x: 465, y: 150, label: 'Setup', tasks: 'T-011', st: 'done', area: 'A1',
+      what: 'The user picks the outcome column, the "converted" value, the prediction moment, the model inputs, the main metric and K. PR #10 adds an optional date column and group column for the split.',
+      change: ['PR #16 adds a step where the user confirms or corrects the personal-data columns.'],
+      state: 'Merged, including the date and group columns (PR #10). The team decided a file uses one of them, never both.' },
+    { id: 'quality', shape: 'process', x: 630, y: 150, label: 'Quality\nchecks', tasks: 'T-012', st: 'done', area: 'A1',
+      what: 'Finds problems and marks each one BLOCKER (cannot continue), WARNING (continue after accepting) or INFO: too few rows, one outcome class, missing values, duplicates, placeholder values and more.',
+      suggest: 'ID columns (lead_id, account_id) raise "too many different values" warnings. Show them as INFO and leave them out, so users do not learn to click past warnings.',
+      change: ['T-047 (Islam, not started) adds a second check after the split: at least 20 converted and 20 not converted leads in every part.'] },
+    { id: 'leak', shape: 'process', x: 795, y: 150, label: 'Leakage and\npersonal data', tasks: 'T-013', st: 'review', area: 'A1',
+      what: 'Flags columns that give away the outcome (a near-perfect single column, names like "stage", call activity when predicting before the call) and columns with personal data, which start unticked in Setup.',
+      suggest: 'Agent and personal data (D9): the agent sees column names only and may only suggest. The Python detector stays the measured baseline, because it is repeatable and also reads values.',
+      change: ['PR #16, open and passing checks:', ['Leakage flags get a risk level: high, medium or low.', 'Held-out set: all leaky columns caught. The cost is some false flags.', 'Every missed and false flag is listed in docs/detection_evaluation.md.']],
+      state: 'The detectors are on main (PR #9). The measurement and risk levels wait for review in PR #16.' },
+    { id: 'blocker', shape: 'decision', x: 965, y: 150, label: 'Any\nBLOCKER?', st: 'done', area: 'A1', tasks: 'T-012',
+      what: 'If any BLOCKER exists, the user cannot continue. BLOCKERs can never be overridden.' },
+    { id: 'fix', shape: 'terminator', x: 965, y: 265, label: 'Fix the file,\nupload again', st: 'none', area: 'A1', what: 'The report tells the user what to fix in their own file.' },
+    { id: 'accept', shape: 'manualOp', x: 1130, y: 150, label: 'Accept\nwarnings', tasks: 'T-014', st: 'todo', area: 'A1',
+      what: 'The user accepts each WARNING; the acceptance is saved in the experiment record and the export.',
+      state: 'Not started and nobody else is in the way. It needs a way to reload a saved setup first (KI-4), which is in the same area.' },
+    { id: 'splitq', shape: 'decision', x: 118, y: 525, label: 'Date or group\ncolumn?', tasks: 'T-016', st: 'progress', area: 'A2',
+      what: 'Chooses how to divide the rows into train (the model learns), validation (we pick the model and calibrate) and test (final exam, opened once).',
+      change: ['Training still calls a stand-in that is always stratified, so it ignores the date and group columns. Islam needs to switch it to the merged split.'],
+      state: 'The split is merged with tests (PR #13): date, group or stratified 60/20/20.' },
+    { id: 'time', shape: 'process', x: 315, y: 415, label: 'Time-based\nsplit', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Older leads train, newer leads test. Closest to real use: the model never sees the future.',
+      state: 'Merged in PR #13. Training does not use it yet.' },
+    { id: 'strat', shape: 'process', x: 315, y: 525, label: 'Stratified\n60 / 20 / 20', st: 'progress', area: 'A2', tasks: 'T-016', what: 'Shuffle the rows, keeping the same share of converted leads in each part.',
+      state: 'Merged in PR #13. Training does not use it yet.' },
+    { id: 'group', shape: 'process', x: 315, y: 635, label: 'Group split', st: 'progress', area: 'A2', tasks: 'T-016', what: 'All rows of one account stay in the same part, so the model cannot memorise accounts.',
+      state: 'Merged in PR #13. Training does not use it yet.' },
+    { id: 'enough', shape: 'decision', x: 490, y: 525, label: '≥ 20 per class\nin each part?', st: 'todo', area: 'A2', tasks: 'T-047',
+      what: 'A check after splitting: date and group splits are not stratified, so a part can end up with too few converted leads.',
+      state: 'Planned by Islam in T-047, after PR #14. Not started.' },
+    { id: 'nodata', shape: 'terminator', x: 490, y: 670, label: 'Not enough data\nto train', st: 'todo', area: 'A2', what: 'Training is not allowed; the user sees how many converted leads are missing.' },
+    { id: 'prep', shape: 'process', x: 660, y: 525, label: 'Preprocess\n(fit on train)', tasks: 'T-015', st: 'todo', area: 'A2',
+      what: 'Fills gaps, encodes categories and scales numbers, learned from training rows only and saved with the model.',
+      state: 'Not started: the file on main is a stub. Training uses a stand-in. Nothing blocks this task.' },
+    { id: 'train', shape: 'predefined', x: 840, y: 525, label: 'Train LR,\nXGBoost, baselines', tasks: 'T-019 · T-020', st: 'progress', area: 'A3',
+      what: 'Logistic Regression and XGBoost against two baselines (random ranking and the overall conversion rate), fixed seeds, an experiment record for every run.',
+      change: ['Random Forest (T-046) and class weights for imbalance (T-047) are planned next.'],
+      state: 'Merged (PRs #3, #4). Runs on a stand-in for the split and preprocessing.' },
+    { id: 'calib', shape: 'process', x: 1015, y: 525, label: 'Calibrate', tasks: 'T-022', st: 'review', area: 'A3',
+      what: 'Makes a score of 0.7 mean "about 70% of leads like this convert".',
+      change: ['PR #14 has to be reviewed, and its CHANGELOG.md conflict fixed. Then A4 can show real probabilities.'],
+      state: 'Built in PR #14: tries Platt, and isotonic with 1,000 or more calibration rows, and keeps the best Brier score.' },
+    { id: 'eval', shape: 'process', x: 1185, y: 525, label: 'Evaluate and\ncompare', tasks: 'T-021 · T-023', st: 'review', area: 'A3',
+      what: 'Picks the model on validation only, opens the test set once, and compares each model with the baselines using PR-AUC and Precision@K.',
+      state: 'Both merged (PRs #4, #12). The evaluation rules wait for the team to confirm them.' },
+    { id: 'run', shape: 'database', x: 130, y: 925, label: 'Selected run', st: 'progress', area: 'A3', tasks: 'T-019',
+      what: 'Saved on disk: the model, preprocessing, split record, calibrator and metrics.',
+      suggest: 'A4 should use the run A3 marks as selected. It currently takes the newest run (D8).' },
+    { id: 'explain', shape: 'process', x: 310, y: 820, label: 'Explain\n(SHAP)', tasks: 'T-025 · T-026', st: 'progress', area: 'A4',
+      what: 'Which inputs push scores up or down, overall and for one lead. Describes the model, never causes.',
+      state: 'The service for Logistic Regression is merged (PR #11). The API still answers "not implemented"; XGBoost and the page are left.' },
+    { id: 'newleads', shape: 'data', x: 310, y: 1035, label: 'New leads CSV', st: 'none', area: 'A4', what: 'Leads that have not converted yet, uploaded for scoring.' },
+    { id: 'score', shape: 'process', x: 310, y: 925, label: 'Score and\nrank', tasks: 'T-027 · T-028', st: 'progress', area: 'A4',
+      what: 'Scores new leads with the saved pipeline (nothing is refitted) and ranks them with their main factors.',
+      change: ['Show "calibrated probability" only when a calibrator exists; otherwise "relative score".'],
+      state: 'The service for Logistic Regression is merged (PR #11). The API still answers "not implemented"; XGBoost, calibrated scores and the page are left.' },
+    { id: 'ranked', shape: 'document', x: 490, y: 925, label: 'Ranked leads\nand reasons', st: 'none', area: 'A6', tasks: 'T-033 · T-034', what: 'Shown on the dashboard and in the export report.' },
+    { id: 'end', shape: 'terminator', x: 665, y: 925, label: 'Sales team calls\nthe top leads', st: 'none', area: 'A4', what: 'Sieve supports the decision; it never promises that a lead will convert.' },
+    { id: 'agent', shape: 'predefined', x: 905, y: 925, label: 'Chat assistant\n(agent)', tasks: 'T-029…T-032', st: 'todo', area: 'A5',
+      what: 'Answers questions in chat by calling the same tools as the screens (dotted line). It never calculates anything itself.',
+      suggest: 'D9: the agent may receive column names (never values) to suggest personal-data columns. Record this in the BRD.',
+      state: 'Not started, and no teammate\'s task blocks the first steps (T-030, T-031). "Explain my quality report" is the easiest first tool.' },
+    { id: 'llm', shape: 'cloud', x: 1160, y: 925, label: 'Cloud LLM\n(Qwen)', st: 'none', area: 'A5',
+      what: 'Runs outside this computer. It receives only summaries made by the tools: no rows, no personal data. The app works without it.' }
+  ];
+  var BYID = {}; NODES.forEach(function (n) { var s = SIZE[n.shape]; n.w = s[0]; n.h = s[1]; BYID[n.id] = n; });
+  function anchor(n, side) {
+    if (side === 'L') return [n.x - n.w / 2, n.y];
+    if (side === 'R') return [n.x + n.w / 2, n.y];
+    if (side === 'T') return [n.x, n.y - n.h / 2];
+    return [n.x, n.y + n.h / 2];
+  }
+  var EDGES = [
+    ['csv', 'R', 'upload', 'L'], ['upload', 'R', 'setup', 'L'], ['setup', 'R', 'quality', 'L'], ['quality', 'R', 'leak', 'L'],
+    ['leak', 'R', 'blocker', 'L'], ['blocker', 'R', 'accept', 'L', 'No'], ['blocker', 'B', 'fix', 'T', 'Yes'],
+    { pts: [[1130, 180], [1130, 325], [30, 325], [30, 525], [49, 525]] },
+    ['splitq', 'T', 'time', 'L', 'Date'], ['splitq', 'R', 'strat', 'L', 'Neither'], ['splitq', 'B', 'group', 'L', 'Group'],
+    { pts: [[385, 415], [402, 415], [402, 525]], noarrow: true }, { pts: [[385, 635], [402, 635], [402, 525]], noarrow: true },
+    ['strat', 'R', 'enough', 'L'], ['enough', 'R', 'prep', 'L', 'Yes'], ['enough', 'B', 'nodata', 'T', 'No'],
+    ['prep', 'R', 'train', 'L'], ['train', 'R', 'calib', 'L'], ['calib', 'R', 'eval', 'L'], { pts: [[1220, 556], [1220, 725], [30, 725], [30, 925], [67, 925]] },
+    ['run', 'T', 'explain', 'L'], ['run', 'R', 'score', 'L'], ['newleads', 'T', 'score', 'B'],
+    ['score', 'R', 'ranked', 'L'], ['explain', 'R', 'ranked', 'T'], ['ranked', 'R', 'end', 'L']
+  ];
+  var BANDS = [
+    { x: 10, y: 10, w: 1266, h: 300, t: '1 · Get and check the data', a: 'A1 · Heba', c: 'var(--band1)' },
+    { x: 10, y: 340, w: 740, h: 370, t: '2 · Prepare the data', a: 'A2 · Azzahraa', c: 'var(--band3)' },
+    { x: 752, y: 340, w: 524, h: 370, t: '3 · Train and evaluate', a: 'A3 · Islam', c: 'var(--band4)' },
+    { x: 10, y: 740, w: 770, h: 340, t: '4 · Use the results', a: 'A4 · Kareem, A6 · Kefah', c: 'var(--band5)' },
+    { x: 784, y: 740, w: 492, h: 340, t: 'Chat', a: 'A5 · Nataly', c: 'var(--band2)' }
+  ];
+  var W = 1280, H = 1090;
+
+  function drawNode(svg, n, onClick) {
+    var g = el('g', { class: 'node st-' + n.st, tabindex: 0, role: 'button', 'aria-label': n.label.replace('\n', ' ') + ', ' + STATUS[n.st], 'data-id': n.id }, svg);
+    SHAPES[n.shape](g, n.x - n.w / 2, n.y - n.h / 2, n.w, n.h);
+    var lines = n.label.split('\n');
+    var lh = 15, total = lines.length * lh + (n.tasks ? 13 : 0);
+    var y0 = n.y - total / 2 + 11 + (n.shape === 'manualInput' ? 5 : 0) + (n.shape === 'database' ? 6 : 0) + (n.shape === 'cloud' ? 8 : 0);
+    lines.forEach(function (l, i) { var t = el('text', { x: n.x, y: y0 + i * lh, class: 'nlabel' }, g); t.textContent = l; });
+    if (n.tasks) { var tt = el('text', { x: n.x, y: y0 + lines.length * lh + 1, class: 'ntask' }, g); tt.textContent = n.tasks; }
+    var bx = n.x + n.w / 2 - 6, by = n.y - n.h / 2 + 2;
+    if (n.shape === 'decision') { bx = n.x + 26; by = n.y - n.h / 2 + 14; }
+    if (n.change) { var c = el('g', { class: 'badge c' }, g); el('circle', { cx: bx, cy: by, r: 10 }, c); var ct = el('text', { x: bx, y: by + 4 }, c); ct.textContent = '!'; }
+    g.addEventListener('click', function () { onClick(n.id); });
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(n.id); } });
+    return g;
+  }
+
+  function edgePath(p1, s1, p2, s2) {
+    var pts = [p1];
+    var h1 = s1 === 'L' || s1 === 'R', h2 = s2 === 'L' || s2 === 'R';
+    if (p1[0] === p2[0] || p1[1] === p2[1]) { /* straight */ }
+    else if (h1 && !h2) pts.push([p2[0], p1[1]]);
+    else if (!h1 && h2) pts.push([p1[0], p2[1]]);
+    else if (h1 && h2) { var mx = (p1[0] + p2[0]) / 2; pts.push([mx, p1[1]], [mx, p2[1]]); }
+    else { var my = (p1[1] + p2[1]) / 2; pts.push([p1[0], my], [p2[0], my]); }
+    pts.push(p2);
+    return pts;
+  }
+  function drawEdge(svg, pts, cls, noarrow, label) {
+    var d = 'M' + pts.map(function (p) { return p.join(','); }).join(' L');
+    var a = { d: d, class: 'edge ' + (cls || '') };
+    if (!noarrow) a['marker-end'] = 'url(#arr-' + svg.id + ')';
+    el('path', a, svg);
+    if (label) {
+      var p = pts[0], q = pts[1];
+      var lx = (p[0] + q[0]) / 2, ly = (p[1] + q[1]) / 2 - 6;
+      if (p[0] === q[0]) { lx = p[0] + 8; ly = (p[1] + q[1]) / 2 + 4; }
+      var t = el('text', { x: lx, y: ly, class: 'elabel', 'text-anchor': p[0] === q[0] ? 'start' : 'middle' }, svg); t.textContent = label;
+    }
+  }
+  function defs(svg) {
+    var d = el('defs', {}, svg);
+    var m = el('marker', { id: 'arr-' + svg.id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, d);
+    el('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead' }, m);
+  }
+
+  /* ---------- draw workflow ---------- */
+  var flow = document.getElementById('flow');
+  flow.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  flow.classList.add('show-stop');
+  defs(flow);
+  BANDS.forEach(function (b) {
+    el('rect', { x: b.x, y: b.y, width: b.w - 6, height: b.h, rx: 12, class: 'band', fill: b.c }, flow);
+    var t = el('text', { x: b.x + 34, y: b.y + 28, class: 'bandlabel' }, flow); t.textContent = b.t;
+    var s = el('text', { x: b.x + 34, y: b.y + 46, class: 'bandsub' }, flow); s.textContent = b.a;
+  });
+  // local / cloud boundary
+  el('line', { x1: 1030, y1: 800, x2: 1030, y2: 1015, class: 'boundary' }, flow);
+  var bl1 = el('text', { x: 1020, y: 815, class: 'blabel', 'text-anchor': 'end' }, flow); bl1.textContent = 'ON THIS COMPUTER';
+  var bl2 = el('text', { x: 1040, y: 815, class: 'blabel' }, flow); bl2.textContent = 'INTERNET';
+  // tool bus from agent
+  el('path', { d: 'M905,893 V690 M1155,690 H748 V298 M630,298 H795', class: 'edge dotted' }, flow);
+  [['quality', 630, 298], ['leak', 795, 298], ['train', 840, 690], ['eval', 1155, 690]].forEach(function (b) { var n = BYID[b[0]]; el('path', { d: 'M' + b[1] + ',' + b[2] + ' V' + (n.y + n.h / 2 + 4), class: 'edge dotted', 'marker-end': 'url(#arr-flow)' }, flow); });
+  var bt = el('text', { x: 1000, y: 680, class: 'elabel', 'text-anchor': 'middle' }, flow); bt.textContent = 'calls the same tools as the screens';
+  // edges
+  EDGES.forEach(function (e) {
+    if (e.pts) return drawEdge(flow, e.pts, '', e.noarrow);
+    var a = BYID[e[0]], b = BYID[e[2]];
+    drawEdge(flow, edgePath(anchor(a, e[1]), e[1], anchor(b, e[3]), e[3]), '', false, e[4]);
+  });
+  var ag = BYID.agent, lm = BYID.llm;
+  drawEdge(flow, [[ag.x + ag.w / 2, ag.y], [lm.x - lm.w / 2 + 8, lm.y]], 'cloudlink', false);
+  var sl = el('text', { x: 1030, y: 1040, class: 'elabel', 'text-anchor': 'middle' }, flow); sl.textContent = 'summaries only: no rows, no personal data';
+  // stop line
+  var stop = el('g', { class: 'stop' }, flow);
+  el('line', { x1: 216, y1: 795, x2: 216, y2: 1046 }, stop);
+  el('rect', { x: 60, y: 1044, width: 160, height: 24, rx: 12 }, stop);
+  var stt = el('text', { x: 140, y: 1060, 'text-anchor': 'middle' }, stop); stt.textContent = 'APP STOPS HERE';
+
+  var selectedId = null;
+  NODES.forEach(function (n) { drawNode(flow, n, select); });
+
+  /* ---------- detail panel ---------- */
+  var panel = document.getElementById('panel');
+  function chipFor(st) { return '<span class="chip ' + st + '">' + STATUS[st] + '</span>'; }
+  function areaFor(a) { return '<span class="area" style="background:' + AREA[a][1] + '">' + AREA[a][0] + '</span>'; }
+  function listHtml(arr) {
+    return arr.map(function (x) { return Array.isArray(x) ? '<ul>' + x.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' : '<p>' + esc(x) + '</p>'; }).join('');
+  }
+  function renderOverview() {
+    panel.innerHTML =
+      '<div class="now">' +
+      '<div class="ov stop"><b>Stops before scoring</b><span class="muted">A user can upload, check data, train and compare models. Explain, Score and chat are not connected yet.</span></div>' +
+      '<div class="ov"><b>Training on a stand-in</b><span class="muted">The real split is merged but not used, and preprocessing is not started.</span></div>' +
+      '<div class="ov"><b>M1 missed, M2 due 9 Dec</b><span class="muted">M1 was due 2 Dec and still needs scoring and one chat tool call.</span></div>' +
+      '<div class="ov"><b>2 PRs open</b><span class="muted">#14 calibration (Islam) and #16 detection (Heba). Both need a review.</span></div>' +
+      '</div>';
+  }
+  function renderNode(n, target) {
+    var parts = [];
+    parts.push('<div class="head">' + chipFor(n.st) + (n.area ? areaFor(n.area) : '') + (n.tasks ? '<span class="mono muted">' + esc(n.tasks) + '</span>' : '') + '</div>');
+    parts.unshift('<h2>' + esc(n.label.replace(/\n/g, ' ')) + '</h2>');
+    parts.push('<p style="max-width:80ch">' + esc(n.what) + '</p>');
+    if (n.state) parts.push('<p class="muted" style="max-width:80ch">' + esc(n.state) + '</p>');
+    var btns = [], boxes = [];
+    if (n.change) { btns.push('<button type="button" class="c" aria-expanded="false" data-k="c">What changes</button>'); boxes.push('<div class="box c" data-box="c" hidden>' + listHtml(n.change) + '</div>'); }
+    if (n.suggest) { btns.push('<button type="button" class="s" aria-expanded="false" data-k="s">Suggestion</button>'); boxes.push('<div class="box s" data-box="s" hidden><p>' + esc(n.suggest) + '</p></div>'); }
+    if (btns.length) parts.push('<div class="reveal">' + btns.join('') + '</div>' + boxes.join(''));
+    target.innerHTML = parts.join('');
+    wireReveal(target);
+  }
+  function wireReveal(root) {
+    root.querySelectorAll('.reveal button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var open = b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var box = b.closest('.card, .panel').querySelector('[data-box="' + b.dataset.k + '"]');
+        if (box) box.hidden = !open;
+      });
+    });
+  }
+  var drawer = document.getElementById('drawer'), drawerBody = document.getElementById('drawerbody'), opener = null;
+  function openDrawer(n, g) {
+    renderNode(n, drawerBody);
+    var b = g.getBoundingClientRect();
+    drawer.classList.toggle('left', b.left + b.width / 2 > innerWidth / 2);
+    drawer.hidden = false; drawer.scrollTop = 0; opener = g;
+    document.getElementById('drawerx').focus({ preventScroll: true });
+  }
+  function closeDrawer() {
+    if (drawer.hidden) return;
+    drawer.hidden = true; selectedId = null;
+    document.querySelectorAll('.node.selected').forEach(function (g) { g.classList.remove('selected'); });
+    if (opener) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+  document.getElementById('drawerx').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
+  function select(id) {
+    if (selectedId === id) { closeDrawer(); return; }
+    selectedId = id;
+    flow.querySelectorAll('.node').forEach(function (g) { g.classList.toggle('selected', g.dataset.id === id); if (g.dataset.id === id) openDrawer(BYID[id], g); });
+  }
+  renderOverview();
+
+  /* ---------- toggles ---------- */
+  function toggle(btnId, cls, svg) {
+    var b = document.getElementById(btnId);
+    b.addEventListener('click', function () {
+      var on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      svg.classList.toggle(cls, on);
+    });
+  }
+  toggle('t-stop', 'show-stop', flow); toggle('t-change', 'show-change', flow);
+  document.getElementById('t-fit').addEventListener('click', function () {
+    var on = this.getAttribute('aria-pressed') !== 'true';
+    this.setAttribute('aria-pressed', on ? 'true' : 'false');
+    chart.classList.toggle('fit', on);
+  });
+
+  /* ---------- phase nav + drag to pan ---------- */
+  var chart = document.getElementById('chart');
+  var nav = document.getElementById('phasenav');
+  BANDS.forEach(function (b) {
+    var btn = document.createElement('button'); btn.type = 'button';
+    btn.innerHTML = esc(b.t);
+    btn.addEventListener('click', function () { var how = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', box = flow.getBoundingClientRect(), k = box.width / W;
+      chart.scrollTo({ left: Math.max(0, (b.x - 10) * k), behavior: how }); window.scrollTo({ top: box.top + scrollY + b.y * k - 64, behavior: how }); });
+    nav.appendChild(btn);
+  });
+  function pan(box) {
+    var down = false, sx = 0, sl = 0, moved = false;
+    box.addEventListener('pointerdown', function (e) { if (e.pointerType !== 'mouse' || e.target.closest('.node, .comp')) return; down = true; moved = false; sx = e.clientX; sl = box.scrollLeft; });
+    window.addEventListener('pointermove', function (e) { if (!down) return; var dx = e.clientX - sx; if (Math.abs(dx) > 3) { moved = true; box.classList.add('dragging'); } box.scrollLeft = sl - dx; });
+    window.addEventListener('pointerup', function () { down = false; box.classList.remove('dragging'); });
+  }
+  pan(chart);
+
+  /* ---------- shape key ---------- */
+  var leg = document.getElementById('legend');
+  var keys = [['terminator', 'Start / end'], ['process', 'Step'], ['decision', 'Decision'], ['data', 'Data in / out'], ['manualInput', 'User input'], ['manualOp', 'User action'], ['predefined', 'Sub-process'], ['database', 'Saved on disk'], ['document', 'Report'], ['cloud', 'Outside service']];
+  var kx = 10; leg.setAttribute('viewBox', '0 0 ' + (keys.length * 98 + 10) + ' 76');
+  keys.forEach(function (k) {
+    var w = 70, h = 34; if (k[0] === 'decision') { w = 52; h = 38; } if (k[0] === 'database') { w = 46; h = 38; } if (k[0] === 'cloud') { w = 70; h = 40; }
+    var g = el('g', {}, leg); SHAPES[k[0]](g, kx + (88 - w) / 2, 4, w, h);
+    var t = el('text', { x: kx + 44, y: 64 }, leg); t.textContent = k[1];
+    kx += 98;
+  });
+
+  /* ---------- architecture ---------- */
+  var COMPS = [
+    { id: 'user', shape: 'actor', x: 80, y: 250, label: '', title: 'Sales user', st: 'none', area: null, cap: 'Sales user',
+      what: 'A non-technical founder, sales manager or sales person. Uses the screens or the chat; both lead to the same tools.' },
+    { id: 'ui', shape: 'process', x: 270, y: 250, w: 170, h: 300, label: 'React app', st: 'review', area: 'A6', tasks: 'T-007',
+      pages: ['Upload · A1', 'Setup · A1', 'Quality · A1', 'EDA · A2', 'Models · A3', 'Explain · A4', 'Score · A4', 'Dashboard · A6', 'Export · A6', 'Chat panel · A5'],
+      what: 'The screens in the browser. They only display results: no maths, no statistics, no direct call to the LLM. Dataset text is shown as plain text.' },
+    { id: 'api', shape: 'process', x: 490, y: 250, w: 150, h: 120, label: 'REST API\n/api/v1', st: 'done', area: 'A6', tasks: 'FastAPI',
+      what: 'Thin routes that check every input (file, session ID, settings) and pass the work to the tool registry. Errors always come back in one safe format.' },
+    { id: 'tools', shape: 'predefined', x: 710, y: 250, w: 170, h: 120, label: 'Tool registry\n(allowlist)', st: 'progress', area: 'A5', tasks: 'T-005 · T-029',
+      what: 'The only door to the services. Each tool has a fixed input format; a call that does not match is rejected, never "fixed". The screens and the agent use the same tools.' },
+    { id: 'svc-data', shape: 'process', x: 960, y: 105, w: 180, h: 64, label: 'Data services', st: 'progress', area: 'A1', tasks: 'A1 · A2', what: 'Upload, quality, leakage and personal-data checks (A1, on main); the split (A2, merged but not used by training yet); preprocessing and EDA (A2, not started).' },
+    { id: 'svc-ml', shape: 'process', x: 960, y: 200, w: 180, h: 64, label: 'Model services', st: 'progress', area: 'A3', tasks: 'A3', what: 'Training, evaluation and comparison are on main, with an experiment record for every run. Calibration is in PR #14.' },
+    { id: 'svc-x', shape: 'process', x: 960, y: 295, w: 180, h: 64, label: 'Explain and score', st: 'progress', area: 'A4', tasks: 'A4', what: 'SHAP explanations and scoring with the saved pipeline. Working for Logistic Regression, not connected to the API yet.' },
+    { id: 'svc-jobs', shape: 'process', x: 960, y: 390, w: 180, h: 64, label: 'Jobs and export', st: 'done', area: 'A6', tasks: 'A6', what: 'Long work (training, SHAP) runs in the background with a status endpoint; a job stopped by a restart is marked INTERRUPTED. Export builds the report.' },
+    { id: 'store', shape: 'database', x: 1230, y: 250, w: 150, h: 150, label: 'Session store\n(on disk)', st: 'done', area: 'A6', tasks: 'T-003',
+      what: 'One folder per session on this computer: settings, the uploaded file, jobs and model runs. Server-made IDs, no path tricks, deleted on request or after 72 hours.' },
+    { id: 'agentA', shape: 'predefined', x: 710, y: 470, w: 170, h: 70, label: 'Agent\n(LangGraph)', st: 'todo', area: 'A5', tasks: 'T-031',
+      what: 'Turns a chat question into tool calls, then asks the LLM to explain the tool results in plain words.' },
+    { id: 'builder', shape: 'process', x: 960, y: 520, w: 180, h: 64, label: 'LLM input builder', st: 'todo', area: 'A5', tasks: 'T-030',
+      what: 'The single function that decides what may leave the computer: summaries only, no rows, no personal data. One place, so one test can prove the rule.' },
+    { id: 'cloudA', shape: 'cloud', x: 1230, y: 600, w: 190, h: 100, label: 'Qwen via\nOllama Cloud', st: 'none', area: 'A5',
+      what: 'External service. The API key lives only in the backend .env. If it is missing or offline, the app still works without chat.' }
+  ];
+  var arch = document.getElementById('arch');
+  var AW = 1360, AH = 690;
+  arch.setAttribute('viewBox', '0 0 ' + AW + ' ' + AH);
+  defs(arch);
+  el('rect', { x: 160, y: 20, width: 1185, height: 540, rx: 16, class: 'boundary' }, arch);
+  var lb = el('text', { x: 176, y: 42, class: 'blabel' }, arch); lb.textContent = 'ON THIS COMPUTER: data never leaves this box';
+  var cb = el('text', { x: 1050, y: 586, class: 'blabel' }, arch); cb.textContent = 'INTERNET';
+  var CB = {}; COMPS.forEach(function (c) { if (!c.w) { c.w = SIZE[c.shape][0]; c.h = SIZE[c.shape][1]; } CB[c.id] = c; });
+  function A(c, s) { return anchor(c, s); }
+  var AE = [
+    [A(CB.user, 'R'), A(CB.ui, 'L'), 'uses'],
+    [A(CB.ui, 'R'), A(CB.api, 'L'), 'HTTP'],
+    [A(CB.api, 'R'), A(CB.tools, 'L'), ''],
+    [[CB.api.x, CB.api.y + CB.api.h / 2], [CB.api.x, CB.agentA.y], A(CB.agentA, 'L'), 'chat (SSE)'],
+    [A(CB.agentA, 'T'), A(CB.tools, 'B'), 'tool calls'],
+    [[CB.agentA.x + CB.agentA.w / 2, CB.agentA.y + 16], [CB.builder.x - CB.builder.w / 2, CB.builder.y]],
+    [A(CB.builder, 'R'), [CB.cloudA.x, CB.builder.y], [CB.cloudA.x, CB.cloudA.y - CB.cloudA.h / 2 + 14], 'summaries only']
+  ];
+  [['svc-data'], ['svc-ml'], ['svc-x'], ['svc-jobs']].forEach(function (s) {
+    var c = CB[s[0]]; var p1 = A(CB.tools, 'R');
+    AE.push([p1, [865, p1[1]], [865, c.y], A(c, 'L')]);
+    AE.push([A(c, 'R'), [1130, c.y], [1130, CB.store.y], A(CB.store, 'L')]);
+  });
+  AE.forEach(function (e) {
+    var label = typeof e[e.length - 1] === 'string' ? e.pop() : '';
+    drawEdge(arch, e, label === 'summaries only' ? 'cloudlink' : '', false, label);
+  });
+  COMPS.forEach(function (c) {
+    var g = el('g', { class: 'node comp st-' + c.st, tabindex: 0, role: 'button', 'aria-label': (c.title || c.label.replace('\n', ' ')), 'data-id': c.id }, arch);
+    SHAPES[c.shape](g, c.x - c.w / 2, c.y - c.h / 2, c.w, c.h);
+    if (c.area && c.shape !== 'cloud' && c.shape !== 'database') el('rect', { x: c.x - c.w / 2 + 6, y: c.y - c.h / 2 + 6, width: 6, height: Math.min(c.h - 12, 40), rx: 3, fill: AREA[c.area][1] }, g);
+    if (c.pages) {
+      var t0 = el('text', { x: c.x, y: c.y - c.h / 2 + 30, class: 'nlabel' }, g); t0.textContent = c.label;
+      c.pages.forEach(function (p, i) { var t = el('text', { x: c.x, y: c.y - c.h / 2 + 58 + i * 23, class: 'ntask' }, g); t.textContent = p; });
+    } else if (c.shape === 'actor') {
+      var ta = el('text', { x: c.x, y: c.y + c.h / 2 + 18, class: 'nlabel' }, g); ta.textContent = c.cap;
+    } else {
+      var lines = c.label.split('\n'); var y0 = c.y - (lines.length * 15 + (c.tasks ? 13 : 0)) / 2 + 11 + (c.shape === 'database' ? 8 : 0) + (c.shape === 'cloud' ? 10 : 0);
+      lines.forEach(function (l, i) { var t = el('text', { x: c.x, y: y0 + i * 15, class: 'nlabel' }, g); t.textContent = l; });
+      if (c.tasks) { var tt = el('text', { x: c.x, y: y0 + lines.length * 15 + 1, class: 'ntask' }, g); tt.textContent = c.tasks; }
+    }
+    function go() {
+      arch.querySelectorAll('.node').forEach(function (n) { n.classList.toggle('selected', n === g); });
+      openDrawer({ label: c.title || c.label, st: c.st, area: c.area, tasks: c.tasks, what: c.what }, g);
+    }
+    g.addEventListener('click', go);
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+  var archpanel = document.getElementById('archpanel');
+  archpanel.innerHTML = '<div class="head"><h2>Two rules shape the architecture</h2></div><div class="overview">' +
+    '<div class="ov"><b>One door</b><span class="muted">The screens and the chat agent use the same allowlisted tools, so both always give the same numbers.</span></div>' +
+    '<div class="ov"><b>Data stays local</b><span class="muted">Uploaded files and results stay on this computer. Only summaries go to the cloud LLM, through one function.</span></div></div>';
+  pan(document.getElementById('archchart'));
+
+  /* ---------- concept cards ---------- */
+  function rowDots(y, colors, x0) { var s = ''; colors.forEach(function (c, i) { s += '<circle cx="' + (x0 + i * 13) + '" cy="' + y + '" r="5" class="' + c + '"/>'; }); return s; }
+  var CARDS = [
+    { title: 'Three ways to split', tag: 'Mrad #1', mrad: MRAD1, cap: 'Which rows train the model, which pick it, which test it once.',
+      svg: '<svg class="cv" viewBox="0 0 320 190" role="img" aria-label="Three split strategies">' +
+        '<text x="0" y="14" class="b">Stratified random</text><text x="0" y="28" class="sm">no date or group column</text>' +
+        '<rect x="150" y="6" width="96" height="26" rx="4" class="tr" opacity=".18"/><rect x="250" y="6" width="32" height="26" rx="4" class="va" opacity=".18"/><rect x="286" y="6" width="32" height="26" rx="4" class="te" opacity=".18"/>' +
+        rowDots(19, ['pos', 'neg', 'neg', 'pos', 'neg', 'neg', 'pos'], 158) + rowDots(19, ['pos', 'neg'], 260) + rowDots(19, ['pos', 'neg'], 296) +
+        '<text x="0" y="78" class="b">Time-based</text><text x="0" y="92" class="sm">a date column</text>' +
+        '<line x1="150" y1="86" x2="318" y2="86" class="arrow" marker-end="url(#ca)"/><rect x="150" y="64" width="96" height="16" rx="3" class="tr"/><rect x="250" y="64" width="32" height="16" rx="3" class="va"/><rect x="286" y="64" width="32" height="16" rx="3" class="te"/>' +
+        '<text x="150" y="100" class="sm">older leads</text><text x="318" y="100" class="sm" text-anchor="end">newer</text>' +
+        '<text x="0" y="140" class="b">Group</text><text x="0" y="154" class="sm">a group column (account)</text>' +
+        '<rect x="150" y="124" width="96" height="40" rx="4" class="tr" opacity=".18"/><rect x="250" y="124" width="32" height="40" rx="4" class="va" opacity=".18"/><rect x="286" y="124" width="32" height="40" rx="4" class="te" opacity=".18"/>' +
+        '<circle cx="168" cy="144" r="9" fill="var(--a1)"/><circle cx="196" cy="144" r="9" fill="var(--a2)"/><circle cx="224" cy="144" r="9" fill="var(--a6)"/><circle cx="266" cy="144" r="9" fill="var(--a4)"/><circle cx="302" cy="144" r="9" fill="var(--a5)"/>' +
+        '<text x="150" y="180" class="sm">each account stays in one part</text>' +
+        '<defs><marker id="ca" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" fill="var(--edge)"/></marker></defs></svg>' },
+    { title: 'Why minimums matter', tag: 'Mrad #1', mrad: MRAD1, cap: 'Converted leads per part with a 60/20/20 split.',
+      svg: '<svg class="cv" viewBox="0 0 320 170" role="img" aria-label="Positives per split at 20 and 50 converted leads">' +
+        '<text x="0" y="16" class="b">20 converted leads (minimum today)</text>' +
+        '<rect x="0" y="26" width="144" height="22" class="tr"/><rect x="146" y="26" width="48" height="22" class="va"/><rect x="196" y="26" width="48" height="22" class="te"/>' +
+        '<text x="72" y="41" text-anchor="middle" fill="var(--on-accent)" style="fill:var(--on-accent)">train 12</text><text x="170" y="41" text-anchor="middle" style="fill:var(--on-accent)">4</text><text x="220" y="41" text-anchor="middle" style="fill:var(--on-accent)">4</text>' +
+        '<text x="252" y="41" class="b" style="fill:var(--stop)">too few</text>' +
+        '<text x="0" y="86" class="b">50 converted leads</text>' +
+        '<rect x="0" y="96" width="180" height="22" class="tr"/><rect x="182" y="96" width="60" height="22" class="va"/><rect x="244" y="96" width="60" height="22" class="te"/>' +
+        '<text x="90" y="111" text-anchor="middle" style="fill:var(--on-accent)">train 30</text><text x="212" y="111" text-anchor="middle" style="fill:var(--on-accent)">val 10</text><text x="274" y="111" text-anchor="middle" style="fill:var(--on-accent)">test 10</text>' +
+        '<text x="0" y="150" class="sm">Planned rule (T-047): at least 20 per class in every part.</text></svg>' },
+    { title: 'Class imbalance', tag: 'Mrad #2', mrad: MRAD2, cap: 'Bank Marketing: about 11 in 100 leads convert. Class weights make each one count more.',
+      svg: (function () { var s = '<svg class="cv" viewBox="0 0 320 170" role="img" aria-label="11 of 100 leads converted">'; for (var i = 0; i < 100; i++) { var r = Math.floor(i / 20), c = i % 20; s += '<rect x="' + (c * 12) + '" y="' + (r * 12 + 4) + '" width="10" height="10" rx="2" class="' + (i % 9 === 4 && i < 99 ? 'pos' : 'neg') + '"/>'; } s += '<text x="250" y="24" class="b">11 converted</text><text x="250" y="40" class="sm">89 did not</text><text x="0" y="90" class="b">Without weights</text><text x="0" y="106" class="sm">"Nobody converts" is right 89% of the time, so accuracy lies.</text><text x="0" y="132" class="b">With class weights</text><text x="0" y="148" class="sm">Each converted lead counts about 8 times more in training.</text><text x="0" y="164" class="sm">Judge with PR-AUC and Precision@K, not accuracy.</text></svg>'; return s; })() },
+    { title: 'Calibration', tag: 'Mrad #2', mrad: MRAD2, cap: 'When the model says 70%, about 70% of those leads should convert.',
+      svg: '<svg class="cv" viewBox="0 0 320 180" role="img" aria-label="Calibration curve">' +
+        '<line x1="40" y1="150" x2="190" y2="150" class="ax"/><line x1="40" y1="150" x2="40" y2="10" class="ax"/>' +
+        '<path d="M40,150 L190,10" class="diag"/><path d="M40,150 C90,145 120,120 140,80 S175,25 190,22" class="curve"/><path d="M40,148 C80,118 130,62 190,12" class="good"/>' +
+        '<text x="115" y="170" text-anchor="middle" class="sm">model score</text><text x="14" y="80" class="sm" transform="rotate(-90 14 80)" text-anchor="middle">real share converted</text>' +
+        '<rect x="205" y="30" width="12" height="3" fill="var(--change)"/><text x="222" y="35">raw score</text>' +
+        '<rect x="205" y="54" width="12" height="3" fill="var(--done)"/><text x="222" y="59">calibrated</text>' +
+        '<text x="205" y="90" class="b">Platt</text><text x="205" y="104" class="sm">2 numbers, works on</text><text x="205" y="116" class="sm">small validation sets</text>' +
+        '<text x="205" y="140" class="b">Isotonic</text><text x="205" y="154" class="sm">needs 1,000+ rows</text></svg>' },
+    { title: 'Measuring detection', tag: 'Mrad #3', mrad: MRAD3, cap: 'Seed columns we know are bad or clean, then count what the detector got right.',
+      svg: '<svg class="cv" viewBox="0 0 320 180" role="img" aria-label="Detection confusion grid">' +
+        '<text x="115" y="12" text-anchor="middle" class="sm">really a problem?</text><text x="80" y="28" text-anchor="middle" class="b">yes</text><text x="150" y="28" text-anchor="middle" class="b">no</text>' +
+        '<text x="10" y="64" class="b">flagged</text><text x="10" y="126" class="b">not</text><text x="10" y="140" class="b">flagged</text>' +
+        '<rect x="46" y="36" width="68" height="58" rx="6" class="ok" opacity=".85"/><rect x="116" y="36" width="68" height="58" rx="6" class="bad" opacity=".85"/>' +
+        '<rect x="46" y="96" width="68" height="58" rx="6" class="bad" opacity=".85"/><rect x="116" y="96" width="68" height="58" rx="6" class="neg"/>' +
+        '<text x="80" y="69" text-anchor="middle" style="fill:var(--on-accent)" class="b">caught</text><text x="150" y="62" text-anchor="middle" style="fill:var(--on-accent)" class="b">false</text><text x="150" y="76" text-anchor="middle" style="fill:var(--on-accent)" class="b">flag</text>' +
+        '<text x="80" y="122" text-anchor="middle" style="fill:var(--on-accent)" class="b">missed</text><text x="80" y="136" text-anchor="middle" style="fill:var(--on-accent)" class="b">flag</text><text x="150" y="129" text-anchor="middle" class="b">clean, ok</text>' +
+        '<text x="200" y="60" class="b">Precision</text><text x="200" y="74" class="sm">caught ÷ all flags</text>' +
+        '<text x="200" y="110" class="b">Recall</text><text x="200" y="124" class="sm">caught ÷ all real</text><text x="200" y="136" class="sm">problems</text></svg>' },
+    { title: 'Same column, two moments', tag: 'Mrad #3', mrad: MRAD3, cap: 'Bank Marketing "duration" (call length) is leakage only if we predict before the call.',
+      svg: '<svg class="cv" viewBox="0 0 320 170" role="img" aria-label="Duration column before and after the call">' +
+        '<line x1="10" y1="60" x2="310" y2="60" class="arrow" marker-end="url(#cb)"/>' +
+        '<circle cx="60" cy="60" r="6" fill="var(--a1)"/><text x="60" y="44" text-anchor="middle">lead created</text>' +
+        '<rect x="140" y="50" width="70" height="20" rx="4" fill="var(--a5)"/><text x="175" y="64" text-anchor="middle" style="fill:var(--on-accent)" class="b">the call</text><text x="175" y="88" text-anchor="middle" class="sm">duration known</text>' +
+        '<circle cx="280" cy="60" r="6" fill="var(--a3)"/><text x="280" y="44" text-anchor="middle">outcome</text>' +
+        '<path d="M100,105 V70" class="arrow" marker-end="url(#cb)"/><text x="100" y="122" text-anchor="middle" class="b" style="fill:var(--stop)">predict here: leak</text><text x="100" y="136" text-anchor="middle" class="sm">must be flagged</text>' +
+        '<path d="M240,105 V70" class="arrow" marker-end="url(#cb)"/><text x="240" y="122" text-anchor="middle" class="b" style="fill:var(--done)">predict here: fine</text><text x="240" y="136" text-anchor="middle" class="sm">must not be flagged</text>' +
+        '<defs><marker id="cb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10z" fill="var(--edge)"/></marker></defs></svg>' },
+    { title: 'Who sees personal data', tag: 'D9', d: true, cap: 'The Python detector reads values locally; the agent gets column names only and can only suggest.',
+      svg: '<svg class="cv" viewBox="0 0 320 170" role="img" aria-label="Local detector versus cloud agent">' +
+        '<rect x="4" y="10" width="190" height="150" rx="10" class="zone"/><text x="14" y="28" class="sm">ON THIS COMPUTER</text>' +
+        '<rect x="20" y="40" width="80" height="44" rx="6" fill="var(--surface)" stroke="var(--line)"/><text x="60" y="58" text-anchor="middle">names +</text><text x="60" y="72" text-anchor="middle">values</text>' +
+        '<rect x="20" y="104" width="160" height="40" rx="6" fill="var(--surface)" stroke="var(--done)" stroke-width="2"/><text x="100" y="121" text-anchor="middle" class="b">Python detector</text><text x="100" y="135" text-anchor="middle" class="sm">decides · measured</text>' +
+        '<path d="M60,84 V102" class="arrow"/>' +
+        '<ellipse cx="262" cy="70" rx="52" ry="34" class="cloudz"/><text x="262" y="66" text-anchor="middle" class="b">Agent</text><text x="262" y="80" text-anchor="middle" class="sm">suggests only</text>' +
+        '<path d="M100,60 H206" class="arrow" stroke-dasharray="5 4"/><text x="152" y="52" text-anchor="middle" class="sm">names only</text>' +
+        '<text x="262" y="130" text-anchor="middle" class="sm">user confirms</text><text x="262" y="144" text-anchor="middle" class="sm">in Setup</text></svg>' },
+    { title: 'One split, used by everyone', tag: 'D8', d: true, cap: 'The same split record travels from A2 to A3 to A4, so every number refers to the same rows.',
+      svg: '<svg class="cv" viewBox="0 0 320 150" role="img" aria-label="Split record handoff">' +
+        '<rect x="0" y="30" width="90" height="70" rx="8" fill="var(--a2)"/><text x="45" y="58" text-anchor="middle" style="fill:var(--on-accent)" class="b">A2</text><text x="45" y="76" text-anchor="middle" style="fill:var(--on-accent)">split record</text>' +
+        '<rect x="115" y="30" width="90" height="70" rx="8" fill="var(--a3)"/><text x="160" y="58" text-anchor="middle" style="fill:var(--on-accent)" class="b">A3</text><text x="160" y="76" text-anchor="middle" style="fill:var(--on-accent)">training run</text>' +
+        '<rect x="230" y="30" width="90" height="70" rx="8" fill="var(--a4)"/><text x="275" y="58" text-anchor="middle" style="fill:var(--on-accent)" class="b">A4</text><text x="275" y="76" text-anchor="middle" style="fill:var(--on-accent)">explain, score</text>' +
+        '<path d="M92,65 H112" class="arrow"/><path d="M207,65 H227" class="arrow"/>' +
+        '<text x="0" y="122" class="sm">rows per part · strategy · seed · dataset fingerprint</text><text x="0" y="138" class="sm">A4 uses the selected run and validation rows, never test.</text></svg>' }
+  ];
+  var cards = document.getElementById('cards');
+  CARDS.forEach(function (c, i) {
+    var d = document.createElement('article'); d.className = 'card';
+    d.innerHTML = '<div class="cardhead"><h3>' + esc(c.title) + '</h3><span class="tag' + (c.d ? ' d' : '') + '">' + esc(c.tag) + '</span></div>' + c.svg +
+      '<p class="cap">' + esc(c.cap) + '</p>' +
+      (c.mrad ? '<div class="reveal"><button type="button" class="m" aria-expanded="false" data-k="m" id="cm' + i + '">Mrad\'s comment</button></div><div class="box m" data-box="m" hidden><p>' + esc(c.mrad) + '</p></div>' : '');
+    cards.appendChild(d);
+  });
+  wireReveal(cards);
+
+  /* ---------- decisions ---------- */
+  var DECS = [
+    ['D1', 'Allow a group column and a date column together?', 'Decided: never both. Setup rejects it, and it is recorded in ARCHITECTURE D-7.', 'done', 'Decided and built'],
+    ['D2', 'Can a split column also be a model input?', 'No. Setup keeps them separate. Still marked as an assumption in the docs.', 'done', 'Built'],
+    ['D3', 'Who picks the date column?', 'The user picks it in Setup. The idea of suggesting date-like columns is not built.', 'progress', 'Partly built'],
+    ['D4', 'Split ratio', '60/20/20, in the split merged with PR #13. Training does not use that split yet.', 'progress', 'Merged, not used'],
+    ['D5', 'Minimum data before training', 'Today: 100 rows and 20 of the rarer class. Islam plans at least 20 per class in every part (T-047). With validation halved for calibration, that means about 200 converted leads in a file, so the team should confirm the number.', 'todo', 'Team to confirm'],
+    ['D6', 'Calibration and class imbalance', 'Calibration is built in PR #14 with Platt and isotonic. Class weights are planned in T-047.', 'review', 'Half in PR #14'],
+    ['D7', 'How to measure detection', 'Done in PR #16: seeded columns, a held-out set and Bank Marketing, with every missed and false flag listed.', 'review', 'In PR #16'],
+    ['D8', 'Split record shared by A2, A3 and A4', 'A2 code that saves the record is merged. A3 does not link it to runs yet, and A4 still rebuilds the split and takes the newest run.', 'progress', 'A3 and A4 to connect'],
+    // ['D9', 'Agent and personal data', 'Proposal: the agent sees column names only and suggests; the Python detector decides. Needs a team decision, because it changes what goes to the cloud LLM.', 'todo', 'Team to decide'],
+    ['D9', 'How to evaluate the agent', 'Proposal: about 30 fixed questions and three measures (right tool, true numbers, privacy). Details are in the Comments tab.', 'todo', 'Research, then decide']
+  ];
+  document.getElementById('decs').innerHTML = [['Waiting for a decision', ['todo']], ['Decided, still being built', ['review', 'progress']], ['Settled', ['done']]].map(function (g) {
+    return '<div class="sect"><h2>' + g[0] + '</h2>' + DECS.filter(function (d) { return g[1].indexOf(d[3]) >= 0; }).map(function (d) {
+      return '<details class="dec"' + (d[3] === 'todo' ? ' open' : '') + '><summary><span class="id">' + d[0] + '</span><span>' + esc(d[1]) + '</span><span class="owner chip ' + d[3] + '">' + esc(d[4]) + '</span></summary><div class="body"><p>' + esc(d[2]) + '</p></div></details>';
+    }).join('') + '</div>';
+  }).join('');
+
+  /* ---------- team ---------- */
+  // order: id, title, owner, status, note, waits = [[person, what]] (other people only), flags
+  var PEOPLE = {
+    Heba: { a: 'A1', duty: 'Upload, setup, data quality, leakage and personal data', last: '6 Dec', prs: '5 merged · 1 open (#16)', x: 110, y: 70, note: 'PR #16 is open with green checks, and no reviewer has been asked yet. T-014 can start now.' },
+    Azzahraa: { a: 'A2', duty: 'Splitting, preprocessing, data exploration (EDA)', last: '3 Dec', prs: '1 merged', x: 320, y: 70, note: 'The split is merged in PR #13. Preprocessing (T-015) and EDA (T-017) have nothing in their way, and T-015 is what A3 needs next.' },
+    Islam: { a: 'A3', duty: 'Training, evaluation, calibration, model comparison', last: '5 Dec', prs: '3 merged · 1 open (#14)', x: 530, y: 70, note: 'Has also merged most of the team\'s pull requests. PR #14 has a merge conflict in CHANGELOG.md to fix before it can merge.' },
+    Kareem: { a: 'A4', duty: 'Explanations (SHAP), scoring and ranking new leads', last: '1 Dec', prs: '1 merged', x: 530, y: 330, note: 'The services work for Logistic Regression. Connecting them to the API, adding XGBoost and building both pages can start now. Score (T-028) holds up three of Kefah\'s tasks.' },
+    Nataly: { a: 'A5', duty: 'Chat agent, cloud LLM, tool registry', last: '25 Nov', prs: '1 merged (bootstrap)', x: 320, y: 330, note: 'The project foundation came in through nataly.dev (PR #1). The agent has not started. T-030 and T-031 can go ahead without anyone; only T-029 waits for others. The report lists Nataly for this area, but the agent rows have no owner in TASKS.md yet.' },
+    Kefah: { a: 'A6', duty: 'App shell, dashboard, export, CI, tests, docs', last: '6 Dec', prs: '3 merged', x: 110, y: 330, note: 'Two new commits on kefah.dev have no pull request yet. Three of the four remaining tasks wait for the Score page, and the fourth waits for the WBS template.' }
+  };
+  var NOOWN = 'No owner in TASKS.md; shown here by work area.';
+  var BOOT = 'Part of the bootstrap that came in through nataly.dev (PR #1). No owner recorded.';
+  var TASKS = [
+    ['T-006', 'Upload and session endpoints', 'Heba', 'done', 'Merged in PR #15.'],
+    ['T-008', 'Upload page', 'Heba', 'done', 'Merged in PR #15.'],
+    ['T-011', 'Session setup', 'Heba', 'done', 'PRs #2, #8 and #10.'],
+    ['T-012', 'Quality report', 'Heba', 'done', 'PR #8.'],
+    ['T-013', 'Leakage and personal data', 'Heba', 'review', 'Detectors merged in PR #9. Measurement and risk levels are in PR #16, which needs a reviewer.'],
+    ['T-014', 'Accept warnings', 'Heba', 'todo', NOOWN + ' Needs GET /config first (KI-4), which is in the same area.'],
+    ['T-015', 'Preprocessing pipeline', 'Azzahraa', 'todo', NOOWN + ' preprocess.py is still a stub. Training needs it.'],
+    ['T-016', 'Leakage-aware split', 'Azzahraa', 'progress', 'Code and tests merged in PR #13, but training does not call it yet.', [['Islam', 'Make training use the merged split instead of the stand-in'], ['Kareem', 'Make scoring read the saved row positions']]],
+    ['T-017', 'EDA backend', 'Azzahraa', 'todo', NOOWN],
+    ['T-018', 'EDA page', 'Azzahraa', 'todo', NOOWN + ' Follows T-017 in the same area.', [], 'own'],
+    ['T-041', 'Datasets and licenses', 'Azzahraa', 'todo', NOOWN + ' Heba verified the Bank Marketing license on 5 Dec. LeadForge is left.'],
+    ['T-019', 'Logistic Regression and baselines', 'Islam', 'progress', 'Merged in PR #3. Runs on a stand-in for split and preprocessing. The split part can be replaced now.', [['Azzahraa', 'Preprocessing pipeline (T-015)']]],
+    ['T-020', 'XGBoost', 'Islam', 'progress', 'Merged in PR #4. Uses the same stand-in as T-019.', [['Azzahraa', 'Preprocessing pipeline (T-015)']]],
+    ['T-021', 'Evaluation protocol', 'Islam', 'review', 'Merged in PR #4; waiting for the team to confirm it.'],
+    ['T-022', 'Calibration', 'Islam', 'review', 'Built in PR #14 with Platt and isotonic. Islam also has a CHANGELOG conflict to fix.', [['Kareem', 'Review of PR #14']]],
+    ['T-023', 'Model comparison and Models page', 'Islam', 'done', 'PR #12.'],
+    ['T-024', 'Try TabPFN', 'Islam', 'todo', NOOWN + ' Only an availability check exists.'],
+    ['T-046', 'Random Forest', 'Islam', 'todo', 'Planned after PR #14. Nobody else is in the way.'],
+    ['T-047', 'Enough-data check and class weights', 'Islam', 'todo', 'Planned after PR #14. Answers part of Mrad\'s comments.'],
+    ['T-037', 'Confidence intervals', 'Islam', 'todo', NOOWN + ' Optional.'],
+    ['T-038', 'MLflow tracking', 'Islam', 'todo', NOOWN + ' Optional.'],
+    ['T-025', 'SHAP explanations', 'Kareem', 'progress', 'Logistic Regression service merged in PR #11. XGBoost and the API are left; the API still answers "not implemented".'],
+    ['T-027', 'Scoring and ranking', 'Kareem', 'progress', 'Logistic Regression service merged in PR #11. The API work can go on; only calibrated scores wait.', [['Islam', 'The saved calibrator (T-022, PR #14)']]],
+    ['T-026', 'Explain page', 'Kareem', 'todo', NOOWN + ' Follows T-025 in the same area.', [], 'own'],
+    ['T-028', 'Score page', 'Kareem', 'todo', NOOWN + ' Follows T-027 in the same area. Three of Kefah\'s tasks need it.', [], 'own'],
+    ['T-001', 'Repo layout and docs', 'Nataly', 'done', BOOT], ['T-003', 'Session store', 'Nataly', 'done', BOOT],
+    ['T-004', 'Background jobs', 'Nataly', 'done', BOOT], ['T-005', 'Tool registry', 'Nataly', 'done', BOOT],
+    ['T-002', 'Backend foundation', 'Nataly', 'review', BOOT], ['T-007', 'Frontend shell', 'Nataly', 'review', BOOT],
+    ['T-030', 'LLM input builder', 'Nataly', 'todo', NOOWN + ' Its only dependency (T-005) is done.'],
+    ['T-031', 'LangGraph agent', 'Nataly', 'todo', NOOWN + ' Follows T-030 in the same area.', [], 'own'],
+    ['T-032', 'Chat UI', 'Nataly', 'todo', NOOWN + ' Follows T-031 in the same area.', [], 'own'],
+    ['T-029', 'Connect all tools', 'Nataly', 'todo', NOOWN, [['Azzahraa', 'EDA backend (T-017)'], ['Kareem', 'Explain and score tools (T-025, T-027)']]],
+    ['T-009', 'CI, scripts, templates', 'Kefah', 'done', 'PR #5.'], ['T-010', 'First full install and checks', 'Kefah', 'done', 'Verified on 29 Nov.'],
+    ['T-033', 'Dashboard', 'Kefah', 'done', 'PRs #6 and #7.'], ['T-034', 'Export report', 'Kefah', 'done', 'PR #6. A fix that adds quality findings is on kefah.dev without a PR.'],
+    ['T-035', 'Session expiry', 'Kefah', 'done', 'PR #5.'],
+    ['T-036', 'End-to-end test', 'Kefah', 'todo', NOOWN, [['Kareem', 'Score page (T-028)']]],
+    ['T-039', 'Demo dataset and fallback', 'Kefah', 'todo', NOOWN, [['Kareem', 'Score page (T-028)']]],
+    ['T-042', 'Usability check', 'Kefah', 'todo', NOOWN, [['Kareem', 'Score page (T-028)']]],
+    ['T-040', 'WBS export', 'Kefah', 'todo', NOOWN + ' The WBS Excel template has not arrived.', [], 'ext'],
+    ['T-043', 'Capstone report', 'Team', 'progress', 'Due 17 Dec. Sections 1 and 2 drafted by Heba; sections 3 to 6 are blank.'], ['T-044', 'Slides', 'Team', 'todo', 'Due 17 Dec.', [], 'own'], ['T-045', 'Demo rehearsal', 'Team', 'todo', 'Pitch on 18–19 Dec.', [], 'own']
+  ].map(function (t) { return { id: t[0], t: t[1], o: t[2], s: t[3], n: t[4], w: t[5] || [], f: t[6] }; });
+  var ORDER = ['done', 'review', 'progress', 'todo'];
+  function cnt(list, s) { return list.filter(function (t) { return t.s === s; }).length; }
+  function canStart(t) { return (t.s === 'todo' || t.s === 'progress') && !t.w.length && !t.f; }
+  document.getElementById('strip').innerHTML = '<span class="bar" aria-hidden="true">' + ORDER.map(function (s) { return '<i class="bg-' + s + '" style="flex:' + cnt(TASKS, s) + '"></i>'; }).join('') + '</span><span class="nums">' + ORDER.map(function (s) { return '<span><span class="dot bg-' + s + '"></span><b>' + cnt(TASKS, s) + '</b> ' + STATUS[s].toLowerCase() + '</span>'; }).join('') + '<span class="muted">of ' + TASKS.length + ' tasks</span></span>';
+  var person = null, depsvg = document.getElementById('depsvg');
+  document.getElementById('people').innerHTML = Object.keys(PEOPLE).map(function (p) {
+    var P = PEOPLE[p], l = TASKS.filter(function (t) { return t.o === p; });
+    var w = l.filter(function (t) { return t.w.length; }).length, r = l.filter(canStart).length;
+    return '<button type="button" class="person" data-p="' + p + '" aria-pressed="false"><span class="top"><span class="nm">' + p + '</span><span class="area" style="background:' + AREA[P.a][1] + '">' + P.a + '</span></span><span class="duty">' + esc(P.duty) + '</span>' +
+      '<span class="bar" role="img" aria-label="' + ORDER.map(function (s) { return cnt(l, s) + ' ' + STATUS[s].toLowerCase(); }).join(', ') + '">' + ORDER.map(function (s) { var c = cnt(l, s); return c ? '<i class="bg-' + s + '" style="flex:' + c + '"></i>' : ''; }).join('') + '</span>' +
+      '<span class="duty">' + ORDER.filter(function (s) { return cnt(l, s); }).map(function (s) { return cnt(l, s) + ' ' + STATUS[s].toLowerCase(); }).join(' · ') + '</span>' +
+      '<span class="facts"><span class="' + (r ? 'ready' : 'muted') + '">' + r + ' can move now</span><span class="' + (w ? 'wait' : 'muted') + '">' + w + ' waiting on others</span></span>' +
+      '<span class="last">Last commit ' + P.last + ' · PRs: ' + esc(P.prs) + '</span></button>';
+  }).join('');
+  document.getElementById('teamnote').textContent = 'Read with care: commits and PRs only show work that was pushed. PR size varies a lot, and local work, research and meetings do not appear. No pull request has a recorded GitHub review, although the team rule asks for one approval each.';
+  // dependency arrows, derived from TASKS
+  var DEP = {};
+  TASKS.forEach(function (t) { t.w.forEach(function (w) { var k = t.o + '>' + w[0]; (DEP[k] = DEP[k] || []).push(t.id + ' ' + t.t + ': ' + w[1]); }); });
+  (function () {
+    var d = el('defs', {}, depsvg), m = el('marker', { id: 'darr', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 12, markerHeight: 12, markerUnits: 'userSpaceOnUse', orient: 'auto' }, d);
+    el('path', { d: 'M0,0 L10,5 L0,10 z', style: 'fill:var(--edge);stroke:none' }, m);
+    Object.keys(DEP).forEach(function (k) {
+      var ab = k.split('>'), a = PEOPLE[ab[0]], b = PEOPLE[ab[1]], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+      var off = Math.abs(dy) < 1 ? 26 : 30, cx = (a.x + b.x) / 2 - uy * off, cy = (a.y + b.y) / 2 + ux * off;
+      if (Math.abs(dy) < 1 && Math.abs(dx) > 300) { cy = a.y + 110 * (a.y > 200 ? -1 : 1); }
+      function rim(p) { var vx = cx - p.x, vy = cy - p.y, s = Math.min(66 / Math.max(Math.abs(vx), 0.01), 34 / Math.max(Math.abs(vy), 0.01)); return [p.x + vx * s, p.y + vy * s]; }
+      var s = rim(a), e = rim(b), g = el('g', { class: 'dep', 'data-k': k }, depsvg);
+      el('path', { d: 'M' + s + ' Q' + cx + ',' + cy + ' ' + e, 'marker-end': 'url(#darr)' }, g);
+      var mx = (s[0] + 2 * cx + e[0]) / 4, my = (s[1] + 2 * cy + e[1]) / 4, n = el('g', { class: 'num' }, g);
+      el('circle', { cx: mx, cy: my, r: 11 }, n); el('text', { x: mx, y: my + 4 }, n).textContent = DEP[k].length;
+    });
+    Object.keys(PEOPLE).forEach(function (p) {
+      var P = PEOPLE[p], g = el('g', { class: 'pnode', tabindex: 0, role: 'button', 'aria-label': p, 'data-p': p }, depsvg);
+      el('rect', { x: P.x - 62, y: P.y - 30, width: 124, height: 60, rx: 10, fill: AREA[P.a][1] }, g);
+      el('text', { x: P.x, y: P.y - 1 }, g).textContent = p;
+      el('text', { x: P.x, y: P.y + 17, class: 's' }, g).textContent = P.a;
+      g.addEventListener('click', function () { pick(p); });
+      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(p); } });
+    });
+  })();
+  function pick(p) {
+    person = p === person ? null : p;
+    document.querySelectorAll('.person').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.p === person ? 'true' : 'false'); });
+    depsvg.querySelectorAll('.pnode').forEach(function (g) { g.classList.toggle('sel', g.dataset.p === person); });
+    depsvg.querySelectorAll('.dep').forEach(function (g) { var ab = g.dataset.k.split('>'), hit = ab[0] === person || ab[1] === person; g.classList.toggle('on', !!person && hit); g.classList.toggle('off', !!person && !hit); });
+    var keys2 = Object.keys(DEP).filter(function (k) { var ab = k.split('>'); return !person || ab[0] === person || ab[1] === person; });
+    document.getElementById('dephead').textContent = person ? 'Links for ' + person : 'All waiting links';
+    document.getElementById('deplist').innerHTML = keys2.map(function (k) { var ab = k.split('>'); return '<li><details' + (person ? ' open' : '') + '><summary><span>' + ab[0] + ' needs ' + ab[1] + '</span><span>' + DEP[k].length + (DEP[k].length > 1 ? ' things' : ' thing') + '</span></summary>' + DEP[k].map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</details></li>'; }).join('') || '<li class="empty">' + person + ' is not waiting for a teammate\'s task, and no task is waiting for ' + person + '.</li>';
+    var l = TASKS.filter(function (t) { return !person || t.o === person; });
+    document.getElementById('boardhead').textContent = person ? person + '\'s tasks' : 'All ' + TASKS.length + ' tasks';
+    document.getElementById('pinfo').hidden = !person;
+    document.getElementById('boardnote').textContent = person ? person + ': ' + PEOPLE[person].note : '';
+    document.getElementById('board').innerHTML = ORDER.map(function (s) {
+      var c = l.filter(function (t) { return t.s === s; });
+      return '<div class="col"><h3 style="border-color:var(--' + s + ')">' + STATUS[s] + ' <span class="muted">' + c.length + '</span></h3>' + (c.map(function (t, i) {
+        var flag = t.w.length ? '<span class="flag wait">Waiting for ' + t.w.map(function (w) { return w[0]; }).join(' and ') + '</span>' : t.f === 'ext' ? '<span class="flag wait">Waiting for the template</span>' : canStart(t) ? '<span class="flag ready">' + (t.s === 'todo' ? 'Can start now' : 'Can continue now') + '</span>' : '';
+        return '<details class="task"' + (!person && i > 5 ? ' hidden' : '') + '><summary><span class="id"><span>' + t.id + '</span></span><span class="ttl">' + esc(t.t) + '</span>' + (person ? '' : '<span class="who"><i style="background:' + (PEOPLE[t.o] ? AREA[PEOPLE[t.o].a][1] : 'var(--ink)') + '"></i>' + t.o + '</span>') + flag + '</summary><p>' + esc(t.n) + '</p>' + t.w.map(function (w) { return '<p><b>' + w[0] + ':</b> ' + esc(w[1]) + '</p>'; }).join('') + '</details>';
+      }).join('') || '<span class="hint">None</span>') + (!person && c.length > 6 ? '<button type="button" class="pill" data-more>Show ' + (c.length - 6) + ' more</button>' : '') + '</div>';
+    }).join('');
+  }
+  document.querySelectorAll('.person').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.p); }); });
+  document.getElementById('board').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-more]'); if (!b) return;
+    b.parentNode.querySelectorAll('details').forEach(function (d) { d.hidden = false; }); b.remove();
+  });
+  document.getElementById('t-jump').addEventListener('click', function () { window.scrollTo({ top: document.getElementById('boardhead').getBoundingClientRect().top + scrollY - 64, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  (function () {
+    var need = {}, total = 0;
+    Object.keys(DEP).forEach(function (k) { var b = k.split('>')[1]; need[b] = (need[b] || 0) + DEP[k].length; total += DEP[k].length; });
+    document.getElementById('depsum').textContent = total + ' things are waiting on a teammate: ' + Object.keys(need).sort(function (a, b) { return need[b] - need[a]; }).map(function (p) { return need[p] + ' on ' + p; }).join(', ') + '.';
+  })();
+  document.getElementById('t-all').addEventListener('click', function () { pick(person); });
+  pick(null);
+
+  /* ---------- comments ---------- */
+  var CST = { review: 'Built, waiting to merge', progress: 'Partly done', todo: 'Not started', none: 'Needs confirming' };
+  var COMMENTS = [
+    // { g: 'meet', st: 'progress', t: 'Use more ML models', own: 'Islam', q: 'Include as many ML models as we can. The models named were examples, not requirements.', ar: 'نضمن اكتر من مودل ml قدر المستطاع',
+    //   d: ['Logistic Regression and XGBoost are on main, against two baselines (PRs #3, #4).'], n: ['Random Forest (T-046) is planned, not started.', 'TabPFN (T-024) is not started.', 'We did not write down the example names.'] },
+    { g: 'meet', st: 'review', t: 'Calibration, with Platt and isotonic', own: 'Islam', q: 'Give calibration a lot of attention and make sure it is included: Platt scaling and isotonic calibration.', ar: '',
+      d: ['PR #14 compares uncalibrated, Platt and isotonic, and keeps the one with the lowest Brier score.', 'It adds the calibration curve, Brier score and log loss to the Models page.'], n: ['PR #14 is not merged: it needs a review and has a conflict in CHANGELOG.md.', 'Isotonic runs only with 1,000 or more calibration rows, so a file needs about 10,000 leads.', 'Scoring new leads does not use the calibrator yet (T-027, Kareem).'] },
+    { g: 'meet', st: 'progress', t: 'Calibration and confidence, per model', own: 'Islam · team for the report', q: 'Focus on the difference between calibration and confidence for each model.',
+      d: ['PR #14 explains the difference on the Models page and shows a calibration curve for each model.'], n: ['PR #14 is not merged.', 'No comparison of the two for each model on real data. The report draft describes the calibration method only.'] },
+    { g: 'meet', st: 'todo', t: 'Evaluate the agent', own: 'Nataly · no task yet', q: 'Focus on evaluating the agent at the end, and on the methods we used to evaluate it.', ar: '',
+      d: ['Measures proposed in the team chat: right tool, true numbers, privacy.'], n: ['The team has not agreed the proposal yet (see above). From the 5 Dec meeting.', 'The agent does not exist yet (T-030, T-031).', 'No task in TASKS.md covers agent evaluation. One should be added.'] },
+    { g: 'meet', st: 'progress', t: 'Document everything', own: 'Everyone', q: 'Document all of it.', ar: '',
+      d: ['Requirements, architecture, API contract and changelog are kept in the repo.', 'Detection results are written up in docs/detection_evaluation.md (PR #16).', 'Report draft: cover, Introduction and Project Execution are written (Heba, 6 Dec).'], n: ['Report sections 3 to 6 are blank, and the slides (T-044) are not started. Both are due 17 Dec.', 'No results written up yet for models, calibration or the agent.'] },
+    // { g: 'meet', st: 'none', t: 'Azzahraa\'s question: use both methods', own: 'Azzahraa to confirm', q: 'Mrad\'s answer to Azzahraa\'s question was to use both methods.', ar: '',
+    //   d: ['If this meant Platt and isotonic, PR #14 covers both.'], n: ['The chat does not say which two methods. Azzahraa should confirm.'] },
+    // { g: 'meet', st: 'none', t: 'One approach, if there is time', own: 'Kefah to confirm', q: 'Mrad suggested an approach to use if we have time.', ar: '',
+      // d: ['Nothing yet.'], n: ['Nobody wrote the name down. Ask on 7 Dec.'] },
+    { g: 'plan', st: 'progress', t: 'Split rule and minimum data', own: 'Azzahraa · Islam', q: MRAD1,
+      d: ['The rule is built and merged (PR #13): date column gives a time split, group column a group split, neither a stratified 60/20/20.', 'Team decision: never a date and a group column together.', 'Files under 100 rows, or under 20 of the rarer class, are blocked.'], n: ['Training on main still uses a stand-in that is always stratified, so it ignores the date and group columns. PR #14 improves the stand-in but does not use the merged split.', 'Minimums for each part after the split (T-047) are not started.'] },
+    { g: 'plan', st: 'progress', t: 'Calibration method and class imbalance', own: 'Islam', q: MRAD2,
+      d: ['Method chosen and built in PR #14: Platt or isotonic, fitted on half of validation, chosen on the other half.'], n: ['PR #14 is not merged.', 'Class weights (T-047) are not started. The plan is class weights for all models and no SMOTE.'] },
+    { g: 'plan', st: 'review', t: 'Measure leakage and personal-data detection', own: 'Heba', q: MRAD3,
+      d: ['Measured on seeded columns, a held-out set and Bank Marketing (PR #16).', 'Leakage, held-out set: all 16 leaky columns caught before contact, with 6 false flags.', 'Personal data, seeded: 17 of 18 caught, with 3 false flags.', '"duration" is caught before the call. Every missed and false flag is listed.'], n: ['PR #16 needs a reviewer.', 'A teammate still has to check the held-out set.', '"duration" is still wrongly flagged when predicting after the call.'] }
+  ];
+  function drawComments(f) {
+    ['meet', 'plan'].forEach(function (g) {
+      document.getElementById('c-' + g).innerHTML = COMMENTS.filter(function (c) { return c.g === g && (!f || c.st === f); }).map(function (c) {
+        function ul(a) { return '<ul>' + a.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; }
+        return '<details class="cmt" open><summary class="head"><h3>' + esc(c.t) + '</h3><span class="chip ' + c.st + '">' + CST[c.st] + '</span><span class="own">' + esc(c.own) + '</span></summary><div class="inside"><p class="q">' + esc(c.q) + '</p>' + (c.ar ? '<p class="ar" dir="rtl" lang="ar">' + esc(c.ar) + '</p>' : '') + '<div class="two"><div><h4 class="ready">Done</h4>' + ul(c.d) + '</div><div><h4 class="wait">Not done yet</h4>' + ul(c.n) + '</div></div></div></details>';
+      }).join('') || '<span class="hint">None with this status.</span>';
+    });
+  }
+  document.getElementById('cfilter').innerHTML = [''].concat(Object.keys(CST).filter(function (k) { return COMMENTS.some(function (c) { return c.st === k; }); })).map(function (k) { return '<button type="button" class="pill" data-f="' + k + '" aria-pressed="' + !k + '">' + (k ? CST[k] : 'All') + ' ' + COMMENTS.filter(function (c) { return !k || c.st === k; }).length + '</button>'; }).join('');
+  document.querySelectorAll('#cfilter button').forEach(function (b) { b.addEventListener('click', function () { document.querySelectorAll('#cfilter button').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); }); drawComments(b.dataset.f); }); });
+  drawComments('');
+
+  /* ---------- tabs ---------- */
+  var tabs = document.querySelectorAll('[role="tab"]');
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      opener = null; closeDrawer();
+      tabs.forEach(function (o) {
+        var on = o === t; o.setAttribute('aria-selected', on ? 'true' : 'false');
+        var v = document.getElementById(o.getAttribute('aria-controls'));
+        v.hidden = !on; v.style.display = on ? 'grid' : '';
+      });
+      try { history.replaceState(null, '', '#' + t.id.replace('tab-', '')); } catch (e) {}
+    });
+  });
+  var start = (location.hash || '').slice(1);
+  var st = document.getElementById('tab-' + start);
+  if (st) st.click();
+})();
+</script>

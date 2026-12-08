@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.workflow import SessionConfigResponse
+
 
 class ComponentStatus(BaseModel):
     available: bool
@@ -47,6 +49,9 @@ class SessionResponse(BaseModel):
     expires_at: datetime
     storage_note: str = Field(description="Tells the user where and how long data is stored.")
     inspection: DatasetInspection
+    config: SessionConfigResponse | None = Field(
+        default=None, description="The saved setup (PUT /config); null until it is saved."
+    )
 
 
 class SessionDeleted(BaseModel):

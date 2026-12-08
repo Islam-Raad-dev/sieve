@@ -2079,6 +2079,23 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Details"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk",
+            "description": "How likely the problem is real, for findings that are suspicions (leakage). High and medium are WARNINGs; low is INFO, listed for the user to review. None elsewhere."
           }
         },
         "type": "object",
@@ -2853,6 +2870,14 @@
             ],
             "title": "Time Column",
             "description": "Optional date column for a time-based split (older rows train, newer rows evaluate). Cannot be combined with group_column yet."
+          },
+          "personal_data_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Personal Data Columns",
+            "description": "Columns the user confirmed as personal data after reviewing Sieve's suggestions (FR-006). They are never model inputs, so they must not be in confirmed_features."
           }
         },
         "additionalProperties": false,
@@ -2950,6 +2975,14 @@
             "title": "Time Column",
             "description": "Optional date column for a time-based split (older rows train, newer rows evaluate). Cannot be combined with group_column yet."
           },
+          "personal_data_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Personal Data Columns",
+            "description": "Columns the user confirmed as personal data after reviewing Sieve's suggestions (FR-006). They are never model inputs, so they must not be in confirmed_features."
+          },
           "session_id": {
             "type": "string",
             "title": "Session Id"
@@ -3011,6 +3044,17 @@
           },
           "inspection": {
             "$ref": "#/components/schemas/DatasetInspection"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionConfigResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved setup (PUT /config); null until it is saved."
           }
         },
         "type": "object",

@@ -64,6 +64,13 @@ class SessionConfigRequest(BaseModel):
             "evaluate). Cannot be combined with group_column yet."
         ),
     )
+    personal_data_columns: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Columns the user confirmed as personal data after reviewing Sieve's suggestions "
+            "(FR-006). They are never model inputs, so they must not be in confirmed_features."
+        ),
+    )
 
 
 class SessionConfigResponse(SessionConfigRequest):

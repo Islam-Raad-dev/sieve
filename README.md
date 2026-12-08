@@ -5,8 +5,9 @@ leads, check data quality and leakage, compare Logistic Regression, XGBoost, and
 TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
 classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
-> Status: foundation only (milestone M0). Most workflow endpoints are stubs that return
-> 501 until their task in [TASKS.md](TASKS.md) is done. The frontend can run on mock data.
+> Status (2026-12-06): upload, setup, data-quality checks, training, model comparison, dashboard
+> and export work. Explore, Explain, new-lead ranking and chat are not connected yet; their
+> tasks are in [TASKS.md](TASKS.md). The frontend can also run on mock data.
 
 ## Prerequisites
 - Python 3.11 or newer
@@ -44,7 +45,8 @@ python scripts/export_openapi.py   # after any API change; a test checks it
 | `backend/tests` | pytest tests and small synthetic fixtures |
 | `frontend/src` | React app: `app` shell, `api` client + mocks, `pages`, `components`, `hooks` |
 | `scripts` | setup, dev, fixtures, OpenAPI export, dataset instructions |
-| `docs` | [BRD](docs/BRD.md), [Architecture](docs/ARCHITECTURE.md), [Project context](docs/PROJECT_CONTEXT.md), `openapi.json` |
+| `docs` | [BRD](docs/BRD.md), [Architecture](docs/ARCHITECTURE.md), [Project context](docs/PROJECT_CONTEXT.md), [detection evaluation](docs/detection_evaluation.md), `openapi.json` |
+| `report` | Capstone final report (draft, Word) |
 
 Start with [AGENTS.md](AGENTS.md) (rules for people and AI tools) and [TASKS.md](TASKS.md).
 

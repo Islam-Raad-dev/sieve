@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
+from pydantic import ValidationError
 
+from app.core.errors import SessionCorrupted
 from app.core.logging import get_logger
 from app.core.state import AppState, get_state
 from app.data.upload import parse_csv, validate_columns, validate_filename, validate_size
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.session import DatasetInspection, SessionDeleted, SessionResponse
+from app.schemas.workflow import SessionConfigResponse
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = get_logger("api.sessions")
@@ -35,6 +38,15 @@ async def _read_limited(upload: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
+def _saved_config(config: dict[str, Any] | None) -> SessionConfigResponse | None:
+    if config is None:
+        return None
+    try:
+        return SessionConfigResponse.model_validate(config)
+    except ValidationError as exc:
+        raise SessionCorrupted() from exc
+
+
 def _session_response(state: AppState, session_id: str) -> SessionResponse:
     meta = state.store.load(session_id)
     inspection = state.registry.dispatch(
@@ -47,6 +59,7 @@ def _session_response(state: AppState, session_id: str) -> SessionResponse:
         expires_at=meta.expires_at,
         storage_note=storage_note(state),
         inspection=inspection,
+        config=_saved_config(meta.config),
     )
 
 
