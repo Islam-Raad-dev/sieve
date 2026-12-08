@@ -11,6 +11,7 @@ import { ApiStates, EmptyState, ErrorState, LoadingState } from '../../component
 
 const MODEL_OPTIONS = [
   { id: 'logistic_regression', label: 'Logistic Regression' },
+  { id: 'random_forest', label: 'Random Forest' },
   { id: 'xgboost', label: 'XGBoost' },
   { id: 'tabpfn', label: 'TabPFN (experimental)' },
 ];
@@ -286,8 +287,8 @@ function Models({ sessionId, pollIntervalMs }) {
         <EmptyState title="No models trained yet">
           <p>
             Save your target and features in <Link to="/setup">Step 2</Link>, then click{' '}
-            <strong>Train models</strong> above to compare Logistic Regression, XGBoost, and
-            required baselines.
+            <strong>Train models</strong> above to compare Logistic Regression, Random Forest,
+            XGBoost, and required baselines.
           </p>
         </EmptyState>
       ) : (
