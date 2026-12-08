@@ -1120,12 +1120,19 @@ select:focus-visible {
 }
 
 /* Plain ticks like the Models page: undo the text-box styling of form inputs. */
-.content .feature-option input[type='checkbox'] {
+.content .feature-option input[type='checkbox'],
+.content .finding-acknowledge input[type='checkbox'] {
   flex: none;
   width: auto;
   min-height: auto;
   margin: 0;
   padding: 0;
+}
+
+.finding-acknowledge {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .finding-column code {

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../../app/SessionContext.jsx';
 import { api, ApiError } from '../../api/client.js';
 import mockConfig from '../../api/mocks/config.json';
+import mockQuality from '../../api/mocks/quality.json';
 import mockSession from '../../api/mocks/session.json';
 import QualityPage from './QualityPage.jsx';
 
@@ -26,6 +27,14 @@ function renderPage(sessionId = SESSION) {
   );
 }
 
+const WARNINGS = mockQuality.findings.filter((f) => f.severity === 'WARNING').map((f) => f.id);
+
+/** A session whose saved setup accepts these warnings. */
+const sessionWith = (acknowledged) => ({
+  ...structuredClone(mockSession),
+  config: { ...mockConfig, acknowledged_warnings: acknowledged },
+});
+
 const blockerReport = {
   session_id: SESSION,
   can_continue: false,
@@ -44,12 +53,48 @@ const blockerReport = {
 };
 
 describe('QualityPage', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getSession.mockResolvedValue(structuredClone(mockSession));
+  });
+
+  it('starts from the saved ticks and saves each change with the rest of the setup', async () => {
+    api.getSession.mockResolvedValue(sessionWith([WARNINGS[0], 'OLD:dataset']));
+    renderPage();
+    expect(await screen.findByText(/1 of 3 warnings accepted/)).toBeInTheDocument();
+    for (const box of screen.getAllByRole('checkbox')) {
+      if (!box.checked) await userEvent.click(box);
+    }
+    expect(screen.getByText('You accepted every warning.')).toBeInTheDocument();
+    expect(screen.getByText('Ready to continue')).toBeInTheDocument();
+    const body = api.putConfig.mock.lastCall[1];
+    expect([...body.acknowledged_warnings].sort()).toEqual([...WARNINGS].sort());
+    expect(body.target_column).toBe(mockConfig.target_column);
+    expect(body.confirmed_features).toEqual(mockConfig.confirmed_features);
+    expect(body).not.toHaveProperty('session_id');
+    expect(body).not.toHaveProperty('updated_at');
+  });
+
+  it('undoes the tick and shows the error when saving fails', async () => {
+    api.getSession.mockResolvedValue(sessionWith([]));
+    api.putConfig.mockRejectedValueOnce(new ApiError('NETWORK_ERROR', 'Not reachable.', 0));
+    renderPage();
+    await userEvent.click((await screen.findAllByRole('checkbox'))[0]);
+    expect(await screen.findByText('Not reachable.')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')[0]).not.toBeChecked();
+  });
+
+  it('asks for the setup first when none is saved', async () => {
+    renderPage();
+    expect(await screen.findByText(/Save your setup in Step 2/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
 
   it('shows each finding with its column and counts', async () => {
+    api.getSession.mockResolvedValue(sessionWith([]));
     renderPage();
     expect(await screen.findByText('Review before continuing')).toBeInTheDocument();
-    expect(screen.getByText('3 warnings, 2 info notes')).toBeInTheDocument();
+    expect(screen.getByText('3 warnings, 1 info note')).toBeInTheDocument();
     expect(screen.getByText('industry')).toBeInTheDocument();
     expect(screen.getByText('12 (4% of rows) · 2 distinct values')).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')).toHaveLength(3); // three WARNINGs, no BLOCKER
@@ -76,7 +121,7 @@ describe('QualityPage', () => {
     expect(await screen.findByText('Ready to continue')).toBeInTheDocument();
     expect(screen.getByText('2 info notes')).toBeInTheDocument();
     expect(screen.getByText('There are no warnings to review.')).toBeInTheDocument();
-    expect(screen.queryByText(/acknowledging/)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('re-checks on request', async () => {

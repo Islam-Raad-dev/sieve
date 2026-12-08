@@ -5,6 +5,12 @@
 - Added: graceful skip handling whenever TabPFN is uninstalled, local v2 weights are absent (CI stays weights-free), data exceeds real v2 limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), or memory/runtime fails, recording clear reasons in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while other models still train; `ExperimentRecord` adds optional `model_license`, `model_limits`, and `skipped_models` fields and records honest `ClassImbalanceRecord(strategy="none_unsupported")`.
 - Updated: `TrainRequest` defaults and `ModelsPage.jsx` check all four core models by default and display the required `"Built with PriorLabs-TabPFN"` attribution and license link; `backend/requirements.txt` adds `tabpfn==10.3.0`; `.github/workflows/ci.yml` pre-installs CPU-only PyTorch on `ubuntu-latest`; `scripts/setup.py` removes `--with-tabpfn` and pre-installs CPU-only PyTorch on Linux without NVIDIA GPU.
 - Documented: TabPFN v2 license facts, limits, and CPU latency/memory measurements in `docs/PROJECT_CONTEXT.md` ("Spike notes"); updated `TASKS.md` (`T-047 -> COMPLETED`, `T-046 -> IN_PROGRESS` pending A2 T-015, `T-024 -> NEEDS_REVIEW`).
+## 2026-12-08: Accepting data-quality warnings (T-014)
+- Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
+  the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.
+- Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
+  the prediction moment changes.
+- Updated: each training run and the export record only the warnings accepted for that training.
 
 ## 2026-12-08: Random Forest model, split sufficiency gate, and class-imbalance handling (T-046, T-047)
 - Added: deterministic `RandomForestClassifier` (`random_forest`, unscaled numeric pipeline via temporary `contracts.py` adapter, centralized conservative defaults in `backend/app/ml/train.py`, `schema_version = 1`, positive class last) wired into `ModelName`, `train_models_job`, `compare_models`, shared calibration, `docs/openapi.json` (additive enum value), and the Models page checkboxes (unchecked by default).

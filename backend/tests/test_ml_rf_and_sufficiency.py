@@ -746,6 +746,11 @@ def test_full_api_imbalanced_10_pct_fixture_trains_lr_rf_xgboost_under_default_t
                 ],
                 "primary_metric": "pr_auc",
                 "k": 25,
+                # Training requires accepting the dataset's real warnings (T-014).
+                "acknowledged_warnings": [
+                    "LEAKAGE_UNUSUALLY_STRONG:emails_opened",
+                    "LEAKAGE_UNUSUALLY_STRONG:pages_visited",
+                ],
             },
         )
         assert cfg.status_code == 200, cfg.text
