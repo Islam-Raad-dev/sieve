@@ -7,6 +7,7 @@ compatibility), never on exact metric values.
 
 from __future__ import annotations
 
+import io
 from dataclasses import replace
 
 import joblib
@@ -18,6 +19,7 @@ from hypothesis import given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 
 from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
@@ -26,6 +28,7 @@ from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import (
     ExcludedColumn,
     PreparedSplit,
+    encode_binary_target,
     temporary_build_preprocessor,
     temporary_partition_validation_split,
     temporary_prepare_split,
@@ -898,3 +901,296 @@ def test_tool_registry_train_models_enforces_default_sufficiency_gate(
     assert done.error is not None
     assert done.error.code == "VALIDATION_ERROR"
     assert "calibration" in done.error.message
+
+
+# --- Group-split old-first replay stability regression tests (PR-5 follow-up) --------
+def _make_skewed_group_df(
+    *,
+    n_huge_neg: int,
+    huge_neg_size: int,
+    n_huge_pos: int,
+    huge_pos_size: int,
+    n_mixed: int,
+    mixed_pos: int,
+    mixed_neg: int,
+) -> pd.DataFrame:
+    rows: list[dict[str, object]] = []
+    rid = 0
+    for i in range(n_huge_neg):
+        for _ in range(huge_neg_size):
+            rows.append(
+                {"row_id": rid, "account_id": f"huge_n_{i}", "f1": rid * 0.1, "converted": 0}
+            )
+            rid += 1
+    for i in range(n_huge_pos):
+        for _ in range(huge_pos_size):
+            rows.append(
+                {"row_id": rid, "account_id": f"huge_p_{i}", "f1": rid * 0.1, "converted": 1}
+            )
+            rid += 1
+    for i in range(n_mixed):
+        for _ in range(mixed_pos):
+            rows.append(
+                {"row_id": rid, "account_id": f"mix_{i:02d}", "f1": rid * 0.1, "converted": 1}
+            )
+            rid += 1
+        for _ in range(mixed_neg):
+            rows.append(
+                {"row_id": rid, "account_id": f"mix_{i:02d}", "f1": rid * 0.1, "converted": 0}
+            )
+            rid += 1
+    return pd.DataFrame(rows)
+
+
+def _origin_main_prepare_group_split(
+    df: pd.DataFrame,
+    *,
+    target_column: str,
+    positive_label: str,
+    confirmed_features: list[str],
+    seed: int,
+    group_column: str,
+) -> PreparedSplit:
+    """Reference copy of origin/main outer group split + inner 50/50 partition logic."""
+    features = list(dict.fromkeys(confirmed_features))
+    y, valid_index, _ = encode_binary_target(df[target_column], positive_label)
+    X_all = df.loc[valid_index, features].copy()
+    positions = np.arange(len(X_all))
+    group_series = df.loc[valid_index, group_column].reset_index(drop=True)
+    group_arr = group_series.astype(str).to_numpy()
+    unique_groups = pd.unique(group_arr)
+    if len(unique_groups) < 3:
+        raise ValidationFailed("At least 3 distinct groups are required.")
+
+    outer: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    if len(unique_groups) >= 5:
+        try:
+            sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+            folds = [test_idx for _, test_idx in sgkf.split(positions, y, group_arr)]
+            if len(folds) == 5 and all(len(f) > 0 for f in folds):
+                tr = np.concatenate([folds[0], folds[1], folds[2]])
+                va = folds[3]
+                te = folds[4]
+                if (
+                    len(np.unique(y[tr])) == 2
+                    and len(np.unique(y[va])) == 2
+                    and len(np.unique(y[te])) == 2
+                ):
+                    outer = (tr, va, te)
+        except ValueError:
+            pass
+
+    if outer is None:
+        gss_outer = GroupShuffleSplit(n_splits=1, test_size=0.4, random_state=seed)
+        tr, tmp = next(gss_outer.split(positions, y, group_arr))
+        tmp_groups = group_arr[tmp]
+        if len(pd.unique(tmp_groups)) < 2:
+            raise ValidationFailed("Not enough distinct groups remain for valid/test.")
+        gss_inner = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 1)
+        va_rel, te_rel = next(gss_inner.split(tmp, y[tmp], tmp_groups))
+        outer = (tr, tmp[va_rel], tmp[te_rel])
+
+    train_pos, valid_pos, test_pos = outer
+    y_train, y_valid, y_test = y[train_pos], y[valid_pos], y[test_pos]
+    for part_y in (y_train, y_valid, y_test):
+        if len(np.unique(part_y)) < 2:
+            raise ValidationFailed("Each split must contain both classes.")
+
+    def _bal(arr: np.ndarray) -> dict[str, int]:
+        return {"0": int(np.sum(arr == 0)), "1": int(np.sum(arr == 1))}
+
+    base = PreparedSplit(
+        X_train=X_all.iloc[train_pos].reset_index(drop=True),
+        X_valid=X_all.iloc[valid_pos].reset_index(drop=True),
+        X_test=X_all.iloc[test_pos].reset_index(drop=True),
+        y_train=y_train,
+        y_valid=y_valid,
+        y_test=y_test,
+        train_indices=[int(valid_index[i]) for i in train_pos],
+        valid_indices=[int(valid_index[i]) for i in valid_pos],
+        test_indices=[int(valid_index[i]) for i in test_pos],
+        split_strategy="group",
+        split_class_balance={
+            "train": _bal(y_train),
+            "valid": _bal(y_valid),
+            "test": _bal(y_test),
+        },
+        input_columns=features,
+        input_dtypes={c: str(X_all[c].dtype) for c in features},
+        excluded_columns=[],
+        numeric_columns=[c for c in features if pd.api.types.is_numeric_dtype(X_all[c])],
+        categorical_columns=[c for c in features if not pd.api.types.is_numeric_dtype(X_all[c])],
+        target_column=target_column,
+        positive_label=positive_label,
+        classes=[0, 1],
+        seed=seed,
+        warnings=[],
+    )
+    return temporary_partition_validation_split(
+        base,
+        seed=seed,
+        valid_groups=group_series.iloc[valid_pos].reset_index(drop=True),
+    )
+
+
+def test_group_split_old_first_replays_identical_to_origin_main_on_seed_7():
+    df = _make_skewed_group_df(
+        n_huge_neg=4,
+        huge_neg_size=1000,
+        n_huge_pos=1,
+        huge_pos_size=1000,
+        n_mixed=50,
+        mixed_pos=10,
+        mixed_neg=5,
+    )
+    expected = _origin_main_prepare_group_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=["row_id", "f1"],
+        seed=7,
+        group_column="account_id",
+    )
+    actual = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=["row_id", "f1"],
+        seed=7,
+        group_column="account_id",
+    )
+
+    assert actual.train_indices == expected.train_indices
+    assert actual.valid_indices == expected.valid_indices
+    assert actual.cal_indices == expected.cal_indices
+    assert actual.sel_indices == expected.sel_indices
+    assert actual.test_indices == expected.test_indices
+    assert actual.split_class_balance == expected.split_class_balance
+
+    gate = check_split_sufficiency(actual, group_values=df["account_id"])
+    assert gate.part_group_counts == {"train": 33, "calibration": 5, "selection": 6, "test": 11}
+
+
+def test_group_split_old_first_succeeds_on_seed_11_skewed_groups():
+    df = _make_skewed_group_df(
+        n_huge_neg=5,
+        huge_neg_size=500,
+        n_huge_pos=0,
+        huge_pos_size=0,
+        n_mixed=4,
+        mixed_pos=5,
+        mixed_neg=5,
+    )
+    for seed in (11, 18, 19):
+        expected = _origin_main_prepare_group_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["row_id", "f1"],
+            seed=seed,
+            group_column="account_id",
+        )
+        actual = temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["row_id", "f1"],
+            seed=seed,
+            group_column="account_id",
+        )
+        assert actual.train_indices == expected.train_indices
+        assert actual.valid_indices == expected.valid_indices
+        assert actual.cal_indices == expected.cal_indices
+        assert actual.sel_indices == expected.sel_indices
+        assert actual.test_indices == expected.test_indices
+        assert actual.split_class_balance == expected.split_class_balance
+        for part_y in (actual.y_train, actual.y_cal, actual.y_sel, actual.y_test):
+            assert part_y is not None
+            assert len(np.unique(part_y)) == 2
+
+        part_groups = [
+            set(df.loc[idx, "account_id"])
+            for idx in (
+                actual.train_indices,
+                actual.cal_indices,
+                actual.sel_indices,
+                actual.test_indices,
+            )
+        ]
+        for i in range(len(part_groups)):
+            for j in range(i + 1, len(part_groups)):
+                assert part_groups[i].isdisjoint(part_groups[j])
+
+
+def test_group_split_duplicate_entities_fixture_replays_identical_across_seeds(fixture_bytes):
+    df = pd.read_csv(io.BytesIO(fixture_bytes("duplicate_entities.csv")))
+    features = [c for c in df.columns if c not in ("converted", "account_id")]
+
+    for seed in (0, 1, 7, 11, 42, 99):
+        expected = _origin_main_prepare_group_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=features,
+            seed=seed,
+            group_column="account_id",
+        )
+        actual = temporary_prepare_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=features,
+            seed=seed,
+            group_column="account_id",
+        )
+        assert actual.train_indices == expected.train_indices
+        assert actual.valid_indices == expected.valid_indices
+        assert actual.cal_indices == expected.cal_indices
+        assert actual.sel_indices == expected.sel_indices
+        assert actual.test_indices == expected.test_indices
+        assert actual.split_class_balance == expected.split_class_balance
+
+
+def test_group_split_fallback_recovers_when_origin_main_fails_inner_partition():
+    df = _make_skewed_group_df(
+        n_huge_neg=5,
+        huge_neg_size=500,
+        n_huge_pos=0,
+        huge_pos_size=0,
+        n_mixed=4,
+        mixed_pos=5,
+        mixed_neg=5,
+    )
+    with pytest.raises(ValidationFailed):
+        _origin_main_prepare_group_split(
+            df,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=["row_id", "f1"],
+            seed=1,
+            group_column="account_id",
+        )
+
+    actual = temporary_prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=["row_id", "f1"],
+        seed=1,
+        group_column="account_id",
+    )
+    for part_y in (actual.y_train, actual.y_cal, actual.y_sel, actual.y_test):
+        assert part_y is not None
+        assert len(np.unique(part_y)) == 2
+    part_groups = [
+        set(df.loc[idx, "account_id"])
+        for idx in (
+            actual.train_indices,
+            actual.cal_indices,
+            actual.sel_indices,
+            actual.test_indices,
+        )
+    ]
+    for i in range(len(part_groups)):
+        for j in range(i + 1, len(part_groups)):
+            assert part_groups[i].isdisjoint(part_groups[j])

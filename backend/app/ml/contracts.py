@@ -389,50 +389,99 @@ def _split_outer_group(
         train_p: np.ndarray, valid_p: np.ndarray, test_p: np.ndarray
     ) -> bool:
         y_tr, y_va, y_te = y[train_p], y[valid_p], y[test_p]
-        return (
+        if not (
             len(np.unique(y_tr)) == 2
             and len(np.unique(y_te)) == 2
             and len(y_va) >= 4
             and min(int(np.sum(y_va == 0)), int(np.sum(y_va == 1))) >= 2
-            and len(pd.unique(group_arr[valid_p])) >= 2
-        )
+        ):
+            return False
+        g_va = group_arr[valid_p]
+        if (
+            len(pd.unique(g_va)) < 2
+            or len(pd.unique(g_va[y_va == 0])) < 2
+            or len(pd.unique(g_va[y_va == 1])) < 2
+        ):
+            return False
+        try:
+            cal_pos, sel_pos = _partition_validation_group(
+                np.arange(len(y_va)), y_va, g_va, seed=seed
+            )
+        except ValidationFailed:
+            return False
+        return len(np.unique(y_va[cal_pos])) == 2 and len(np.unique(y_va[sel_pos])) == 2
 
+    def _compute_gss_candidate() -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray] | None, int]:
+        gss_outer = GroupShuffleSplit(n_splits=1, test_size=0.4, random_state=seed)
+        tr_pos, tmp_pos = next(gss_outer.split(positions, y, group_arr))
+        tmp_groups = group_arr[tmp_pos]
+        tmp_group_count = len(pd.unique(tmp_groups))
+        if tmp_group_count < 2:
+            return None, tmp_group_count
+        gss_inner = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 1)
+        va_rel, te_rel = next(gss_inner.split(tmp_pos, y[tmp_pos], tmp_groups))
+        return (tr_pos, tmp_pos[va_rel], tmp_pos[te_rel]), tmp_group_count
+
+    folds: list[np.ndarray] | None = None
+    old_candidate: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    gss_candidate: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    gss_temp_group_count: int | None = None
+
+    # Old-first: compute the exact origin/main outer group split (SGKF (3, 4), else GSS)
+    # and keep it unchanged whenever it is valid and its 50/50 inner partition succeeds.
     if len(unique_groups) >= 5:
         try:
             sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
-            folds = [test_idx for _, test_idx in sgkf.split(positions, y, group_arr)]
-            if len(folds) == 5 and all(len(f) > 0 for f in folds):
-                pair_order = [(3, 4), (4, 3)] + [
-                    (v_idx, t_idx)
-                    for v_idx in range(5)
-                    for t_idx in range(5)
-                    if v_idx != t_idx and (v_idx, t_idx) not in ((3, 4), (4, 3))
-                ]
-                for v_idx, t_idx in pair_order:
-                    train_pos = np.concatenate(
-                        [folds[i] for i in range(5) if i not in (v_idx, t_idx)]
-                    )
-                    valid_pos = folds[v_idx]
-                    test_pos = folds[t_idx]
-                    if _valid_outer_group_parts(train_pos, valid_pos, test_pos):
-                        return train_pos, valid_pos, test_pos
+            candidate_folds = [test_idx for _, test_idx in sgkf.split(positions, y, group_arr)]
+            if len(candidate_folds) == 5 and all(len(f) > 0 for f in candidate_folds):
+                folds = candidate_folds
+                train_pos = np.concatenate([folds[0], folds[1], folds[2]])
+                valid_pos = folds[3]
+                test_pos = folds[4]
+                if (
+                    len(np.unique(y[train_pos])) == 2
+                    and len(np.unique(y[valid_pos])) == 2
+                    and len(np.unique(y[test_pos])) == 2
+                ):
+                    old_candidate = (train_pos, valid_pos, test_pos)
         except ValueError:
-            pass
+            folds = None
 
-    gss_outer = GroupShuffleSplit(n_splits=1, test_size=0.4, random_state=seed)
-    train_pos, temp_pos = next(gss_outer.split(positions, y, group_arr))
-    temp_groups = group_arr[temp_pos]
-    if len(pd.unique(temp_groups)) < 3:
+    if old_candidate is None:
+        gss_candidate, gss_temp_group_count = _compute_gss_candidate()
+        old_candidate = gss_candidate
+
+    if old_candidate is not None and _valid_outer_group_parts(*old_candidate):
+        return old_candidate
+
+    # Only if the origin/main split is invalid or cannot partition validation 50/50,
+    # search alternate SGKF fold pairs, then fall back to GSS (with optional valid/test swap).
+    if folds is not None:
+        pair_order = [(4, 3)] + [
+            (v_idx, t_idx)
+            for v_idx in range(5)
+            for t_idx in range(5)
+            if v_idx != t_idx and (v_idx, t_idx) not in ((3, 4), (4, 3))
+        ]
+        for v_idx, t_idx in pair_order:
+            train_pos = np.concatenate([folds[i] for i in range(5) if i not in (v_idx, t_idx)])
+            valid_pos = folds[v_idx]
+            test_pos = folds[t_idx]
+            if _valid_outer_group_parts(train_pos, valid_pos, test_pos):
+                return train_pos, valid_pos, test_pos
+
+    if gss_temp_group_count is None:
+        gss_candidate, gss_temp_group_count = _compute_gss_candidate()
+    if gss_temp_group_count < 3 or gss_candidate is None:
         raise ValidationFailed(
             "Not enough distinct groups remain for test and validation "
             "(validation requires at least 2 distinct groups for calibration and selection)."
         )
-    gss_inner = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=seed + 1)
-    valid_rel, test_rel = next(gss_inner.split(temp_pos, y[temp_pos], temp_groups))
-    valid_pos, test_pos = temp_pos[valid_rel], temp_pos[test_rel]
-    if not _valid_outer_group_parts(train_pos, valid_pos, test_pos) and _valid_outer_group_parts(
-        train_pos, test_pos, valid_pos
-    ):
+
+    train_pos, valid_pos, test_pos = gss_candidate
+    if _valid_outer_group_parts(train_pos, valid_pos, test_pos):
+        return train_pos, valid_pos, test_pos
+    if _valid_outer_group_parts(train_pos, test_pos, valid_pos):
         return train_pos, test_pos, valid_pos
     return train_pos, valid_pos, test_pos
 
