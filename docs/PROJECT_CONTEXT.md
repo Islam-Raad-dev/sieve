@@ -153,6 +153,11 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   trusted training storage.
 - Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
   balance. Exact original row identity requires persisted indices or stable row references.
+- Legacy relative LR replay requires the original A3 stratified splitter warning, three outer
+  class-count entries, and the matching uncalibrated `validation` contract. Its two seeded
+  stratified splits preserve the historical order without partitioning validation further. Current
+  `validation_selection` runs require all five count entries. Both paths depend on the original
+  CSV and compatible parser and splitter behavior. Group and chronological replay remain refused.
 
 ### Run resolution
 
@@ -226,9 +231,6 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 
 - A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
   production split persistence, and A4 still needs to consume the saved positions for SHAP.
-- Legacy LR runs can fail split replay because the merged temporary splitter adds calibration
-  and selection counts, and small legacy validation sets can fail the inner partition.
-  Step 6.2 covers legacy replay compatibility.
 - T-022 publishes calibrated artifacts. A4 can resolve their run IDs, and artifact loading
   still rejects the calibrated score type until Step 5.6 consumes the saved calibrator.
   XGBoost TreeExplainer support remains pending.
@@ -396,7 +398,7 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - **Next step** The resolver is ready for manual review and commit. T-025 and T-027 remain
   `IN_PROGRESS`. The open integration work is listed above.
 
-## Last session - A4 dual-basis selected-run compatibility (T-025, T-027, Step 6.1)
+## A4 dual-basis selected-run compatibility (T-025, T-027, Step 6.1)
 
 - **Branch** 2026-12-08, `kareem.dev` at `9a1a75f`.
 - **Done** The strict v1 resolver accepts `validation` and `validation_selection` and still
@@ -407,6 +409,19 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
 - **Next step** Independent review of the loader, tests, and A4 notes before committing.
   Legacy split replay (Step 6.2) and calibrator consumption (Step 5.6) remain pending.
+
+## Last session - A4 legacy LR split replay (T-025, T-027, Step 6.2)
+
+- **Branch** 2026-12-08, `kareem.dev` at `ab91746`.
+- **Done** Restored outer-only replay of eligible legacy stratified LR runs in the A4 loader.
+  Historical row positions captured from `7a309e6` verify exact order in all three partitions,
+  including a two-row validation set. Tested global and local SHAP and optional score factors
+  from fitted artifacts with pre-calibration records.
+- **Verification** Windows base Python 3.13.3. Focused replay 19 passed, dedicated A4 198
+  passed, A2 split 79 passed, A3 regression 91 passed and 1 skipped, full backend 717 passed
+  and 2 skipped with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
+- **Next step** Independent review before committing. Saved calibrator consumption, XGBoost
+  SHAP, and authoritative persisted row recovery remain pending.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

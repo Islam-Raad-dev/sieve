@@ -6,6 +6,7 @@ Uses the `store` fixture from conftest.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import traceback
@@ -22,6 +23,7 @@ from sklearn.compose import ColumnTransformer
 from xgboost import XGBClassifier
 
 from app.core.errors import InvalidSessionId, SessionCorrupted, ValidationFailed
+from app.data.upload import parse_csv
 from app.explain.shap_explain import (
     compute_grouped_shap,
     explain_global,
@@ -29,6 +31,7 @@ from app.explain.shap_explain import (
     global_importance,
     local_contributions,
 )
+from app.ml.contracts import PreparedSplit, temporary_build_preprocessor, temporary_prepare_split
 from app.ml.evaluate import SingleTouchTestEvaluator, compute_metrics
 from app.ml.storage import (
     EVALUATION_FILENAME,
@@ -37,9 +40,11 @@ from app.ml.storage import (
     load_experiment_record,
     load_run_metadata,
     save_evaluation_record,
+    save_run_artifacts,
 )
-from app.ml.train import train_models_job
+from app.ml.train import train_logistic_regression_run, train_models_job
 from app.schemas.common import Severity
+from app.schemas.experiment import DatasetFingerprint
 from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
 from app.scoring.loader import load_run, rebuild_split, select_run_id
 from app.scoring.score import (
@@ -767,11 +772,259 @@ def test_authoritative_all_skipped_never_selects_an_older_run(
     assert load_run(store, session_id, run.run_id)[1].run_id == run.run_id
 
 
+# Ordered parsed CSV positions captured by executing 7a309e6's temporary_prepare_split
+# with the data, target, feature order and seed below. Neither current splitter is the oracle.
+_HISTORICAL_ROWS = {
+    32: (
+        [30, 25, 10, 16, 23, 17, 31, 9, 12, 7, 26, 11, 24, 20, 0, 13, 2, 19],
+        [21, 6, 14, 8, 3, 29],
+        [22, 18, 27, 5, 28, 15],
+    ),
+    12: ([7, 6, 3, 11, 10, 8], [0, 5], [9, 2]),
+}
+
+
+@pytest.fixture
+def historical_lr_run(store, request):
+    row_count = getattr(request, "param", 32)
+    train, valid, test = _HISTORICAL_ROWS[row_count]
+    indices = np.arange(row_count)
+    target = np.where(indices % 2 == 0, "won", "lost")
+    raw = pd.DataFrame(
+        {
+            "noise": indices % 7,
+            "converted": target,
+            "industry": np.resize(["health", "retail", "tech"], row_count),
+            "company_size": 20 + indices + np.where(target == "won", 40, 0),
+        }
+    )
+    raw.loc[[1, 4], "converted"] = None
+    data = to_csv_bytes(raw)
+    session_id = store.create(data).session_id
+    frame = parse_csv(data)
+    features = ["industry", "company_size", "noise"]
+    model_inputs = frame[features]
+    y = (frame["converted"] == "won").to_numpy(dtype=np.int64)
+    split = PreparedSplit(
+        X_train=model_inputs.iloc[train].reset_index(drop=True),
+        X_valid=model_inputs.iloc[valid].reset_index(drop=True),
+        X_test=model_inputs.iloc[test].reset_index(drop=True),
+        y_train=y[train],
+        y_valid=y[valid],
+        y_test=y[test],
+        train_indices=train,
+        valid_indices=valid,
+        test_indices=test,
+        split_strategy="stratified",
+        split_class_balance={
+            name: {"0": int(np.sum(y[rows] == 0)), "1": int(np.sum(y[rows] == 1))}
+            for name, rows in (("train", train), ("valid", valid), ("test", test))
+        },
+        input_columns=features,
+        input_dtypes={name: str(model_inputs[name].dtype) for name in features},
+        excluded_columns=[],
+        numeric_columns=["company_size", "noise"],
+        categorical_columns=["industry"],
+        target_column="converted",
+        positive_label="won",
+        classes=[0, 1],
+        seed=17,
+        warnings=[
+            "Using temporary stratified 60/20/20 split adapter until A2 splitting "
+            "(T-016) is merged.",
+            "Dropped 2 row(s) with missing target values.",
+        ],
+    )
+    trained = train_logistic_regression_run(
+        split,
+        temporary_build_preprocessor(
+            "logistic_regression", split.numeric_columns, split.categorical_columns
+        ),
+        dataset=DatasetFingerprint(
+            sha256=hashlib.sha256(data).hexdigest(), rows=len(frame), columns=len(frame.columns)
+        ),
+        prediction_moment="before first demo",
+        primary_metric="pr_auc",
+        k=None,
+    )
+    run_dir = save_run_artifacts(
+        store,
+        session_id,
+        trained.run_id,
+        model=trained.model,
+        pipeline=trained.pipeline,
+        metadata=trained.metadata,
+        experiment_record=trained.experiment_record,
+    )
+    (run_dir / "metadata.json").write_text(
+        trained.metadata.model_dump_json(exclude={"calibration_method"}), encoding="utf-8"
+    )
+    (run_dir / "experiment_record.json").write_text(
+        trained.experiment_record.model_dump_json(exclude={"calibration"}), encoding="utf-8"
+    )
+    return session_id, frame, split
+
+
+@pytest.mark.parametrize("historical_lr_run", [32, 12], ids=["regular", "small"], indirect=True)
+def test_legacy_lr_replay_matches_historical_row_order(store, historical_lr_run, monkeypatch):
+    session_id, frame, reference = historical_lr_run
+    bundle, record = load_run(store, session_id)
+    assert "calibration_method" not in bundle.metadata.model_fields_set
+    assert record.selection_basis == "validation"
+    assert set(record.split_class_balance) == {"train", "valid", "test"}
+    if len(frame) == 12:
+        assert len(reference.X_valid) == 2
+        with pytest.raises(ValidationFailed, match="calibration and selection sets"):
+            temporary_prepare_split(
+                frame,
+                target_column="converted",
+                positive_label="won",
+                confirmed_features=reference.input_columns,
+                seed=reference.seed,
+            )
+    current_split = Mock(side_effect=AssertionError("legacy replay invoked the current splitter"))
+    monkeypatch.setattr("app.scoring.loader.temporary_prepare_split", current_split)
+
+    rebuilt = rebuild_split(store, session_id, bundle, record)
+
+    current_split.assert_not_called()
+    assert rebuilt.split_class_balance == record.split_class_balance
+    assert rebuilt.cal_indices is None and rebuilt.sel_indices is None
+    for part in ("train", "valid", "test"):
+        positions = getattr(rebuilt, f"{part}_indices")
+        assert positions == getattr(reference, f"{part}_indices")
+        actual = getattr(rebuilt, f"X_{part}")
+        pd.testing.assert_frame_equal(actual, getattr(reference, f"X_{part}"))
+        raw_targets = frame.iloc[positions]["converted"]
+        assert raw_targets.notna().all()
+        np.testing.assert_array_equal(getattr(rebuilt, f"y_{part}"), raw_targets == "won")
+
+
+def test_legacy_lr_explanations_and_factors_use_saved_features_and_rows(store, historical_lr_run):
+    session_id, frame, reference = historical_lr_run
+    session = store.load(session_id)
+    updated = SessionConfigResponse(
+        session_id=session_id,
+        updated_at=session.created_at,
+        target_column="converted",
+        positive_label="lost",
+        prediction_moment="later",
+        confirmed_features=["noise"],
+        group_column="industry",
+    )
+    store.save_metadata(session.model_copy(update={"config": updated.model_dump(mode="json")}))
+    bundle, _ = load_run(store, session_id)
+    valid = reference.X_valid
+    global_result = explain_global(store, session_id)
+    assert global_result.disclaimer == CAUSAL_DISCLAIMER
+    assert [(item.feature, item.mean_abs_contribution) for item in global_result.features] == (
+        global_importance(bundle, valid, valid)
+    )
+    assert {item.feature for item in global_result.features} == set(reference.input_columns)
+
+    row_index = 1
+    expected = local_contributions(bundle, valid, valid.iloc[[row_index]])
+    local_result = explain_local(store, session_id, row_index)
+    assert local_result.row_index == row_index
+    assert local_result.disclaimer == CAUSAL_DISCLAIMER
+    assert local_result.score == expected["score"]
+    assert local_result.base_value == expected["base_value"]
+    assert [item.model_dump() for item in local_result.contributions] == expected["contributions"]
+
+    leads = frame.loc[:, reference.input_columns].iloc[:8]
+    without_factors = score_leads(store, session_id, leads, factor_rows=0)
+    with_factors = score_leads(store, session_id, leads, factor_rows=3)
+    assert any(lead.top_factors for lead in with_factors.leads[:3])
+    assert all(not lead.top_factors for lead in with_factors.leads[3:])
+    assert [lead.model_copy(update={"top_factors": []}) for lead in with_factors.leads] == (
+        without_factors.leads
+    )
+
+    dataset_path = store.dataset_path(session_id)
+    dataset_path.write_bytes(dataset_path.read_bytes() + b"\n")
+    with pytest.raises(SessionCorrupted, match="dataset has changed"):
+        explain_local(store, session_id, row_index)
+    unavailable = score_leads(store, session_id, leads, factor_rows=3)
+    assert unavailable.leads == without_factors.leads
+    assert [(finding.code, finding.severity) for finding in unavailable.warnings] == [
+        ("TOP_FACTORS_UNAVAILABLE", Severity.INFO)
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda counts: counts.pop("test"), id="missing-part"),
+        pytest.param(lambda counts: counts.update(extra={"0": 1, "1": 1}), id="extra-part"),
+        pytest.param(lambda counts: counts["valid"].update({"0": 1}), id="incorrect-count"),
+        pytest.param(lambda counts: counts["valid"].pop("1"), id="missing-class"),
+        pytest.param(lambda counts: counts["valid"].update({"0": True}), id="malformed-count"),
+    ],
+)
+def test_legacy_lr_replay_rejects_invalid_class_counts(store, historical_lr_run, change):
+    session_id, _, _ = historical_lr_run
+    bundle, record = load_run(store, session_id)
+    tampered = record.model_copy(deep=True)
+    change(tampered.split_class_balance)
+    with pytest.raises(SessionCorrupted, match="split could not be reproduced"):
+        rebuild_split(store, session_id, bundle, tampered)
+
+
+def test_legacy_lr_replay_rejects_unknown_outer_split_provenance(store, historical_lr_run):
+    session_id, _, _ = historical_lr_run
+    bundle, record = load_run(store, session_id)
+    tampered = record.model_copy(update={"warnings": []})
+    with pytest.raises(SessionCorrupted, match="split could not be reproduced"):
+        rebuild_split(store, session_id, bundle, tampered)
+
+
 def test_rebuilt_split_matches_training_split(store, session_id, run):
     bundle, record = load_run(store, session_id)
+    assert set(record.split_class_balance) == {"train", "valid", "test", "calibration", "selection"}
     rebuilt = rebuild_split(store, session_id, bundle, record)
     assert rebuilt.valid_indices == run.split.valid_indices
     assert rebuilt.X_valid.equals(run.split.X_valid)
+    assert rebuilt.cal_indices == run.split.cal_indices
+    assert rebuilt.sel_indices == run.split.sel_indices
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda counts: counts["selection"].update({"1": 999}), id="wrong-inner-count"),
+        pytest.param(lambda counts: counts["calibration"].pop("1"), id="partial-inner-count"),
+        pytest.param(lambda counts: counts.update(calibration=None), id="malformed-inner-counts"),
+        pytest.param(lambda counts: counts.pop("selection"), id="missing-selection"),
+        pytest.param(lambda counts: counts.pop("calibration"), id="missing-calibration"),
+        pytest.param(
+            lambda counts: (counts.pop("calibration"), counts.pop("selection")),
+            id="truncated-to-outer-counts",
+        ),
+    ],
+)
+def test_current_lr_replay_rejects_incomplete_or_incorrect_counts(
+    store, session_id, run, monkeypatch, change
+):
+    bundle, record = load_run(store, session_id)
+    tampered = record.model_copy(deep=True)
+    change(tampered.split_class_balance)
+    legacy = Mock(side_effect=AssertionError("current replay invoked the legacy splitter"))
+    monkeypatch.setattr("app.scoring.loader._replay_legacy_lr_split", legacy)
+    with pytest.raises(SessionCorrupted, match="split could not be reproduced"):
+        rebuild_split(store, session_id, bundle, tampered)
+    legacy.assert_not_called()
+
+
+def test_current_lr_replay_does_not_retry_splitter_failure(store, session_id, run, monkeypatch):
+    bundle, record = load_run(store, session_id)
+    current = Mock(side_effect=ValidationFailed("Current split failed."))
+    legacy = Mock(side_effect=AssertionError("current replay invoked the legacy splitter"))
+    monkeypatch.setattr("app.scoring.loader.temporary_prepare_split", current)
+    monkeypatch.setattr("app.scoring.loader._replay_legacy_lr_split", legacy)
+    with pytest.raises(SessionCorrupted, match="split could not be reproduced"):
+        rebuild_split(store, session_id, bundle, record)
+    current.assert_called_once()
+    legacy.assert_not_called()
 
 
 def test_split_that_cannot_be_reproduced_is_refused(store, session_id, run):
@@ -789,11 +1042,15 @@ def test_rebuild_split_rejects_changed_dataset_with_same_rows(store, session_id,
         rebuild_split(store, session_id, bundle, record)
 
 
-def test_rebuild_split_rejects_different_strategy(store, session_id, run):
+@pytest.mark.parametrize("strategy", ["group", "chronological"])
+def test_rebuild_split_rejects_different_strategy(store, session_id, run, strategy, monkeypatch):
     bundle, record = load_run(store, session_id, run.run_id)
-    tampered = record.model_copy(update={"split_strategy": "group"})
+    tampered = record.model_copy(update={"split_strategy": strategy})
+    stratified_split = Mock(side_effect=AssertionError("unsupported strategy must not stratify"))
+    monkeypatch.setattr("app.scoring.loader.temporary_prepare_split", stratified_split)
     with pytest.raises(SessionCorrupted, match="split could not be reproduced"):
         rebuild_split(store, session_id, bundle, tampered)
+    stratified_split.assert_not_called()
 
 
 # --- validation of the new-leads file ----------------------------------------------------

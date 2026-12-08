@@ -113,6 +113,8 @@
 - Scoring and explanations resolve published v1 winners under either `validation` or
   `validation_selection` when the selected experiment record matches the published basis.
   Sessions without an evaluation file can use a single saved run implicitly.
+- Restored deterministic outer split replay for eligible legacy stratified Logistic Regression
+  runs used by historical explanations and optional scoring factors.
 - Added local relative scoring for saved XGBoost v1.0 runs, with fitted booster, objective,
   binary class, feature width, and preprocessing validation. Scoring returns an informational
   finding when XGBoost factors are requested. Both models skip SHAP when zero factors are requested.

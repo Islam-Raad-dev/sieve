@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.utils.validation import check_is_fitted
@@ -34,6 +35,7 @@ from app.ml.contracts import (
     PreparedSplit,
     RunMetadata,
     StringCategoryCaster,
+    encode_binary_target,
     extract_feature_metadata,
     temporary_prepare_split,
 )
@@ -56,6 +58,10 @@ SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "xgboost": "1.0"}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
 INVALID_SELECTION = "The saved model selection is damaged or inconsistent."
 MISSING_SELECTED_RUN = "The saved model selection references a missing training run."
+_OUTER_SPLIT_PARTS = {"train", "valid", "test"}
+_LEGACY_STRATIFIED_WARNING = (
+    "Using temporary stratified 60/20/20 split adapter until A2 splitting (T-016) is merged."
+)
 
 
 @dataclass(frozen=True)
@@ -426,6 +432,61 @@ def load_run(
     return RunBundle(model=model, pipeline=pipeline, calibrator=None, metadata=metadata), record
 
 
+def _replay_legacy_lr_split(frame: pd.DataFrame, metadata: RunMetadata) -> PreparedSplit:
+    """Replay the pre-calibration A3 stratified split from 7a309e6."""
+    y, valid_index, dropped = encode_binary_target(frame[metadata.target], metadata.positive_label)
+    if len(y) < 6 or min(np.bincount(y)) < 3:
+        raise ValidationFailed(
+            "Not enough examples of both classes to reproduce the training split."
+        )
+    features = metadata.input_columns
+    inputs = frame.loc[valid_index, features]
+    train_pos, rest_pos, y_train, y_rest = train_test_split(
+        np.arange(len(y)), y, test_size=0.4, random_state=metadata.seed, stratify=y
+    )
+    valid_pos, test_pos, y_valid, y_test = train_test_split(
+        rest_pos, y_rest, test_size=0.5, random_state=metadata.seed + 1, stratify=y_rest
+    )
+    class_balance = {
+        part: {"0": int(np.sum(labels == 0)), "1": int(np.sum(labels == 1))}
+        for part, labels in (("train", y_train), ("valid", y_valid), ("test", y_test))
+    }
+    if any(0 in counts.values() for counts in class_balance.values()):
+        raise ValidationFailed("Each training split partition must contain both classes.")
+    numeric = [
+        column
+        for column in features
+        if pd.api.types.is_numeric_dtype(inputs[column])
+        and not pd.api.types.is_bool_dtype(inputs[column])
+    ]
+    warnings = [_LEGACY_STRATIFIED_WARNING]
+    if dropped:
+        warnings.append(f"Dropped {dropped} row(s) with missing target values.")
+    return PreparedSplit(
+        X_train=inputs.iloc[train_pos].reset_index(drop=True),
+        X_valid=inputs.iloc[valid_pos].reset_index(drop=True),
+        X_test=inputs.iloc[test_pos].reset_index(drop=True),
+        y_train=y_train,
+        y_valid=y_valid,
+        y_test=y_test,
+        train_indices=valid_index[train_pos].tolist(),
+        valid_indices=valid_index[valid_pos].tolist(),
+        test_indices=valid_index[test_pos].tolist(),
+        split_strategy="stratified",
+        split_class_balance=class_balance,
+        input_columns=list(features),
+        input_dtypes={column: str(inputs[column].dtype) for column in features},
+        excluded_columns=list(metadata.excluded_columns),
+        numeric_columns=numeric,
+        categorical_columns=[column for column in features if column not in numeric],
+        target_column=metadata.target,
+        positive_label=metadata.positive_label,
+        classes=list(metadata.classes),
+        seed=metadata.seed,
+        warnings=warnings,
+    )
+
+
 def rebuild_split(
     store: SessionStore, session_id: str, bundle: RunBundle, record: ExperimentRecord
 ) -> PreparedSplit:
@@ -441,19 +502,50 @@ def rebuild_split(
         raise SessionCorrupted("This training run's dataset cannot be read.") from None
     if hashlib.sha256(data).hexdigest() != record.dataset.sha256:
         raise SessionCorrupted("This training run's dataset has changed.")
-    try:
-        split = temporary_prepare_split(
-            parse_csv(data),
-            target_column=meta.target,
-            positive_label=meta.positive_label,
-            confirmed_features=list(meta.input_columns),
-            seed=meta.seed,
-        )
-    except (AppError, ValueError, TypeError, OverflowError):
-        raise SessionCorrupted("The training split could not be reproduced for this run.") from None
+
+    error = "The training split could not be reproduced for this run."
+    balance = record.split_class_balance
+    # The original A3 splitter saved this warning. Three counts alone can also come
+    # from an injected split builder or an incomplete newer record.
+    legacy = (
+        balance.keys() == _OUTER_SPLIT_PARTS
+        and meta.model_type == "logistic_regression"
+        and meta.score_type == "relative"
+        and meta.calibration_method == "uncalibrated"
+        and record.calibration is None
+        and record.selection_basis == "validation"
+        and _LEGACY_STRATIFIED_WARNING in record.warnings
+    )
+    current = (
+        balance.keys() == _OUTER_SPLIT_PARTS | {"calibration", "selection"}
+        and record.selection_basis == "validation_selection"
+    )
     if (
-        split.split_strategy != record.split_strategy
-        or split.split_class_balance != record.split_class_balance
+        record.split_strategy != "stratified"
+        or not (legacy or current)
+        or any(
+            not isinstance(counts, dict)
+            or counts.keys() != {"0", "1"}
+            or any(type(count) is not int or count < 1 for count in counts.values())
+            for counts in balance.values()
+        )
     ):
-        raise SessionCorrupted("The training split could not be reproduced for this run.")
+        raise SessionCorrupted(error)
+
+    try:
+        frame = parse_csv(data)
+        if legacy:
+            split = _replay_legacy_lr_split(frame, meta)
+        else:
+            split = temporary_prepare_split(
+                frame,
+                target_column=meta.target,
+                positive_label=meta.positive_label,
+                confirmed_features=list(meta.input_columns),
+                seed=meta.seed,
+            )
+    except (AppError, ValueError, TypeError, OverflowError):
+        raise SessionCorrupted(error) from None
+    if split.split_strategy != record.split_strategy or split.split_class_balance != balance:
+        raise SessionCorrupted(error)
     return split
