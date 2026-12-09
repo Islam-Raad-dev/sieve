@@ -19,10 +19,10 @@ classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 python scripts/setup.py
 ```
 Creates `backend/.venv` and installs backend and frontend dependencies. Optional extras:
-`--with-agent` (LangGraph + Ollama client), `--with-tabpfn` (large download).
+`--with-agent` (LangGraph), `--with-tabpfn` (large download).
 
 Configuration: copy the backend part of [.env.example](.env.example) to `backend/.env`. The app
-works without any Ollama Cloud key; chat then shows "LLM unavailable".
+works without any LLM (Groq) key; chat then shows "LLM unavailable".
 
 ## Run
 ```bash

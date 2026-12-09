@@ -21,7 +21,7 @@ from app.schemas.workflow import ChatRequest
 router = APIRouter(prefix="/sessions/{session_id}", tags=["chat"])
 
 CLOUD_NOTICE = (
-    "Chat summaries are processed by a cloud LLM (Qwen on Ollama Cloud). "
+    "Chat summaries are processed by a cloud LLM (Qwen on Groq). "
     "Your raw data and personal details are never sent."
 )
 

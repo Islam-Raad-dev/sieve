@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
+- Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
+  no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-8).
+- Changed: settings `OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL` renamed to `LLM_BASE_URL`,
+  `LLM_API_KEY`, `LLM_MODEL`; update your `backend/.env` from `.env.example`.
+- Removed: the `ollama` package from `requirements-agent.txt` (Groq is called with `httpx`).
+- Updated: chat cloud notice, LLM-unavailable message, README, AGENTS.md, BRD and Architecture.
 ## 2026-12-08: Accepting data-quality warnings (T-014)
 - Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
   the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.

@@ -1,6 +1,6 @@
 """The ONE place that builds what is sent to the cloud LLM (A5, T-030).
 
-Privacy contract (AGENTS.md section 3, NFR-003, NFR-004): Qwen runs on Ollama Cloud, an EXTERNAL
+Privacy contract (AGENTS.md section 3, NFR-003, NFR-004): Qwen runs on Groq, an EXTERNAL
 service. It may receive only tool-produced summaries (aggregates, metrics, warnings, rankings
 without PII). Never raw rows, PII columns, cell values of a single lead, or whole files.
 

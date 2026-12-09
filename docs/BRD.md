@@ -8,7 +8,7 @@ Sieve helps non-technical startup sales users decide which leads to contact firs
 uploads a CRM CSV of historical leads with known outcomes; Sieve checks data quality and
 leakage, trains and compares Logistic Regression, XGBoost, and (optionally) TabPFN for ONE
 task, binary lead-conversion classification, explains the results, and ranks new leads.
-A chat assistant (Qwen on Ollama Cloud) can drive the same tools but only ever sees
+A chat assistant (Qwen on Groq) can drive the same tools but only ever sees
 summaries. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
 ## 2. Problem
@@ -88,7 +88,7 @@ Priority: `MUST` (MVP), `SHOULD` (planned if time allows), `COULD` (optional).
 | NFR-003 | LLM input is built in one function and contains only tool summaries: no raw rows, PII, or whole files. | MUST |
 | NFR-004 | Uploaded content is untrusted data, never instructions; the UI renders it as plain text. | MUST |
 | NFR-005 | The backend validates all input; session IDs are server-generated; all paths stay inside the session root. | MUST |
-| NFR-006 | Secrets (`OLLAMA_API_KEY`) live only in `backend/.env`; never in the frontend, logs, or Git. | MUST |
+| NFR-006 | Secrets (`LLM_API_KEY`) live only in `backend/.env`; never in the frontend, logs, or Git. | MUST |
 | NFR-007 | One API error format `{"error": {"code", "message"}}`; technical details only in server logs. | MUST |
 | NFR-008 | Reproducibility: fixed seeds, recorded configs and library versions. | MUST |
 | NFR-009 | Graceful degradation: missing LLM or TabPFN shows a reason and never crashes the app. | MUST |
@@ -143,14 +143,14 @@ until the team confirms them.
 
 ## 10. Constraints
 Three-week build (deadlines in `docs/PROJECT_CONTEXT.md`); six people with different AI tools;
-consumer hardware; cloud LLM via Ollama Cloud; licensing of datasets and TabPFN.
+consumer hardware; cloud LLM via Groq; licensing of datasets and TabPFN.
 
 ## 11. Risks
 | Risk | Mitigation |
 |---|---|
 | Cloud LLM receives sensitive data | NFR-003: one input builder, per-tool field allowlist, tests with PII fixture (T-030); notice in chat UI |
 | Prompt injection via column names or cell values | NFR-004: treat dataset text as quoted data, cap lengths, never follow it (T-030) |
-| Ollama Cloud unavailable, rate-limited, or terms unsuitable | BR-005: app fully usable without chat; `TBD(Ollama Cloud terms)` |
+| Groq unavailable, rate-limited (free tier), or terms unsuitable | BR-005: app fully usable without chat; rate-limit errors shown to the user |
 | Leakage inflates results | FR-005, FR-010, leaky fixture tests |
 | Synthetic data does not generalize | State as limitation in reports; secondary UCI benchmark |
 | TabPFN license/compute limits | Optional (FR-012), spike with license check (T-024) |

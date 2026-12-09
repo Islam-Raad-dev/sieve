@@ -2,7 +2,7 @@
 
 Usage (from the repo root):
     python scripts/setup.py                 core + dev backend deps, frontend deps
-    python scripts/setup.py --with-agent    also LangGraph + Ollama client (T-031)
+    python scripts/setup.py --with-agent    also LangGraph (T-031)
     python scripts/setup.py --with-tabpfn   also TabPFN (optional, large download)
 
 Creates backend/.venv (gitignored). Never installs anything globally.

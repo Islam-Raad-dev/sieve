@@ -5,7 +5,7 @@ import { useSession } from '../../app/SessionContext.jsx';
 import { ErrorState, LoadingState } from '../StateViews.jsx';
 
 export const CLOUD_NOTICE =
-  'Chat summaries are processed by a cloud LLM (Qwen on Ollama Cloud). Your raw data and personal details are never sent.';
+  'Chat summaries are processed by a cloud LLM (Qwen on Groq). Your raw data and personal details are never sent.';
 
 /**
  * Chat with the assistant. The backend decides what the LLM sees; this component only

@@ -37,7 +37,7 @@ storage/    session data at runtime (gitignored, created on first run)
 
 ## Environment variables
 Backend (`backend/.env`): `SIEVE_STORAGE_ROOT`, `SIEVE_CORS_ORIGINS`, `SIEVE_LOG_LEVEL`,
-`OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL`. Frontend (`frontend/.env.local`):
+`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (Qwen on Groq). Frontend (`frontend/.env.local`):
 `VITE_API_BASE_URL`, `VITE_USE_MOCKS`. Template: `.env.example`. Never commit real values.
 
 ## Detected versions
@@ -325,7 +325,7 @@ jobs, and Explain and Score page integration are pending.
 
 
 ## Open questions
-- `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
+- Resolved 2026-12-09: Ollama Cloud has no free usage, so the team switched to Groq's free tier (`qwen/qwen3.8-27b`). Still open: Groq data-retention terms.
 - `TBD(reviewers)`: reviewers per area (area roles are in `TASKS.md`).
 - `TBD(threshold values)`: confirm or change the defaults in BRD §8.
 - `TBD(WBS template)`: needed for T-040.

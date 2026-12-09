@@ -11,7 +11,7 @@ def llm_status(settings: Settings) -> tuple[bool, str | None]:
     """Return (available, reason shown to the user)."""
     if not settings.llm_configured:
         return False, (
-            "The chat assistant is not configured: no Ollama Cloud API key, URL, or model is "
+            "The chat assistant is not configured: no cloud LLM API key, URL, or model is "
             "set on the backend. Everything else works without it."
         )
     if not CHAT_IMPLEMENTED:
