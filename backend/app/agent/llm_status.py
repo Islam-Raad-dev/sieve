@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.config.settings import Settings
 
-CHAT_IMPLEMENTED = False  # flip in T-031 when the LangGraph agent exists
+CHAT_IMPLEMENTED = True  # T-031: the LangGraph agent exists
 
 
 def llm_status(settings: Settings) -> tuple[bool, str | None]:

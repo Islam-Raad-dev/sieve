@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-09: Chat assistant answers with the LangGraph agent (T-031)
+- Added: LangGraph agent (`app/agent/graph.py`): the LLM picks allowlisted tools, Sieve validates
+  and runs them through the tool registry with the user's own session, and the LLM explains the
+  filtered results. Invalid calls are rejected and reported, never corrected.
+- Added: Groq client (`app/agent/llm_client.py`) with user-safe errors for a wrong key, the
+  free-tier rate limit, timeouts and no internet; the rest of the app keeps working.
+- Added: numeric check (`app/agent/faithfulness.py`): an answer whose numbers do not match the
+  tool results ends with a warning note.
+- Changed: `POST /chat` now answers with the agent when an LLM is configured (one `message`
+  event per answer until T-032 adds streaming).
 ## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
 - Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
   no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-8).
