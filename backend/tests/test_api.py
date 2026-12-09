@@ -14,7 +14,6 @@ STUB_CALLS = [
     ("get", "/eda", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
-    ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
 ]
 
 

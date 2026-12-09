@@ -122,8 +122,14 @@
   Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
   metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
   `ExperimentRecord`.
-## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+## Unreleased — Local A4 scoring and explanations (T-025, T-027, T-028)
 
+- Added session-local staging for unlabeled scoring CSVs. Scoring refuses saved models that use
+  a column now marked as personal data.
+- Updated the Score page to show the selected run, source data row numbers, relative scores or
+  calibrated probabilities, base-model SHAP factors, and scoring findings. Replaced uploads and
+  changed sessions clear prior results. The multipart Score endpoint now uses the UI-only scoring
+  tool and returns the existing result contract (T-027, T-028).
 - Scoring and explanations resolve published v1 winners under either `validation` or
   `validation_selection` when the selected experiment record matches the published basis.
   Sessions without an evaluation file can use a single saved run implicitly.

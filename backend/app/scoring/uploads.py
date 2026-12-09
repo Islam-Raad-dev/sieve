@@ -11,11 +11,34 @@ import re
 import secrets
 import tempfile
 
-from app.core.errors import ValidationFailed
+import pandas as pd
+
+from app.core.errors import SessionCorrupted, UploadError, ValidationFailed
 from app.core.session_store import SessionStore
+from app.data.upload import parse_csv, validate_filename, validate_size
 
 UPLOADS_DIRNAME = "uploads"
 UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def parse_new_leads(data: bytes) -> pd.DataFrame:
+    frame = parse_csv(data)
+    if not isinstance(frame.index, pd.RangeIndex):
+        raise UploadError(
+            "The CSV rows must match the column names in the header.", code="MALFORMED_CSV"
+        )
+    return frame
+
+
+def stage_new_leads(
+    store: SessionStore, session_id: str, filename: str | None, data: bytes, max_bytes: int
+) -> str:
+    """Validate an unlabeled upload before writing it to its session."""
+    store.load(session_id)
+    validate_filename(filename)
+    validate_size(len(data), max_bytes)
+    parse_new_leads(data)
+    return save_new_leads(store, session_id, data)
 
 
 def new_upload_id() -> str:
@@ -48,6 +71,11 @@ def read_new_leads(store: SessionStore, session_id: str, upload_id: str) -> byte
         raise ValidationFailed("The upload ID is not valid.")
     store.load(session_id)
     path = store.resolve_in_session(session_id, UPLOADS_DIRNAME, f"{upload_id}.csv")
-    if not path.is_file():
-        raise ValidationFailed("The new-leads file was not found. Upload it again.")
-    return path.read_bytes()
+    try:
+        if path.is_file():
+            return path.read_bytes()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise SessionCorrupted("The new-leads file could not be read. Upload it again.") from None
+    raise ValidationFailed("The new-leads file was not found. Upload it again.")

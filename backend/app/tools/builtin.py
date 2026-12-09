@@ -37,6 +37,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.score import score_uploaded_leads
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 
 SessionIdField = Field(pattern=SESSION_ID_RE.pattern, description="Server-generated session ID.")
@@ -321,6 +322,10 @@ def _compare_models(ctx: ToolContext, inp: SessionInput) -> ModelComparison:
     return compare_models(ctx.store, inp.session_id)
 
 
+def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
+    return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
+
+
 # --- stubs ---------------------------------------------------------------------------
 def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
     raise NotImplementedError
@@ -386,6 +391,16 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "score_leads",
+            "Score and rank a new-leads file.",
+            ScoreInput,
+            ScoringResult,
+            _score_leads,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "export_report",
             "Build the exportable report from local session artifacts.",
             SessionInput,
@@ -418,14 +433,6 @@ def build_registry() -> ToolRegistry:
             LocalExplanation,
             "T-025",
             True,
-        ),
-        (
-            "score_leads",
-            "Score and rank a new-leads file.",
-            ScoreInput,
-            ScoringResult,
-            "T-027",
-            False,
         ),
     ]
     for name, desc, inp, out, task, llm_ok in stubs:

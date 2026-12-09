@@ -9,9 +9,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from app.core.errors import NotImplementedFeature
+from app.api.v1.sessions import _read_limited
 from app.core.state import AppState, get_state
+from app.data.upload import validate_filename
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.workflow import (
     EdaReport,
@@ -27,6 +29,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.uploads import stage_new_leads
 
 router = APIRouter(prefix="/sessions/{session_id}", tags=["workflow"])
 State = Annotated[AppState, Depends(get_state)]
@@ -126,10 +129,14 @@ async def post_score(
     file: Annotated[UploadFile, File(description="New leads CSV with the training features.")],
     state: State,
 ) -> Any:
-    state.store.load(session_id)
-    # TODO(T-027): validate and store the file in the session, then dispatch "score_leads"
-    # with its upload_id.
-    raise NotImplementedFeature("T-027")
+    await run_in_threadpool(state.store.load, session_id)
+    validate_filename(file.filename)
+    limit = state.thresholds.max_upload_bytes
+    data = await _read_limited(file, limit)
+    upload_id = await run_in_threadpool(
+        stage_new_leads, state.store, session_id, file.filename, data, limit
+    )
+    return await run_in_threadpool(_call, state, "score_leads", session_id, upload_id=upload_id)
 
 
 @router.get(

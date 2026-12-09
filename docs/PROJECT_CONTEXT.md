@@ -142,8 +142,9 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 The Python services implement local relative and calibrated scoring with optional grouped
 SHAP factors for saved Logistic Regression, XGBoost and Random Forest v1.0 runs. Historical
-LR explanations use validation replay. API, tool and agent wiring, background jobs, and Explain
-and Score page integration are pending.
+LR explanations use validation replay. The Score page sends an unlabeled CSV to the multipart
+Score endpoint. The endpoint dispatches a UI-only tool and returns the selected run's ranking.
+Explain integration remains pending.
 
 ### Supported artifacts and validation
 
@@ -189,6 +190,11 @@ and Score page integration are pending.
 
 ### Scoring
 
+- The upload adapter validates CSV extension, size, encoding and structure before saving an
+  unlabeled file under the session's `uploads/` directory. A single input column is supported
+  when it matches the fitted run. Staged files are separate from the training dataset and expire
+  with the session. A saved model that uses a column now marked as personal data must be retrained
+  before scoring. A1/A3 still need a general stale-run policy for other setup edits.
 - New leads must supply the saved model's required input columns. The service uses the fitted
   pipeline in transform-only mode. Invalid numeric text and infinities are rejected.
   Supported missing values pass to the fitted imputer. Extra columns are ignored and reported
@@ -247,9 +253,10 @@ and Score page integration are pending.
 
 - A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
   production split persistence, and A4 still needs to consume the saved positions for SHAP.
-- Shared response schemas need explicit SHAP units and row-reference semantics. Calibrated local
-  explanations also need separate base and calibrated score fields. A5/A6 need safe tool, API,
-  job, and agent wiring. A4 needs Explain and Score page integration and tests.
+- Shared response schemas need explicit SHAP units and row-reference semantics for historical
+  explanations. Calibrated local explanations also need separate base and calibrated score fields.
+- Score uses the existing multipart `file` contract with a synchronous `ScoringResult` and
+  worker-thread dispatch. TabPFN scoring remains outside the integrated model set.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
@@ -437,7 +444,7 @@ and Score page integration are pending.
 - **Next step** Independent review before committing. Saved calibrator consumption, XGBoost
   SHAP, and authoritative persisted row recovery remain pending.
 
-## Last session - A4 accelerated Batch B+C (T-025, T-027)
+## A4 accelerated Batch B+C (T-025, T-027)
 
 - **Branch** 2026-12-09, `kareem.dev` at `19b23d1`, with `origin/main` at `3740da8` integrated.
 - **Done** Updated `scoring/loader.py`, `scoring/score.py`, and `explain/shap_explain.py` for shared
@@ -452,6 +459,27 @@ and Score page integration are pending.
 - **Next step** Independently review Batch B+C before committing, then integrate Score and Explain
   across the API, tools, jobs and frontend. Historical tree explanations still require verified
   row recovery, and calibrated LR local explanations need separate base and calibrated scores.
+
+## Last session - A4 Batch D integration (T-027, T-028)
+
+- **Branch** 2026-12-09, `kareem.dev` at `5ac45eb` with `origin/main` at `3740da8` integrated.
+- **Done** Connected the Score page and upload adapter to the public endpoint. The page shows the
+  selected run, source data rows, score kinds, and base-model factors. Explicitly marked personal
+  data is blocked even when a historical run still expects it.
+- **Shared PR review** Kefah reviews `backend/app/api/v1/workflow.py` and the Score API tests.
+  The route uses the existing bounded multipart reader and worker-thread dispatch to return
+  `ScoringResult`. Nataly reviews `backend/app/tools/builtin.py`, which connects the existing
+  `score_leads` entry to A4 with `llm_allowed=False`. `backend/tests/test_api.py` removes the
+  obsolete Score stub case and `backend/tests/test_a4_score_api.py` covers the real route.
+  AGENTS.md §§5 and 7 permit necessary, minimal cross-area work with PR disclosure and review.
+- **Verification** Focused backend and OpenAPI checks passed 86 tests. Full backend passed
+  807 tests with 2 skips and 3 existing warnings. Ruff, `pip check`, frontend lint, all 80 frontend
+  tests, and the production build passed. The installed Vitest was 3.2.7. The lockfile pins 4.1.12.
+  Headless Chrome scored 8 and 12 unlabeled leads against one real Logistic Regression training
+  job on this working tree, with calibrated probabilities and factors visible on both uploads.
+- **Open issue** Fast polling the existing training job on Windows can race the job record's
+  atomic replace. The API smoke test waits for the real worker before reading its status.
+- **Next step** T-027 and T-028 are ready for teammate review.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

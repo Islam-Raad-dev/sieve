@@ -21,6 +21,7 @@ from app.ml.calibration import apply_calibrator
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
 from app.scoring.loader import RunBundle, load_run, rebuild_split
+from app.scoring.uploads import parse_new_leads, read_new_leads
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +221,15 @@ def score_leads(
 ) -> ScoringResult:
     """Score and rank a new-leads frame with the latest (or the given) training run."""
     bundle, record = load_run(store, session_id, run_id)
+    config = store.load(session_id).config or {}
+    personal = config.get("personal_data_columns", [])
+    if not isinstance(personal, list) or not all(isinstance(column, str) for column in personal):
+        raise SessionCorrupted("The session's saved personal-data settings are invalid.")
+    if set(personal).intersection(bundle.metadata.input_columns):
+        raise ValidationFailed(
+            "The saved model uses a column now marked as personal data. "
+            "Retrain with the current features before scoring."
+        )
     frame, findings = validate_scoring_frame(new_leads, bundle)
     scored = score_frame(frame, bundle)
 
@@ -270,3 +280,9 @@ def score_leads(
         leads=leads,
         warnings=findings,
     )
+
+
+def score_uploaded_leads(store: SessionStore, session_id: str, upload_id: str) -> ScoringResult:
+    """Score a validated, session-local CSV using the published run and default factors."""
+    data = read_new_leads(store, session_id, upload_id)
+    return score_leads(store, session_id, parse_new_leads(data))
