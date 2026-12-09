@@ -12,7 +12,7 @@
   event per answer until T-032 adds streaming).
 ## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
 - Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
-  no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-8).
+  no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-9).
 - Changed: settings `OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL` renamed to `LLM_BASE_URL`,
   `LLM_API_KEY`, `LLM_MODEL`; update your `backend/.env` from `.env.example`.
 - Removed: the `ollama` package from `requirements-agent.txt` (Groq is called with `httpx`).

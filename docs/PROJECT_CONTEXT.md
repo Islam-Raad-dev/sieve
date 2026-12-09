@@ -72,6 +72,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ### Dependency & config setup
 - Pinned direct backend dependencies in `backend/requirements.txt` and `backend/requirements-dev.txt` (verified on Python 3.11.9).
+- 2026-12-09 (T-031): `httpx==0.29.0` moved from `requirements-dev.txt` to `requirements.txt`, because the chat endpoint imports the LLM client (`app/agent/llm_client.py`) at startup.
 - Updated Vitest to `^4.1.12` and generated `frontend/package-lock.json` (lockfileVersion 3).
 - Updated `.github/workflows/ci.yml` from `npm install` to `npm ci` with npm caching.
 - Added `"endOfLine": "auto"` to `frontend/.prettierrc.json` so Prettier passes across Windows CRLF and Linux LF checkouts.

@@ -1,4 +1,4 @@
 # Chat agent (T-031). Not needed for the core workflow; the app runs without it.
 # The LLM (Qwen on Groq) is called through its OpenAI-compatible API with httpx, which is
-# already in requirements-dev.txt; no provider SDK is needed.
+# in requirements.txt; no provider SDK is needed.
 langgraph>=0.2,<2
