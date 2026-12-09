@@ -30,6 +30,7 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
+from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.calibration import (
@@ -47,7 +48,6 @@ from app.ml.contracts import (
     extract_feature_metadata,
     temporary_build_preprocessor,
     temporary_partition_validation_split,
-    temporary_prepare_split,
 )
 from app.ml.evaluate import (
     SelectionCandidate,
@@ -658,7 +658,7 @@ def train_models_job(
     progress: ProgressFn,
     *,
     store: SessionStore | None = None,
-    split_builder: SplitBuilder = temporary_prepare_split,
+    split_builder: SplitBuilder = prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
     isotonic_min_rows: int | None = None,
     thresholds: Thresholds | None = None,
@@ -667,11 +667,14 @@ def train_models_job(
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared split and seed, enforces per-split data
-    sufficiency in all runtime paths (and whenever `thresholds` or
-    `enforce_sufficiency_gate=True` is provided), fits calibrators strictly on the
-    calibration split, selects the winner strictly on selection-set primary_metric, and
-    evaluates the test set once for the winning model only.
+    Trains requested models on one shared A2 leakage-aware split (`prepare_split` /
+    `prepare_run_split`, persisting v2 `runs/<run_id>/split.json` per trained run) and
+    seed, applies the temporary D2 50/50 calibration/selection validation partition until
+    A2 T-016 provides it, enforces per-split data sufficiency in all runtime paths (and
+    whenever `thresholds` or `enforce_sufficiency_gate=True` is provided), fits
+    calibrators strictly on the calibration split, selects the winner strictly on
+    selection-set primary_metric, and evaluates the test set once for the winning model
+    only.
     """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
@@ -884,7 +887,7 @@ def train_models_job(
             baselines, prepared.y_train, prepared.y_test, seed=seed, k=config.k
         )
 
-    progress(0.95, "Saving model artifacts, calibrators, records, and evaluation summary")
+    progress(0.95, "Saving model artifacts, split provenance, calibrators, and evaluation summary")
     if skipped_models:
         for rid, run in list(trained_runs.items()):
             trained_runs[rid] = TrainedRun(
@@ -897,6 +900,39 @@ def train_models_job(
                 ),
                 calibrator=run.calibrator,
             )
+
+    split_artifact_refs: dict[str, str] = {}
+    persist_a2_split = split_builder is prepare_split
+    if persist_a2_split and trained_runs:
+        for run in trained_runs.values():
+            persisted_split, split_ref = prepare_run_split(
+                df,
+                config,
+                store=session_store,
+                session_id=session_id,
+                run_id=run.run_id,
+                seed=seed,
+            )
+            if (
+                persisted_split.split_strategy != raw_prepared.split_strategy
+                or persisted_split.train_indices != raw_prepared.train_indices
+                or persisted_split.valid_indices != raw_prepared.valid_indices
+                or persisted_split.test_indices != raw_prepared.test_indices
+            ):
+                raise RuntimeError(
+                    "Persisted A2 split artifact does not match the shared training split."
+                )
+            split_artifact_refs[run.run_id] = split_ref
+
+    for summary in model_summaries:
+        run_id = summary.get("run_id")
+        if (
+            summary.get("status") == "ok"
+            and isinstance(run_id, str)
+            and run_id in split_artifact_refs
+        ):
+            summary["split_artifact_ref"] = split_artifact_refs[run_id]
+
     for run in trained_runs.values():
         save_run_artifacts(
             session_store,
