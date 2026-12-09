@@ -370,9 +370,16 @@ def test_run_id_path_traversal_rejected(bad_run_id: str):
 
 
 # --- API & job manager integration tests ---------------------------------------------
+# Small per-split minimums for existing 300-row clean_leads.csv integration tests;
+# default 20-per-part enforcement is tested directly in test_ml_rf_and_sufficiency.py.
+_SMALL_FIXTURE_THRESHOLDS = get_thresholds().model_copy(
+    update={"min_split_class_count": 2, "min_split_groups": 2}
+)
+
+
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings, get_thresholds())) as test_client:
+    with TestClient(create_app(settings, _SMALL_FIXTURE_THRESHOLDS)) as test_client:
         yield test_client
 
 
@@ -496,7 +503,8 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert record.dataset.sha256 == expected_sha
     assert record.dataset.rows == 300
     assert record.dataset.columns == 11
-    assert record.user_overrides == ["WARN_TEST_OVERRIDE"]
+    # "WARN_TEST_OVERRIDE" is not a real finding, so it is not recorded (T-014).
+    assert record.user_overrides == []
     assert record.primary_metric == "precision_at_k"
     assert record.calibration is not None
     assert record.score_type == record.calibration.score_type
@@ -617,7 +625,7 @@ def test_numeric_only_and_categorical_only_features(feature_subset: list[str]):
 def test_tool_registry_dispatches_train_models_and_rejects_invalid_input(
     store, jobs, settings, fixture_bytes
 ):
-    ctx = ToolContext(store, jobs, get_thresholds(), settings)
+    ctx = ToolContext(store, jobs, _SMALL_FIXTURE_THRESHOLDS, settings)
     registry = build_registry()
     meta = store.create(fixture_bytes("clean_leads.csv"))
 

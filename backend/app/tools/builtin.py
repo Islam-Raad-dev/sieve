@@ -11,7 +11,7 @@ from numbers import Real
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import ValidationFailed
+from app.core.errors import QualityBlocked, ValidationFailed, WarningsNotAcknowledged
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data import finding_codes as codes
@@ -269,6 +269,29 @@ def _assess_quality(ctx: ToolContext, inp: SessionInput) -> QualityReport:
     )
 
 
+def _check_training_allowed(
+    ctx: ToolContext, session_id: str, config: SessionConfigResponse
+) -> list[str]:
+    """Refuse training on BLOCKERs or unaccepted WARNINGs (FR-007).
+
+    Returns the IDs of the current WARNINGs, all accepted by the user, so they can be recorded
+    with the run. Acknowledged IDs that are not current WARNINGs are ignored, which is also why
+    acknowledging a BLOCKER has no effect.
+    """
+    findings = _assess_quality(ctx, SessionInput(session_id=session_id)).findings
+    if any(f.severity == Severity.BLOCKER for f in findings):
+        raise QualityBlocked()
+    warnings = [f.id for f in findings if f.severity == Severity.WARNING]
+    waiting = len(set(warnings) - set(config.acknowledged_warnings))
+    if waiting:
+        noun = "warning needs" if waiting == 1 else "warnings need"
+        raise WarningsNotAcknowledged(
+            f"{waiting} data-quality {noun} your confirmation. Open Data quality, review and "
+            "accept before training."
+        )
+    return warnings
+
+
 def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     metadata = ctx.store.load(inp.session_id)
     if metadata.config is None:
@@ -279,7 +302,8 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     if not inp.request.models:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
 
-    register_train_job(ctx.jobs, ctx.store)
+    user_overrides = _check_training_allowed(ctx, inp.session_id, config)
+    register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
     record = ctx.jobs.submit(
         inp.session_id,
         TRAIN_JOB_KIND,
@@ -287,6 +311,7 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
             "session_id": inp.session_id,
             "models": list(inp.request.models),
             "seed": inp.request.seed,
+            "user_overrides": user_overrides,
         },
     )
     return JobResponse.model_validate(record.model_dump())

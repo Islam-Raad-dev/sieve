@@ -2,7 +2,7 @@
 
 ## Current status
 
-As of 2026-12-06, upload, setup, quality/leakage checks, training, model comparison, dashboard
+As of 2026-12-08, upload, setup, quality/leakage checks, training, model comparison, dashboard
 and export work. Not connected yet: EDA, explanations, new-lead scoring and the chat agent (see
 the endpoint table in `docs/ARCHITECTURE.md` §3). Training still uses the temporary stratified
 split (KI-6). Task status lives in `TASKS.md`.
@@ -91,9 +91,9 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## A1 session (2026-12-06)
-- **Date / author:** 2026-12-05 to 2026-12-06, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013 follow-up.
+## A1 session (2026-12-08)
+- **Date / author:** 2026-12-05 to 2026-12-08, Heba (area A1, branch `heba.dev`).
+- **Done:** T-013 follow-up (PR #16, merged) and T-014 (PR #19, in review).
   - `backend/app/data/detection_eval.py` + `scripts/evaluate_detection.py` →
     `docs/detection_evaluation.md`: seeded benchmark, frozen held-out leakage set (committed in
     63a06e7 before any rule change), UCI Bank Marketing.
@@ -104,15 +104,21 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
     it; Quality shows the setup used, skips columns left out of the model (except repeated IDs) and
     counts each severity. `pytest` 574 passed, `npm test` 68 passed, ruff, lint and build clean;
     checked in the browser.
-- **Tests:** `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
+  - 2026-12-08 (T-014): warning ticks are saved in the setup; training is refused on BLOCKERs or
+    unaccepted WARNINGs; accepted warnings are in the experiment record and export. `pytest` 628
+    passed, `npm test` 74 passed, ruff, lint and build clean; checked in the browser.
+- **Tests:** T-013 (2026-12-06): `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
   clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
   identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
   levels with `leaky_leads.csv`.
 - **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
   The Bank Marketing tests are skipped when the file is absent (CI).
-- **Next step:** PR for T-013 after PR #15 merges; a teammate reviews the held-out set; add
-  LeadForge `opportunity_*` columns to the evaluation once T-041 downloads it; then T-014.
+- **Next step:** review and merge PR #19 (`main` with PR #18 is merged in: `pytest` 660 passed,
+  `npm test` 75 passed). A teammate reviews the held-out set; add LeadForge
+  `opportunity_*` columns to the evaluation once T-041 downloads it.
 - **Open issues:**
+  - The export's `quality_findings` is still empty, so the Export page lists accepted warnings by
+    ID. Filling it would also send those findings to the cloud LLM (AGENTS §10): ask first.
   - Single-column AUC is in-sample, so columns with about 100 distinct values can look
     "unusually strong" by chance (`phone`, `postcode` in 2 of 5 seeded datasets).
   - Bank Marketing truth labels for `month`, `day_of_week`, `campaign` are an interpretation of
@@ -251,12 +257,12 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
   T-028, while T-040 awaits the WBS template.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
-- **Date / author:** 2026-12-07, Islam (area A3, branch `islam.dev`).
-- **Done:** Addressed PR #14 (T-022) review gaps on `islam.dev` after syncing `origin/main` (`7a309e6`, including PR #13 T-016, PR #15 T-006/T-008, PR #17 T-030): (1) added strict pre-`int64`-cast binary label validation (`validate_binary_labels`) in `backend/app/ml/calibration.py` and `backend/app/ml/evaluate.py`; (2) replaced silent score clipping with `SCORE_TOLERANCE = 1e-9` range and finiteness validation (`validate_probability_scores`) across Platt/isotonic fit & calibrate, `apply_calibrator` (including `calibrator=None`), and `compute_metrics`, while keeping internal `_safe_logits` numerical clipping; (3) bound `ProbabilityCalibrator` to `run_id` (`schema_version = 1`), wired `run_id` in `backend/app/ml/train.py`, and added verified `load_calibrator` in `backend/app/ml/storage.py` (session-root path check, object type, `schema_version`, `method`, and `run_id` vs folder and `metadata.json`); (4) updated `backend/app/ml/train.py` (`_fit_and_build_run`) so uncalibrated training (`calibrate=False`) on an unpartitioned A2 `PreparedSplit` evaluates on `X_valid` without requiring an inner cal/sel partition while keeping `calibrate=True` strictly enforcing D2/D3 partitioning. Decisions D2, D3, D5 unchanged.
-- **Tests:** Backend `.venv/bin/python -m pytest`: 541 passed, 1 warning in 74.01s (all 49 `test_ml_calibration.py`, 79 A2 `test_split.py`, and 102 A4 tests passed); `.venv/bin/ruff check . ../scripts`: All checks passed; `.venv/bin/ruff format --check` on changed files: all formatted. OpenAPI export and frontend checks were not run (no API, schema, or frontend changes).
-- **Files changed:** `backend/app/ml/{calibration,evaluate,storage,train}.py`, `backend/tests/test_ml_calibration.py`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Push PR #14 updates on `islam.dev`, complete review and merge, then sync with `origin/main` and begin PR-5 (T-046 Random Forest + T-047 sufficiency gate & class-imbalance handling).
-- **Open issues:** A2 T-015 (preprocessing) and 50/50 validation partition remain pending; A4 integration pending for `load_calibrator` and `calibrator.joblib`; PR-5 items (20 pos/neg per-split sufficiency gate and outer-split validation minimum of 2 per class) remain deferred to PR-5.
+- **Date / author:** 2026-12-08, Islam (area A3, branch `islam.dev`).
+- **Done:** Implemented PR-5 (`T-046` Random Forest + `T-047` training-data sufficiency gate and class-imbalance handling) after syncing `origin/main` (`24a0064`, PR #14 T-022 merged with green CI -> moved T-022 to `COMPLETED`): (1) added deterministic `RandomForestClassifier` (`random_forest`, `RF_MODEL_VERSION = "1.0"`) with centralized conservative defaults in `backend/app/ml/train.py`, unscaled numeric pipeline via temporary `contracts.py` adapter (pending A2 T-015), `ModelName` enum + regenerated `docs/openapi.json`, shared calibration & `compare_models` wiring, and `Random Forest` checkbox (unchecked by default) + PR-AUC next to Precision@K verified on `ModelsPage.jsx`; (2) added `[ASSUMPTION]` thresholds (`min_split_class_count = 20`, `min_split_groups = 5`, `min_calibration_rows_warning = 1000`) to `backend/app/config/thresholds.{json,py}`, pure `check_split_sufficiency` in `backend/app/ml/sufficiency.py`, mandatory runtime enforcement in `make_train_job`/`register_train_job` (with 1-line threshold pass-through in `backend/app/core/state.py` and `backend/app/tools/builtin.py` and injectable thresholds in `train_models_job` so A2 `test_split.py` stays untouched), and closed the outer-split vs inner-partition 2-per-class gap in `backend/app/ml/contracts.py` with an old-first group-split path that preserves exact `origin/main` row membership/order for all previously valid runs and verifies inner 50/50 partitionability on fallback; (3) added train-only class-imbalance weighting (`class_weight="balanced"` for LR/RF, `scale_pos_weight` for XGBoost, no SMOTE) recorded in `ExperimentRecord.class_imbalance` (`ClassImbalanceRecord`).
+- **Tests:** Backend `cd backend && .venv/bin/python -m pytest`: `654 passed, 1 skipped, 1 warning in 207.56s` (32 new tests in `tests/test_ml_rf_and_sufficiency.py` incl. group-split old-first replay regression tests, 79 A2 `test_split.py`, 102 A4 `test_a4_scoring_and_explain.py` all passed); `.venv/bin/ruff check . ../scripts`: All checks passed; `.venv/bin/ruff format --check` on all 15 changed Python files: `15 files already formatted`; `scripts/export_openapi.py`: 14 paths (additive `random_forest` enum value only); frontend `npm run lint` (ESLint + Prettier), `npm test` (11 files, 71 passed), and `npm run build` passed.
+- **Files changed:** `backend/app/config/thresholds.{json,py}`, `backend/app/schemas/{workflow,experiment}.py`, `backend/app/ml/{contracts,evaluate,storage,sufficiency,train}.py`, `backend/app/core/state.py` (A6, 1 line), `backend/app/tools/builtin.py` (A5, 1 line), `backend/tests/{test_ml_train,test_ml_eval_and_xgboost,test_ml_compare,test_ml_calibration,test_ml_rf_and_sufficiency}.py`, `frontend/src/pages/Models/{ModelsPage.jsx,ModelsPage.test.jsx}`, `docs/openapi.json`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`.
+- **Next step:** Review and merge PR-5 on `islam.dev`, then sync with `origin/main` and start PR-6 (`T-024` TabPFN spike).
+- **Open issues:** A2 T-015 (preprocessing, including `build_preprocessor` for `random_forest`) and A2 50/50 calibration/selection partition remain pending; A4 needs `TreeExplainer` for `random_forest` (and `xgboost`) plus `load_calibrator` integration; pre-existing unformatted A4 files (`app/explain/shap_explain.py`, `tests/test_a4_scoring_and_explain.py`) left untouched.
 
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
