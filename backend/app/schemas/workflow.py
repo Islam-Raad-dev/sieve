@@ -105,7 +105,9 @@ class EdaReport(BaseModel):
 class TrainRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    models: list[ModelName] = Field(default_factory=lambda: ["logistic_regression", "xgboost"])
+    models: list[ModelName] = Field(
+        default_factory=lambda: ["logistic_regression", "random_forest", "xgboost", "tabpfn"]
+    )
     seed: int = 42
 
 

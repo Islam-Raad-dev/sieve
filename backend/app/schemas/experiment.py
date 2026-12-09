@@ -63,3 +63,6 @@ class ExperimentRecord(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     user_overrides: list[str] = Field(default_factory=list)
     library_versions: dict[str, str]
+    model_license: str | None = None
+    model_limits: dict[str, Any] | None = None
+    skipped_models: dict[str, str] = Field(default_factory=dict)
