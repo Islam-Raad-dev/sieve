@@ -728,7 +728,11 @@ def temporary_build_preprocessor(
     """TEMPORARY: replace with A2 code when T-015/T-016 are merged.
 
     Returns an unfitted per-model preprocessing pipeline (numeric scaling enabled for
-    logistic_regression only; tree models such as random_forest and xgboost stay unscaled).
+    logistic_regression only; tree models such as random_forest and xgboost, and currently
+    tabpfn, stay unscaled). Passing tabpfn through shared median/constant imputation and
+    one-hot encoding is a temporary methodological choice to keep all models behind the
+    same schema_version = 1 pipeline contract until A2 T-015 merges, after which
+    TabPFN-native categorical and missing-value handling should be revisited with A2.
     """
     transformers: list[tuple[str, Any, list[str]]] = []
     scale_numeric = model_type == "logistic_regression"

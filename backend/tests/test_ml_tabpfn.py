@@ -8,6 +8,10 @@ automatically when local TabPFN v2 weights are not cached.
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
 import types
 from dataclasses import replace
@@ -30,6 +34,7 @@ from app.ml.storage import (
     load_run_metadata,
     save_run_artifacts,
 )
+from app.ml.sufficiency import check_split_sufficiency
 from app.ml.tabpfn_support import (
     TABPFN_ATTRIBUTION,
     TABPFN_DEFAULT_CHECKPOINT,
@@ -43,6 +48,7 @@ from app.ml.tabpfn_support import (
     TabPFNSkippedError,
     check_tabpfn_limits,
     create_tabpfn_v2_classifier,
+    find_local_v2_checkpoint,
     has_local_tabpfn_v2_weights,
     tabpfn_status,
 )
@@ -537,6 +543,56 @@ def test_api_tabpfn_honors_warning_acknowledgement_gate_and_filters_user_overrid
         assert record.user_overrides == [leak_warning]
 
 
+def test_cpu_limit_vs_default_sufficiency_gate_feasibility_envelope():
+    """Verify CPU row-limit vs default sufficiency-gate math (60/10/10/20 split, min 20/part)."""
+    defaults = get_thresholds()
+    features = [
+        "pages_visited",
+        "emails_opened",
+        "days_since_first_touch",
+        "lead_source",
+        "industry",
+    ]
+
+    # ~10% positive data passing default gate needs >=2,000 rows -> 1,200 train (>1,000 CPU).
+    df_10pct = _build_imbalanced_leads_df(n_rows=2000, pos_rate=0.10, seed=42)
+    sp_10pct = temporary_prepare_split(
+        df_10pct,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=42,
+    )
+    check_split_sufficiency(sp_10pct, thresholds=defaults)
+    assert len(sp_10pct.y_train) == 1200
+    skip_10pct = check_tabpfn_limits(
+        n_train_rows=len(sp_10pct.y_train), n_features=len(features), n_classes=2, device="cpu"
+    )
+    assert skip_10pct is not None and "1000" in skip_10pct
+
+    # Feasible CPU demo configurations: total rows <= ~1,666 and positive rate >= ~12%.
+    for n_rows, pos_rate in ((1666, 0.125), (800, 0.30)):
+        df_ok = _build_imbalanced_leads_df(n_rows=n_rows, pos_rate=pos_rate, seed=42)
+        sp_ok = temporary_prepare_split(
+            df_ok,
+            target_column="converted",
+            positive_label="1",
+            confirmed_features=features,
+            seed=42,
+        )
+        check_split_sufficiency(sp_ok, thresholds=defaults)
+        assert len(sp_ok.y_train) <= TABPFN_V2_MAX_SAMPLES_CPU
+        assert (
+            check_tabpfn_limits(
+                n_train_rows=len(sp_ok.y_train),
+                n_features=len(features),
+                n_classes=2,
+                device="cpu",
+            )
+            is None
+        )
+
+
 @pytest.mark.skipif(
     not has_local_tabpfn_v2_weights(),
     reason="TabPFN v2 weights are not cached locally (CI runs weights-free).",
@@ -584,3 +640,113 @@ def test_real_tabpfn_v2_guarded_smoke_run_on_cpu(store):
     assert probs.shape == (len(split.X_sel),)
     assert np.all(np.isfinite(probs))
     assert np.all((probs >= 0.0) & (probs <= 1.0))
+
+
+@pytest.mark.skipif(
+    not has_local_tabpfn_v2_weights(),
+    reason="TabPFN v2 weights are not cached locally (CI runs weights-free).",
+)
+def test_real_tabpfn_v2_subprocess_reload_without_cache_or_network(store, tmp_path):
+    """Saved model.joblib runs predict_proba without refit, network, or original checkpoint."""
+    cached_ckpt = find_local_v2_checkpoint()
+    assert cached_ckpt is not None
+
+    ephemeral_dir = tmp_path / "ephemeral_ckpt"
+    ephemeral_dir.mkdir()
+    ephemeral_ckpt = ephemeral_dir / cached_ckpt.name
+    shutil.copy2(cached_ckpt, ephemeral_ckpt)
+
+    df = _build_imbalanced_leads_df(n_rows=40, pos_rate=0.40, seed=42)
+    features = ["pages_visited", "emails_opened", "lead_source"]
+    split = temporary_prepare_split(
+        df, target_column="converted", positive_label="1", confirmed_features=features, seed=42
+    )
+    run = train_tabpfn_run(
+        split,
+        temporary_build_preprocessor("tabpfn", split.numeric_columns, split.categorical_columns),
+        dataset=DatasetFingerprint(sha256="e" * 64, rows=len(df), columns=df.shape[1]),
+        prediction_moment="before first call",
+        primary_metric="pr_auc",
+        k=4,
+        calibrate=True,
+        device="cpu",
+        model_factory=lambda *, seed, device="cpu": create_tabpfn_v2_classifier(
+            seed=seed, device=device, model_path=ephemeral_ckpt
+        ),
+    )
+    expected_probs = run.model.predict_proba(run.pipeline.transform(split.X_sel))[:, -1]
+
+    session = store.create(df.to_csv(index=False).encode("utf-8"))
+    save_run_artifacts(
+        store,
+        session.session_id,
+        run.run_id,
+        model=run.model,
+        pipeline=run.pipeline,
+        metadata=run.metadata,
+        experiment_record=run.experiment_record,
+        calibrator=run.calibrator,
+    )
+    run_dir = store.resolve_in_session(session.session_id, RUNS_DIRNAME, run.run_id)
+    x_sel_path = tmp_path / "x_sel.joblib"
+    joblib.dump(split.X_sel, x_sel_path)
+
+    # Remove the ephemeral checkpoint completely before spawning the isolated subprocess.
+    shutil.rmtree(ephemeral_dir)
+    assert not ephemeral_ckpt.exists()
+
+    empty_cache = tmp_path / "empty_tabpfn_cache"
+    empty_cache.mkdir()
+    empty_home = tmp_path / "empty_home"
+    empty_home.mkdir()
+
+    child_script = """
+import json, os, socket, sys
+import joblib
+
+def _forbid_network(*args, **kwargs):
+    raise RuntimeError("Network access is disabled in offline artifact reload test.")
+
+socket.socket = _forbid_network
+
+model = joblib.load(sys.argv[1])
+pipe = joblib.load(sys.argv[2])
+X_sel = joblib.load(sys.argv[3])
+orig_model_path = str(getattr(model, "model_path", ""))
+probs = model.predict_proba(pipe.transform(X_sel))[:, -1]
+print(json.dumps({
+    "probs": [float(p) for p in probs],
+    "orig_model_path_exists": os.path.exists(orig_model_path),
+}))
+"""
+    env = {
+        **os.environ,
+        "TABPFN_MODEL_CACHE_DIR": str(empty_cache),
+        "XDG_CACHE_HOME": str(empty_cache),
+        "HOME": str(empty_home),
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+    }
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            child_script,
+            str(run_dir / MODEL_FILENAME),
+            str(run_dir / PIPELINE_FILENAME),
+            str(x_sel_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert payload["orig_model_path_exists"] is False
+    sub_probs = np.asarray(payload["probs"], dtype=np.float64)
+    assert sub_probs.shape == expected_probs.shape
+    assert np.all(np.isfinite(sub_probs))
+    assert np.all((sub_probs >= 0.0) & (sub_probs <= 1.0))
+    assert np.allclose(sub_probs, expected_probs, atol=1e-7)
