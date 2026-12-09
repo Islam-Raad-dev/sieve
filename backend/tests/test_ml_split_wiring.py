@@ -12,6 +12,8 @@ Verifies that production `train_models_job` and `POST /api/v1/sessions/{id}/trai
 
 from __future__ import annotations
 
+import json
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -23,11 +25,16 @@ from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
 from app.data.split import fingerprint_dataframe
 from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact, load_validation_rows
+from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.explain.shap_explain import compute_grouped_shap, global_importance, local_contributions
 from app.main import create_app
-from app.ml.contracts import PreparedSplit
+from app.ml.contracts import PreparedSplit, RunMetadata, temporary_build_preprocessor
 from app.ml.storage import (
+    BASELINES_FILENAME,
+    EVALUATION_FILENAME,
+    EXPERIMENT_RECORD_FILENAME,
+    METADATA_FILENAME,
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
@@ -35,6 +42,7 @@ from app.ml.storage import (
     load_calibrator,
     load_experiment_record,
     load_run_metadata,
+    save_run_artifacts,
 )
 from app.ml.train import (
     train_logistic_regression_run,
@@ -43,6 +51,7 @@ from app.ml.train import (
     train_tabpfn_run,
     train_xgboost_run,
 )
+from app.schemas.experiment import DatasetFingerprint, ExperimentRecord
 from app.schemas.workflow import SessionConfigResponse, TrainRequest
 from app.scoring.loader import RunBundle
 from app.scoring.score import score_frame, validate_scoring_frame
@@ -152,9 +161,21 @@ def test_production_training_uses_a2_shared_split_for_every_model_and_never_call
         run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
         assert (run_dir / SPLIT_FILENAME).is_file()
 
+        # Durable per-run provenance marker in both metadata.json and experiment_record.json.
+        expected_ref = f"runs/{run_id}/{SPLIT_FILENAME}"
+        strict_meta = RunMetadata.model_validate_json(
+            (run_dir / METADATA_FILENAME).read_bytes(), strict=True
+        )
+        strict_record = ExperimentRecord.model_validate_json(
+            (run_dir / EXPERIMENT_RECORD_FILENAME).read_bytes(), strict=True
+        )
+        assert strict_meta.split_artifact_ref == expected_ref
+        assert strict_record.split_artifact_ref == expected_ref
+
         artifact = load_split_artifact(store, session_id, run_id)
         assert artifact.schema_version == 2
         assert artifact.run_id == run_id
+        assert artifact.dataset == strict_record.dataset
         assert artifact.source_dataframe_sha256 == expected_fp
         assert artifact.split_strategy == "stratified"
         assert artifact.seed == 42
@@ -478,4 +499,205 @@ def test_end_to_end_a3_train_to_a2_validation_rows_to_a4_scoring_and_shap(settin
         assert np.all((scored.scores >= 0.0) & (scored.scores <= 1.0))
         assert scored.score_kind == "relative_score"
         assert record.run_id == run_id
+        assert metadata.split_artifact_ref == f"runs/{run_id}/{SPLIT_FILENAME}"
+        assert record.split_artifact_ref == f"runs/{run_id}/{SPLIT_FILENAME}"
         assert all(f.severity != "BLOCKER" for f in findings)
+
+
+def test_split_artifact_ref_marker_legacy_compat_and_save_run_artifacts_guards(
+    store, fixture_bytes
+):
+    raw = fixture_bytes("clean_leads.csv")
+    df = parse_csv(raw)
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+
+    split = prepare_split(
+        df,
+        target_column="converted",
+        positive_label="1",
+        confirmed_features=features,
+        seed=42,
+    )
+    run_id = "run_lr_marker_test01"
+    trained = train_logistic_regression_run(
+        split,
+        temporary_build_preprocessor(
+            "logistic_regression", split.numeric_columns, split.categorical_columns
+        ),
+        dataset=DatasetFingerprint(sha256="a" * 64, rows=len(df), columns=df.shape[1]),
+        prediction_moment="before demo",
+        primary_metric="pr_auc",
+        k=5,
+        run_id=run_id,
+    )
+
+    # Legacy JSON omitting split_artifact_ref validates under strict=True with None.
+    meta_dict = trained.metadata.model_dump(mode="json")
+    rec_dict = trained.experiment_record.model_dump(mode="json")
+    meta_dict.pop("split_artifact_ref", None)
+    rec_dict.pop("split_artifact_ref", None)
+    assert (
+        RunMetadata.model_validate_json(json.dumps(meta_dict), strict=True).split_artifact_ref
+        is None
+    )
+    assert (
+        ExperimentRecord.model_validate_json(json.dumps(rec_dict), strict=True).split_artifact_ref
+        is None
+    )
+
+    expected_ref = f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
+    # Mismatched metadata vs experiment_record marker is rejected before writing binaries.
+    with pytest.raises(ValidationFailed, match="agree on split_artifact_ref"):
+        save_run_artifacts(
+            store,
+            session_id,
+            run_id,
+            model=trained.model,
+            pipeline=trained.pipeline,
+            metadata=trained.metadata.model_copy(update={"split_artifact_ref": expected_ref}),
+            experiment_record=trained.experiment_record,
+        )
+    assert not store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME).exists()
+
+    # Wrong run reference path is rejected before writing binaries.
+    wrong_ref = f"{RUNS_DIRNAME}/run_lr_other_run001/{SPLIT_FILENAME}"
+    with pytest.raises(ValidationFailed, match="this run's persisted split.json"):
+        save_run_artifacts(
+            store,
+            session_id,
+            run_id,
+            model=trained.model,
+            pipeline=trained.pipeline,
+            metadata=trained.metadata.model_copy(update={"split_artifact_ref": wrong_ref}),
+            experiment_record=trained.experiment_record.model_copy(
+                update={"split_artifact_ref": wrong_ref}
+            ),
+        )
+    assert not store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME).exists()
+
+    # Declaring split_artifact_ref when split.json is absent on disk is rejected.
+    with pytest.raises(ValidationFailed, match="must exist before saving"):
+        save_run_artifacts(
+            store,
+            session_id,
+            run_id,
+            model=trained.model,
+            pipeline=trained.pipeline,
+            metadata=trained.metadata.model_copy(update={"split_artifact_ref": expected_ref}),
+            experiment_record=trained.experiment_record.model_copy(
+                update={"split_artifact_ref": expected_ref}
+            ),
+        )
+    assert not store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME).exists()
+
+
+@pytest.mark.parametrize("inject_at", ["during_fit", "inside_prepare_run_split_toctou"])
+def test_blank_line_csv_modification_during_training_rejects_and_leaves_no_artifacts(
+    store, fixture_bytes, monkeypatch, inject_at: str
+):
+    """Appending a blank line preserves parsed-frame hash but changes raw-byte SHA-256."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    dataset_path = store.dataset_path(session_id)
+
+    # Confirm the exact probe premise: appending a blank line leaves parsed-frame hash identical.
+    assert fingerprint_dataframe(parse_csv(raw)) == fingerprint_dataframe(parse_csv(raw + b"\n"))
+
+    if inject_at == "during_fit":
+        orig_lr = train_logistic_regression_run
+
+        def _mutating_lr(*args, **kwargs):
+            out = orig_lr(*args, **kwargs)
+            dataset_path.write_bytes(raw + b"\n")
+            return out
+
+        monkeypatch.setattr(
+            "app.ml.train._MODEL_TRAINERS",
+            {"logistic_regression": _mutating_lr},
+        )
+    else:
+        mutated = False
+
+        def _racy_prepare_run_split(*args, **kwargs):
+            nonlocal mutated
+            if not mutated:
+                # Simulates a TOCTOU edit right after the pre-check and before split persistence.
+                dataset_path.write_bytes(raw + b"\n")
+                mutated = True
+            return prepare_run_split(*args, **kwargs)
+
+        monkeypatch.setattr("app.ml.train.prepare_run_split", _racy_prepare_run_split)
+
+    with pytest.raises(ValidationFailed, match="changed during training|fingerprint"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    assert list_run_ids(store, session_id) == []
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+    assert not list(runs_dir.glob(f"*/{SPLIT_FILENAME}"))
+    assert not (runs_dir / EVALUATION_FILENAME).exists()
+    assert not (runs_dir / BASELINES_FILENAME).exists()
+
+
+def test_infeasible_inner_validation_partition_rejected_safely_without_artifacts(store):
+    """When A2's outer split yields a validation set that cannot split 50/50, fail safely."""
+    # 3 distinct groups -> A2 outer split gives 1 group to valid -> inner 50/50 must reject.
+    df_group = pd.DataFrame(
+        {
+            "lead_id": [f"lead_{i:03d}" for i in range(60)],
+            "account_id": [f"g{i // 20}" for i in range(60)],
+            "signal": [float(i) for i in range(60)],
+            "converted": [i % 2 for i in range(60)],
+        }
+    )
+    sid_group = _configure_session(
+        store,
+        df_group.to_csv(index=False).encode("utf-8"),
+        ["signal"],
+        group_column="account_id",
+    )
+    with pytest.raises(ValidationFailed) as grp_exc:
+        train_models_job(
+            {"session_id": sid_group, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+    assert grp_exc.value.code == "VALIDATION_ERROR"
+    assert grp_exc.value.status_code == 422
+    assert list_run_ids(store, sid_group) == []
+
+    # 3 distinct timestamps -> A2 outer split puts 1 timestamp in valid -> inner 50/50 must reject.
+    df_time = pd.DataFrame(
+        {
+            "lead_id": [f"lead_{i:03d}" for i in range(60)],
+            "created_at": ["2025-01-01"] * 36 + ["2025-01-02"] * 12 + ["2025-01-03"] * 12,
+            "signal": [float(i) for i in range(60)],
+            "converted": [i % 2 for i in range(60)],
+        }
+    )
+    sid_time = _configure_session(
+        store,
+        df_time.to_csv(index=False).encode("utf-8"),
+        ["signal"],
+        time_column="created_at",
+    )
+    with pytest.raises(ValidationFailed) as time_exc:
+        train_models_job(
+            {"session_id": sid_time, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+    assert time_exc.value.code == "VALIDATION_ERROR"
+    assert time_exc.value.status_code == 422
+    assert list_run_ids(store, sid_time) == []

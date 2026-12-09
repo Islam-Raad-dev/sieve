@@ -64,6 +64,7 @@ class RunMetadata(BaseModel):
     feature_names_out: list[str]
     feature_groups: dict[str, str]
     seed: int
+    split_artifact_ref: str | None = None
 
 
 @dataclass(frozen=True)
