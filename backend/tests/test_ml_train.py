@@ -451,12 +451,14 @@ def test_train_rejects_empty_model_list(client, configured_session):
 
 
 def test_train_endpoint_job_artifacts_reload_and_determinism(
-    client, configured_session, fixture_bytes
+    client, configured_session, fixture_bytes, monkeypatch
 ):
     state = client.app.state.sieve
 
-    # Default TrainRequest has models=["logistic_regression", "xgboost"], seed=42
-    res1 = client.post(f"/api/v1/sessions/{configured_session}/train", json={})
+    res1 = client.post(
+        f"/api/v1/sessions/{configured_session}/train",
+        json={"models": ["logistic_regression", "xgboost"], "seed": 42},
+    )
     assert res1.status_code == 202, res1.text
     job1_id = res1.json()["job_id"]
     assert res1.json()["kind"] == TRAIN_JOB_KIND
@@ -551,7 +553,11 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert scores.shape == (10,)
     assert np.all((scores >= 0.0) & (scores <= 1.0))
 
-    # Run a second job with the same seed and verify deterministic results
+    # Run a second job with the same seed and verify deterministic results + TabPFN skip path
+    monkeypatch.setattr(
+        "app.ml.train.tabpfn_status",
+        lambda: (False, "TabPFN v2 weights are not cached locally."),
+    )
     res2 = client.post(
         f"/api/v1/sessions/{configured_session}/train",
         json={"models": ["logistic_regression", "tabpfn"], "seed": 42},
