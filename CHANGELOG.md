@@ -122,7 +122,7 @@
   Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
   metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
   `ExperimentRecord`.
-## Unreleased — Local A4 scoring and explanations (T-025, T-027, T-028)
+## Unreleased — Local A4 scoring and explanations (T-025 through T-028)
 
 - Added session-local staging for unlabeled scoring CSVs. Scoring refuses saved models that use
   a column now marked as personal data.
@@ -140,9 +140,11 @@
   emitted scores use input order, including ties introduced by isotonic calibration.
 - Optional factors use grouped SHAP for the final top-ranked leads. LR and XGBoost explain
   base-model log-odds, and Random Forest explains base class-1 probability. Tree factors use
-  fitted tree paths without historical rows. All models skip attribution when `factor_rows=0`.
-- Historical XGBoost and Random Forest explanations remain guarded pending verified row recovery.
-  Historical calibrated LR local explanations require separate base and calibrated score fields.
+  fitted tree paths without historical rows. LR factors prefer verified saved validation rows,
+  with eligible stratified replay only when the artifact is absent. `factor_rows=0` skips attribution.
+- Connected the Explain page to UI-only global and local SHAP endpoints. Historical tree
+  explanations require a verified v2 split artifact. Eligible LR runs can use stratified
+  replay when the artifact is absent. Calibrated outputs are displayed separately from SHAP.
 - Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
   pipeline, metadata, and experiment record. Checks cover transformed feature order and
   groups, target and positive-label consistency, and the dataset fingerprint and temporary

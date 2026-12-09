@@ -2,8 +2,17 @@
   "session_id": "0123456789abcdef0123456789abcdef",
   "model_name": "xgboost",
   "row_index": 0,
-  "score": 0.81,
+  "score": 0.6659669,
   "base_value": 0.32,
+  "base_model_output": 0.69,
+  "calibrated_probability": null,
+  "context": {
+    "run_id": "run_xgb_001",
+    "attribution_unit": "log_odds",
+    "score_kind": "relative_score",
+    "validation_row_count": 1,
+    "provenance": "persisted"
+  },
   "contributions": [
     { "feature": "emails_opened", "value": "9", "contribution": 0.25 },
     { "feature": "lead_source", "value": "referral", "contribution": 0.18 },

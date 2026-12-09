@@ -71,5 +71,5 @@ def test_allowlist_contents(registry):
         ]
     )
     llm_tools = {t["name"] for t in registry.describe_for_llm()}
-    assert "score_leads" not in llm_tools  # needs a file upload: UI only
+    assert {"score_leads", "explain_global", "explain_local"}.isdisjoint(llm_tools)
     assert all("input_schema" in t for t in registry.describe_for_llm())

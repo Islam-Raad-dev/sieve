@@ -20,6 +20,7 @@ from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
 from app.data.upload import check_session_bytes, read_session_csv
+from app.explain.shap_explain import explain_global, explain_local
 from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Finding, Severity
@@ -61,7 +62,7 @@ class JobInput(SessionInput):
 
 
 class LocalExplainInput(SessionInput):
-    row_index: int = Field(ge=0)
+    row_index: int = Field(ge=0, strict=True)
 
 
 class ScoreInput(SessionInput):
@@ -326,6 +327,14 @@ def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
     return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
 
 
+def _explain_global(ctx: ToolContext, inp: SessionInput) -> GlobalExplanation:
+    return explain_global(ctx.store, inp.session_id)
+
+
+def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation:
+    return explain_local(ctx.store, inp.session_id, inp.row_index)
+
+
 # --- stubs ---------------------------------------------------------------------------
 def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
     raise NotImplementedError
@@ -401,6 +410,26 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "explain_global",
+            "Which features the selected model relies on overall.",
+            SessionInput,
+            GlobalExplanation,
+            _explain_global,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "explain_local",
+            "Why the model scored one lead the way it did.",
+            LocalExplainInput,
+            LocalExplanation,
+            _explain_local,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "export_report",
             "Build the exportable report from local session artifacts.",
             SessionInput,
@@ -416,22 +445,6 @@ def build_registry() -> ToolRegistry:
             SessionInput,
             EdaReport,
             "T-017",
-            True,
-        ),
-        (
-            "explain_global",
-            "Which features the selected model relies on overall.",
-            SessionInput,
-            GlobalExplanation,
-            "T-025",
-            True,
-        ),
-        (
-            "explain_local",
-            "Why the model scored one lead the way it did.",
-            LocalExplainInput,
-            LocalExplanation,
-            "T-025",
             True,
         ),
     ]

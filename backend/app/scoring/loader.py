@@ -76,6 +76,25 @@ class RunBundle:
     metadata: RunMetadata
 
 
+def require_current_features(
+    store: SessionStore,
+    session_id: str,
+    bundle: RunBundle,
+    *,
+    action: Literal["scoring", "explaining"],
+) -> None:
+    """Respect personal-data corrections made after fitting this run."""
+    config = store.load(session_id).config or {}
+    personal = config.get("personal_data_columns", [])
+    if not isinstance(personal, list) or not all(isinstance(column, str) for column in personal):
+        raise SessionCorrupted("The session's saved personal-data settings are invalid.")
+    if set(personal).intersection(bundle.metadata.input_columns):
+        raise ValidationFailed(
+            "The saved model uses a column now marked as personal data. "
+            f"Retrain with the current features before {action}."
+        )
+
+
 def _check_session(store: SessionStore, session_id: str) -> None:
     try:
         store.load(session_id)

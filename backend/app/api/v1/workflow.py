@@ -105,6 +105,7 @@ def get_models(session_id: str, state: State) -> Any:
     summary="Global feature importance",
 )
 def get_explain_global(session_id: str, state: State) -> Any:
+    # FastAPI dispatches synchronous routes to its worker pool for SHAP computation.
     return _call(state, "explain_global", session_id)
 
 

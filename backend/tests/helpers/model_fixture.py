@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from app.data.split_prepared import prepare_run_split
 from app.data.upload import parse_csv
 from app.ml.contracts import (
     PreparedSplit,
@@ -52,18 +53,23 @@ def build_model_run(
     model_name: Literal["logistic_regression", "random_forest", "xgboost"] = "logistic_regression",
     calibrate: bool = False,
     isotonic_min_rows: int = 1000,
+    persist_split: bool = False,
 ) -> FixtureRun:
     data = store.dataset_path(session_id).read_bytes()
     frame = parse_csv(data)
     features = features or [c for c in frame.columns if c != target]
 
-    split = temporary_prepare_split(
-        frame,
-        target_column=target,
-        positive_label=positive_label,
-        confirmed_features=features,
-        seed=seed,
-    )
+    config = {
+        "target_column": target,
+        "positive_label": positive_label,
+        "confirmed_features": features,
+    }
+    if persist_split:
+        split, _ = prepare_run_split(
+            frame, config, store=store, session_id=session_id, run_id=run_id, seed=seed
+        )
+    else:
+        split = temporary_prepare_split(frame, seed=seed, **config)
     preprocessor = temporary_build_preprocessor(
         model_name, split.numeric_columns, split.categorical_columns
     )

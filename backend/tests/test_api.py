@@ -12,8 +12,6 @@ from app.main import create_app
 
 STUB_CALLS = [
     ("get", "/eda", {}),
-    ("get", "/explain/global", {}),
-    ("post", "/explain/local", {"json": {"row_index": 0}}),
 ]
 
 

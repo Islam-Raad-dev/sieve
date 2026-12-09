@@ -508,9 +508,9 @@ def test_authoritative_older_run_controls_scoring_and_explanations(
     if selected_model == "xgboost":
         assert any(lead.top_factors for lead in scored.leads)
         assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in scored.warnings)
-        with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
+        with pytest.raises(ValidationFailed, match="require a verified saved validation split"):
             explain_global(store, session_id)
-        with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
+        with pytest.raises(ValidationFailed, match="require a verified saved validation split"):
             explain_local(store, session_id, 0)
     else:
         assert explain_global(store, session_id).model_dump() == explain_global(
@@ -769,11 +769,13 @@ def test_authoritative_calibrated_winner_scores_via_saved_calibrator(
         assert [lead.model_copy(update={"top_factors": []}) for lead in explained.leads] == (
             implicit.leads
         )
-        rebuild = Mock()
-        monkeypatch.setattr("app.explain.shap_explain.rebuild_split", rebuild)
-        with pytest.raises(ValidationFailed, match="separate base and calibrated scores"):
-            explain_local(store, session_id, 0)
-        rebuild.assert_not_called()
+        validation = rebuild_split(store, session_id, bundle, record).X_valid
+        local = explain_local(store, session_id, 0)
+        raw = bundle.model.predict_proba(bundle.pipeline.transform(validation.iloc[[0]]))[:, 1]
+        assert local.context.provenance == "stratified_replay"
+        assert local.context.score_kind == "calibrated_probability"
+        assert local.score == raw[0]
+        assert local.calibrated_probability == bundle.calibrator.calibrate(raw)[0]
 
 
 @pytest.fixture
@@ -846,11 +848,11 @@ def test_invalid_calibrated_scores_fail_before_factors(
 ):
     session_id, _ = calibrated_lr_winner
     monkeypatch.setattr(ProbabilityCalibrator, "calibrate", Mock(return_value=values))
-    rebuild = Mock()
-    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    recover = Mock()
+    monkeypatch.setattr("app.scoring.score.historical_validation", recover)
     with pytest.raises(SessionCorrupted, match="calibrator returned invalid probabilities"):
         score_leads(store, session_id, new_leads(4))
-    rebuild.assert_not_called()
+    recover.assert_not_called()
 
 
 def test_calibrator_execution_failure_is_not_an_optional_factor_failure(
@@ -859,13 +861,13 @@ def test_calibrator_execution_failure_is_not_an_optional_factor_failure(
     session_id, _ = calibrated_lr_winner
     failing = Mock(side_effect=RuntimeError("private-calibration-sentinel"))
     monkeypatch.setattr(ProbabilityCalibrator, "calibrate", failing)
-    rebuild = Mock()
-    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    recover = Mock()
+    monkeypatch.setattr("app.scoring.score.historical_validation", recover)
     with pytest.raises(SessionCorrupted, match="calibrator could not score") as error:
         score_leads(store, session_id, new_leads(4))
     assert error.value.__cause__ is None and error.value.__suppress_context__
     assert "private-calibration-sentinel" not in str(error.value)
-    rebuild.assert_not_called()
+    recover.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1189,7 +1191,9 @@ def test_legacy_lr_replay_matches_historical_row_order(store, historical_lr_run,
         np.testing.assert_array_equal(getattr(rebuilt, f"y_{part}"), raw_targets == "won")
 
 
-def test_legacy_lr_explanations_and_factors_use_saved_features_and_rows(store, historical_lr_run):
+def test_legacy_lr_explanations_and_factors_use_saved_features_and_rows(
+    store, historical_lr_run, monkeypatch
+):
     session_id, frame, reference = historical_lr_run
     session = store.load(session_id)
     updated = SessionConfigResponse(
@@ -1221,8 +1225,12 @@ def test_legacy_lr_explanations_and_factors_use_saved_features_and_rows(store, h
     assert [item.model_dump() for item in local_result.contributions] == expected["contributions"]
 
     leads = frame.loc[:, reference.input_columns].iloc[:8]
+    compute = Mock(wraps=compute_grouped_shap)
+    monkeypatch.setattr("app.scoring.score.compute_grouped_shap", compute)
     without_factors = score_leads(store, session_id, leads, factor_rows=0)
     with_factors = score_leads(store, session_id, leads, factor_rows=3)
+    compute.assert_called_once()
+    pd.testing.assert_frame_equal(compute.call_args.args[1], reference.X_valid)
     assert any(lead.top_factors for lead in with_factors.leads[:3])
     assert all(not lead.top_factors for lead in with_factors.leads[3:])
     assert [lead.model_copy(update={"top_factors": []}) for lead in with_factors.leads] == (
@@ -1753,21 +1761,67 @@ def test_xgboost_loader_rejects_unsupported_records_before_joblib(
     load_binary.assert_not_called()
 
 
+def test_lr_factors_use_exact_persisted_validation_background(store, session_id, monkeypatch):
+    run = build_model_run(store, session_id, persist_split=True)
+    frame = parse_csv(store.dataset_path(session_id).read_bytes())
+    expected = frame.iloc[run.split.valid_indices][run.metadata.input_columns]
+    compute = Mock(wraps=compute_grouped_shap)
+    monkeypatch.setattr("app.scoring.score.compute_grouped_shap", compute)
+    replay = Mock(side_effect=AssertionError("Persisted validation must take precedence."))
+    monkeypatch.setattr("app.explain.history.rebuild_split", replay)
+
+    result = score_leads(store, session_id, new_leads(8), factor_rows=3)
+
+    replay.assert_not_called()
+    compute.assert_called_once()
+    pd.testing.assert_frame_equal(compute.call_args.args[1], expected)
+    assert set(expected.index).isdisjoint(run.split.test_indices)
+    assert any(lead.top_factors for lead in result.leads[:3])
+    assert all(not lead.top_factors for lead in result.leads[3:])
+    assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in result.warnings)
+
+
+@pytest.mark.parametrize("damage", ["invalid-json", "incompatible-seed"])
+def test_lr_factors_fail_closed_on_damaged_split(store, session_id, monkeypatch, damage):
+    run = build_model_run(store, session_id, persist_split=True)
+    leads = new_leads(8)
+    baseline = score_leads(store, session_id, leads, factor_rows=0)
+    split_path = run.run_dir / "split.json"
+    if damage == "invalid-json":
+        split_path.write_text("{broken", encoding="utf-8")
+    else:
+        saved = json.loads(split_path.read_bytes())
+        saved["seed"] += 1
+        split_path.write_text(json.dumps(saved), encoding="utf-8")
+    replay, compute = Mock(), Mock()
+    monkeypatch.setattr("app.explain.history.rebuild_split", replay)
+    monkeypatch.setattr("app.scoring.score.compute_grouped_shap", compute)
+
+    result = score_leads(store, session_id, leads, factor_rows=3)
+
+    replay.assert_not_called()
+    compute.assert_not_called()
+    assert result.model_dump(exclude={"warnings"}) == baseline.model_dump(exclude={"warnings"})
+    assert result.warnings[:-1] == baseline.warnings
+    assert result.warnings[-1].code == "TOP_FACTORS_UNAVAILABLE"
+    assert result.warnings[-1].severity == Severity.INFO
+
+
 @pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost", "random_forest"])
 def test_scoring_skips_unrequested_factors(
     store, session_id, monkeypatch, caplog, model_name
 ):
     run = build_model_run(store, session_id, model_name=model_name)
-    rebuild = Mock()
+    recover = Mock()
     explain = Mock()
     tree = Mock()
-    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    monkeypatch.setattr("app.scoring.score.historical_validation", recover)
     monkeypatch.setattr("app.scoring.score.compute_grouped_shap", explain)
     monkeypatch.setattr(shap, "TreeExplainer", tree)
 
     result = score_leads(store, session_id, new_leads(8), run_id=run.run_id, factor_rows=0)
 
-    rebuild.assert_not_called()
+    recover.assert_not_called()
     explain.assert_not_called()
     tree.assert_not_called()
     assert result.scored_count == 8
@@ -1800,14 +1854,12 @@ def test_tree_scoring_factors_follow_calibrated_ranks_without_historical_reads(
             raise AssertionError("Tree scoring factors tried to open the historical CSV.")
         return original_open(path, *args, **kwargs)
 
-    rebuild = Mock(
-        side_effect=AssertionError("Tree factors tried to rebuild the historical split.")
-    )
+    recover = Mock(side_effect=AssertionError("Tree factors tried to recover validation rows."))
     monkeypatch.setattr(Path, "open", forbid_historical_read)
-    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    monkeypatch.setattr("app.scoring.score.historical_validation", recover)
     default = score_leads(store, session_id, leads, run_id=run.run_id)
     limited = score_leads(store, session_id, leads, factor_rows=2)
-    rebuild.assert_not_called()
+    recover.assert_not_called()
     positions = [lead.row_index for lead in disabled.leads[:20]]
     expected = compute_tree_grouped_shap(bundle, leads.iloc[positions])
     labels = [_factor_labels(values, expected.columns) for values in expected.values]
@@ -1997,23 +2049,23 @@ def test_noise_ranks_below_signal(run, bundle):
     ],
 )
 @pytest.mark.parametrize(
-    ("model_name", "display_name"),
-    [("xgboost", "XGBoost"), ("random_forest", "Random Forest")],
+    "model_name",
+    ["xgboost", "random_forest"],
 )
 def test_historical_tree_explanations_reject_before_split_or_shap(
-    store, session_id, monkeypatch, explain, args, model_name, display_name
+    store, session_id, monkeypatch, explain, args, model_name
 ):
     run = build_model_run(store, session_id, model_name=model_name)
     rebuild = Mock()
     transform = Mock()
     linear_explainer = Mock()
     tree_explainer = Mock()
-    monkeypatch.setattr("app.explain.shap_explain.rebuild_split", rebuild)
+    monkeypatch.setattr("app.explain.history.rebuild_split", rebuild)
     monkeypatch.setattr(ColumnTransformer, "transform", transform)
     monkeypatch.setattr(shap, "LinearExplainer", linear_explainer)
     monkeypatch.setattr(shap, "TreeExplainer", tree_explainer)
 
-    message = rf"^{display_name} explanations are not supported yet\.$"
+    message = "require a verified saved validation split"
     with pytest.raises(ValidationFailed, match=message):
         explain(store, session_id, *args, run_id=run.run_id)
 

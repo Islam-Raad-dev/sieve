@@ -16,11 +16,13 @@ import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
+from app.explain.history import historical_validation
 from app.explain.shap_explain import compute_grouped_shap, compute_tree_grouped_shap
-from app.ml.calibration import apply_calibrator
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
-from app.scoring.loader import RunBundle, load_run, rebuild_split
+from app.scoring.inference import PROBABILITY_SUM_TOLERANCE as PROBABILITY_SUM_TOLERANCE
+from app.scoring.inference import calibrate_scores, predict_positive_scores
+from app.scoring.loader import RunBundle, load_run, require_current_features
 from app.scoring.uploads import parse_new_leads, read_new_leads
 
 logger = logging.getLogger(__name__)
@@ -28,7 +30,6 @@ logger = logging.getLogger(__name__)
 MAX_MISSING_SHARE = 0.5  # [ASSUMPTION] move to thresholds.json (A6)
 TOP_FACTOR_ROWS = 20  # [ASSUMPTION] SHAP only for the best-ranked leads (cost)
 FACTORS_PER_LEAD = 3
-PROBABILITY_SUM_TOLERANCE = 1e-7
 
 
 def _finding(
@@ -145,8 +146,6 @@ class ScoredFrame:
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
     """Rank the emitted scores, using input position for exact ties."""
     calibrated = bundle.metadata.score_type == "calibrated"
-    if calibrated != (bundle.calibrator is not None):
-        raise SessionCorrupted("This training run has inconsistent calibration artifacts.")
     try:
         matrix = bundle.pipeline.transform(frame)
     except AppError:
@@ -160,43 +159,7 @@ def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
     if getattr(matrix, "shape", None) != (row_count, len(bundle.metadata.feature_names_out)):
         raise SessionCorrupted("The saved preprocessing pipeline returned an incompatible matrix.")
 
-    try:
-        probabilities = np.asarray(bundle.model.predict_proba(matrix))
-    except AppError:
-        raise
-    except Exception:  # noqa: BLE001 - isolate the fitted model's error details
-        raise SessionCorrupted("The saved model could not score the leads.") from None
-
-    if (
-        probabilities.shape != (row_count, 2)
-        or probabilities.dtype.kind != "f"
-        or not np.isfinite(probabilities).all()
-        or (probabilities < 0).any()
-        or (probabilities > 1).any()
-        or not np.allclose(
-            probabilities.sum(axis=1, dtype=np.float64),
-            1.0,
-            rtol=0,
-            atol=PROBABILITY_SUM_TOLERANCE,
-        )
-    ):
-        raise SessionCorrupted("The saved model returned invalid binary probabilities.")
-
-    # The loader verifies that the fitted classes are ordered [0, 1].
-    scores = probabilities[:, 1]
-    if calibrated:
-        try:
-            scores = np.asarray(apply_calibrator(scores, bundle.calibrator))
-        except Exception:  # noqa: BLE001 - isolate fitted calibrator errors
-            raise SessionCorrupted("The saved calibrator could not score the leads.") from None
-        if (
-            scores.shape != (row_count,)
-            or scores.dtype.kind != "f"
-            or not np.isfinite(scores).all()
-            or (scores < 0).any()
-            or (scores > 1).any()
-        ):
-            raise SessionCorrupted("The saved calibrator returned invalid probabilities.")
+    scores = calibrate_scores(bundle, predict_positive_scores(bundle, matrix, row_count))
     order = np.lexsort((np.arange(row_count), -scores))
     score_kind = "calibrated_probability" if calibrated else "relative_score"
     return ScoredFrame(scores=scores, order=order, score_kind=score_kind)
@@ -221,15 +184,7 @@ def score_leads(
 ) -> ScoringResult:
     """Score and rank a new-leads frame with the latest (or the given) training run."""
     bundle, record = load_run(store, session_id, run_id)
-    config = store.load(session_id).config or {}
-    personal = config.get("personal_data_columns", [])
-    if not isinstance(personal, list) or not all(isinstance(column, str) for column in personal):
-        raise SessionCorrupted("The session's saved personal-data settings are invalid.")
-    if set(personal).intersection(bundle.metadata.input_columns):
-        raise ValidationFailed(
-            "The saved model uses a column now marked as personal data. "
-            "Retrain with the current features before scoring."
-        )
+    require_current_features(store, session_id, bundle, action="scoring")
     frame, findings = validate_scoring_frame(new_leads, bundle)
     scored = score_frame(frame, bundle)
 
@@ -240,8 +195,8 @@ def score_leads(
         rows = frame.iloc[top_positions]
         try:
             if bundle.metadata.model_type == "logistic_regression":
-                split = rebuild_split(store, session_id, bundle, record)
-                grouped = compute_grouped_shap(bundle, split.X_valid, rows)
+                background, _ = historical_validation(store, session_id, bundle, record)
+                grouped = compute_grouped_shap(bundle, background, rows)
             else:
                 grouped = compute_tree_grouped_shap(bundle, rows)
             factors = {
