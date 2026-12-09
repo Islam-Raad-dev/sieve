@@ -24,7 +24,11 @@ from app.ml.contracts import (
     temporary_prepare_split,  # A2 adapter
 )
 from app.ml.storage import save_run_artifacts
-from app.ml.train import train_logistic_regression_run, train_xgboost_run
+from app.ml.train import (
+    train_logistic_regression_run,
+    train_random_forest_run,
+    train_xgboost_run,
+)
 from app.schemas.experiment import DatasetFingerprint
 
 
@@ -45,7 +49,9 @@ def build_model_run(
     features: list[str] | None = None,
     seed: int = 42,
     run_id: str = "run_lr_fixture0001",
-    model_name: Literal["logistic_regression", "xgboost"] = "logistic_regression",
+    model_name: Literal["logistic_regression", "random_forest", "xgboost"] = "logistic_regression",
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
 ) -> FixtureRun:
     data = store.dataset_path(session_id).read_bytes()
     frame = parse_csv(data)
@@ -61,7 +67,11 @@ def build_model_run(
     preprocessor = temporary_build_preprocessor(
         model_name, split.numeric_columns, split.categorical_columns
     )
-    trainer = train_xgboost_run if model_name == "xgboost" else train_logistic_regression_run
+    trainer = {
+        "logistic_regression": train_logistic_regression_run,
+        "random_forest": train_random_forest_run,
+        "xgboost": train_xgboost_run,
+    }[model_name]
     trained = trainer(
         split,
         preprocessor,
@@ -72,6 +82,8 @@ def build_model_run(
         primary_metric="pr_auc",
         k=None,
         run_id=run_id,
+        calibrate=calibrate,
+        isotonic_min_rows=isotonic_min_rows,
     )
     run_dir = save_run_artifacts(
         store,
@@ -81,6 +93,7 @@ def build_model_run(
         pipeline=trained.pipeline,
         metadata=trained.metadata,
         experiment_record=trained.experiment_record,
+        calibrator=trained.calibrator,
     )
     return FixtureRun(
         run_id=trained.run_id, run_dir=run_dir, metadata=trained.metadata, split=split

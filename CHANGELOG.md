@@ -129,10 +129,14 @@
   Sessions without an evaluation file can use a single saved run implicitly.
 - Restored deterministic outer split replay for eligible legacy stratified Logistic Regression
   runs used by historical explanations and optional scoring factors.
-- Added local relative scoring for saved XGBoost v1.0 runs, with fitted booster, objective,
-  binary class, feature width, and preprocessing validation. Scoring returns an informational
-  finding when XGBoost factors are requested. Both models skip SHAP when zero factors are requested.
-- Direct XGBoost explanation requests now return a validation error before loading historical rows.
+- Local scoring supports LR, XGBoost and Random Forest v1.0 relative runs and saved Platt or
+  isotonic calibration. Calibrated runs require a valid run-bound calibrator, and exact ties in
+  emitted scores use input order, including ties introduced by isotonic calibration.
+- Optional factors use grouped SHAP for the final top-ranked leads. LR and XGBoost explain
+  base-model log-odds, and Random Forest explains base class-1 probability. Tree factors use
+  fitted tree paths without historical rows. All models skip attribution when `factor_rows=0`.
+- Historical XGBoost and Random Forest explanations remain guarded pending verified row recovery.
+  Historical calibrated LR local explanations require separate base and calibrated score fields.
 - Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
   pipeline, metadata, and experiment record. Checks cover transformed feature order and
   groups, target and positive-label consistency, and the dataset fingerprint and temporary

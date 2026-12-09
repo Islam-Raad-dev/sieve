@@ -140,9 +140,10 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## A4 local backend (T-025, T-027)
 
-The deterministic Python services implement local relative scoring for saved Logistic
-Regression and XGBoost v1.0 runs, with SHAP explanations for Logistic Regression. API, tool
-and agent wiring, background jobs, and Explain and Score page integration are pending.
+The Python services implement local relative and calibrated scoring with optional grouped
+SHAP factors for saved Logistic Regression, XGBoost and Random Forest v1.0 runs. Historical
+LR explanations use validation replay. API, tool and agent wiring, background jobs, and Explain
+and Score page integration are pending.
 
 ### Supported artifacts and validation
 
@@ -155,8 +156,13 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   score type, seed, and consistency of the saved target and positive label. It checks fitted
   class order `[0, 1]`, feature dimensions, and the ordered transformed feature names and groups
   against the fitted pipeline. For XGBoost it also checks fitted booster state and the
-  `binary:logistic` objective in the wrapper and booster. Joblib binaries must come from
-  trusted training storage.
+  `binary:logistic` objective in the wrapper and booster. Random Forest requires a fitted
+  single-output binary `RandomForestClassifier` and uses the same unscaled tree pipeline layout
+  as XGBoost. Joblib binaries must come from trusted training storage.
+- Calibrated runs require matching metadata and experiment calibration records and A3's
+  run-bound Platt or isotonic artifact with a fitted estimator of the declared kind. Relative
+  runs can include matching calibration candidate metrics in their experiment record and must
+  have no calibrator artifact.
 - Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
   balance. Exact original row identity requires persisted indices or stable row references.
 - Legacy relative LR replay requires the original A3 stratified splitter warning, three outer
@@ -189,34 +195,38 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   as `EXTRA_COLUMN` (INFO). Unseen categories produce `UNSEEN_CATEGORY` (WARNING).
   Columns with more than 50% missing values produce `HIGH_MISSING` (WARNING).
 - The service validates transformed dimensions and binary prediction shape, finiteness,
-  range, and row sums. It returns raw class-1 model outputs labeled `relative_score` and sorts
-  them in descending order. Exact ties use the original input position. Distinct near-equal
-  scores retain raw-score ordering, and duplicate leads retain their own positions and ranks.
-- For Logistic Regression, the service attempts factors for the top 20 ranked leads by default,
-  with up to three factors per lead. It selects signed grouped contributions by absolute
-  magnitude, with feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
-  Factor failures preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a
-  fixed message without exception details.
-- For XGBoost, requesting factors returns `TOP_FACTORS_UNAVAILABLE` (INFO) and empty factor
-  lists. XGBoost scoring and requests with `factor_rows=0` skip split reconstruction and SHAP.
+  range, and row sums. It emits raw class-1 outputs as `relative_score` or applies the saved
+  calibrator to those outputs and emits `calibrated_probability`. It ranks the emitted scores
+  in descending order, using the original input position for exact ties, including isotonic
+  ties. Duplicate leads keep their own positions and ranks. Prediction or calibration failures
+  fail scoring with a fixed message.
+- The service attempts factors for the final top 20 ranked leads by default, with up to three
+  factors per lead. It selects grouped contributions by absolute magnitude, uses feature names
+  to break ties, and includes only magnitudes above `1e-9`. Factor failures clear the entire
+  batch's factors, preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a fixed
+  message. `factor_rows=0` skips split reconstruction and explainer construction.
 
 ### Explainability and errors
 
-- Direct global and local requests for a valid XGBoost run raise `ValidationFailed` immediately
-  after artifact loading, before reading historical rows, reconstructing the split, or invoking SHAP.
+- Direct global and local requests for XGBoost and Random Forest raise `ValidationFailed` before
+  historical row recovery. Calibrated LR local requests also stop before replay because the
+  current response has a single score field. Calibrated LR global importance and scoring factors
+  still describe the base estimator.
 - Global importance is the mean absolute grouped SHAP contribution. Encoding-level
   contributions are summed back to their original input feature, and local contributions retain
-  their signs. The LR base value and contributions are in log-odds. The local score is the
-  uncalibrated raw class-1 model output.
-- Standalone global and local explanations use reconstructed validation data. The local
-  `row_index` is a zero-based position within that validation set. Scoring factors explain new
-  leads using the same validation background. The service samples up to 100 background rows
-  and 500 global explanation rows using the saved seed. The global plot and local contribution
-  list each show up to 10 features. Both public explanations include `CAUSAL_DISCLAIMER`.
-- The runtime checks SHAP dimensions, finite contributions, a finite scalar base value, and
-  preservation of each row's contribution sum after grouping. Regression tests separately
-  verify that the base value plus the complete grouped sum before truncation matches
-  `decision_function` within `atol=1e-6` and `rtol=0`.
+  their signs. LR base values and contributions use log-odds. The relative LR local score is
+  the raw class-1 model output.
+- LR explanations use reconstructed validation data. The local `row_index` is a zero-based
+  position in that set, and LR scoring factors use the same validation background. The service
+  samples up to 100 background rows and 500 global explanation rows using the saved seed. The
+  global plot and local contribution list each show up to 10 features. Both explanations include
+  `CAUSAL_DISCLAIMER`.
+- Tree scoring factors use exact path-dependent Tree SHAP on the fitted transformed rows,
+  without historical CSV reads or split replay. XGBoost additivity checks target the base raw
+  margin in log-odds (`atol=1e-5`, `rtol=1e-6`). Random Forest checks target the base class-1
+  probability (`atol=1e-10`, `rtol=0`). Calibration affects ranking, while SHAP explains base
+  model outputs. Both encoded and grouped sums are checked with float64 accumulation. LR grouped
+  additivity against `decision_function` is tested with `atol=1e-6` and `rtol=0`.
 - Invalid requests raise `ValidationFailed`. Incompatible artifacts and invalid transformation,
   prediction, or explanation results raise `SessionCorrupted`. Library exceptions at these
   boundaries are translated to fixed messages with their underlying exception chain suppressed.
@@ -237,11 +247,9 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 
 - A2 provides source-bound split artifacts and exact validation-row recovery. A3 still needs
   production split persistence, and A4 still needs to consume the saved positions for SHAP.
-- T-022 publishes calibrated artifacts. A4 can resolve their run IDs, and artifact loading
-  still rejects the calibrated score type until Step 5.6 consumes the saved calibrator.
-  XGBoost TreeExplainer support remains pending.
-- Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
-  safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
+- Shared response schemas need explicit SHAP units and row-reference semantics. Calibrated local
+  explanations also need separate base and calibrated score fields. A5/A6 need safe tool, API,
+  job, and agent wiring. A4 needs Explain and Score page integration and tests.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
@@ -416,7 +424,7 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
 - **Next step** Independent review of the loader, tests, and A4 notes before committing.
   Legacy split replay (Step 6.2) and calibrator consumption (Step 5.6) remain pending.
 
-## Last session - A4 legacy LR split replay (T-025, T-027, Step 6.2)
+## A4 legacy LR split replay (T-025, T-027, Step 6.2)
 
 - **Branch** 2026-12-08, `kareem.dev` at `ab91746`.
 - **Done** Restored outer-only replay of eligible legacy stratified LR runs in the A4 loader.
@@ -428,6 +436,22 @@ and agent wiring, background jobs, and Explain and Score page integration are pe
   and 2 skipped with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
 - **Next step** Independent review before committing. Saved calibrator consumption, XGBoost
   SHAP, and authoritative persisted row recovery remain pending.
+
+## Last session - A4 accelerated Batch B+C (T-025, T-027)
+
+- **Branch** 2026-12-09, `kareem.dev` at `19b23d1`, with `origin/main` at `3740da8` integrated.
+- **Done** Updated `scoring/loader.py`, `scoring/score.py`, and `explain/shap_explain.py` for shared
+  saved calibration, Random Forest scoring, and exact tree factors. A4 tests use genuine A3 runs,
+  including isotonic fits with the minimum row count lowered only in isolated fixtures.
+- **Probe** Windows Python 3.13.3 and SHAP 0.51.0. Across 20 rows per saved artifact, weighted
+  XGBoost's maximum encoded and grouped margin error was `9.54e-7`. Random Forest's maximum
+  class-1 probability error was `2.89e-15` across numeric, categorical, and mixed inputs.
+- **Verification** Post-merge A4 baseline 198 passed. Final A4 234 passed, focused A3 calibration
+  48 passed and 1 skipped, and focused A3 RF, training, evaluation and comparison 75 passed.
+  Full backend 790 passed and 2 skipped, with 3 existing SHAP warnings. Ruff and `pip check` passed.
+- **Next step** Independently review Batch B+C before committing, then integrate Score and Explain
+  across the API, tools, jobs and frontend. Historical tree explanations still require verified
+  row recovery, and calibrated LR local explanations need separate base and calibrated scores.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

@@ -4,7 +4,8 @@ For LR, the base value and SHAP contributions are in log-odds (the model margin)
 `LocalExplanation.score` is the raw class-1 model score and has no calibration guarantee.
 Explanations describe model behavior, never cause and effect (CAUSAL_DISCLAIMER is always attached).
 
-Background rows and explained rows come from the validation split, never the test split.
+Historical LR explanations use the validation split, never the test split. Tree scoring
+factors use the fitted trees' path statistics and explain the base model output.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from sklearn.linear_model import LogisticRegression
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
+from app.ml.contracts import RunMetadata
 from app.schemas.workflow import (
     CAUSAL_DISCLAIMER,
     FeatureContribution,
@@ -36,9 +38,9 @@ PLOT_TOP_N = 10
 
 @dataclass(frozen=True)
 class GroupedShap:
-    values: np.ndarray  # (n_rows, n_original_columns), log-odds
+    values: np.ndarray  # (n_rows, n_original_columns), in the base model's units
     columns: list[str]  # original column names
-    base_value: float  # log-odds
+    base_value: float
 
 
 def _sample(frame: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
@@ -86,7 +88,13 @@ def _grouped_shap(
         raise
     except Exception:  # noqa: BLE001 - isolate SHAP library error details
         raise SessionCorrupted("SHAP could not explain the saved model.") from None
-    if values.shape != matrix.shape or values.dtype.kind != "f" or not np.isfinite(values).all():
+    return _validate_and_group_shap(meta, matrix.shape, values, base)
+
+
+def _validate_and_group_shap(
+    meta: RunMetadata, shape: tuple[int, int], values: np.ndarray, base: np.ndarray
+) -> GroupedShap:
+    if values.shape != shape or values.dtype.kind != "f" or not np.isfinite(values).all():
         raise SessionCorrupted("SHAP returned invalid feature contributions.")
     if base.ndim != 0 or base.dtype.kind != "f":
         raise SessionCorrupted("SHAP returned an invalid base value.")
@@ -121,6 +129,54 @@ def compute_grouped_shap(
     """Compute LR SHAP values in log-odds, grouped by the original input feature."""
     _validate_explained_rows(bundle, rows)
     return _grouped_shap(bundle, background, _transform_for_shap(bundle, rows))
+
+
+def compute_tree_grouped_shap(bundle: RunBundle, rows: pd.DataFrame) -> GroupedShap:
+    """Explain XGBoost log-odds or RF class-1 base-model probability using tree paths."""
+    model_type = bundle.metadata.model_type
+    if model_type not in {"xgboost", "random_forest"}:
+        raise SessionCorrupted("The saved model is incompatible with tree explanations.")
+    _validate_explained_rows(bundle, rows)
+    matrix = _transform_for_shap(bundle, rows)
+    forest = model_type == "random_forest"
+    try:
+        explainer = shap.TreeExplainer(
+            bundle.model, model_output="raw", feature_perturbation="tree_path_dependent"
+        )
+        values = np.asarray(explainer.shap_values(matrix, approximate=False, check_additivity=True))
+        base = np.asarray(explainer.expected_value)
+        if forest:
+            outputs = np.asarray(bundle.model.predict_proba(matrix))
+        else:
+            outputs = np.asarray(bundle.model.predict(matrix, output_margin=True))
+    except Exception:  # noqa: BLE001 - isolate SHAP and fitted prediction error details
+        raise SessionCorrupted("SHAP could not explain the saved tree model.") from None
+
+    if forest:
+        if (
+            values.shape != (*matrix.shape, 2)
+            or values.dtype.kind != "f"
+            or not np.isfinite(values).all()
+        ):
+            raise SessionCorrupted("SHAP returned invalid feature contributions.")
+        if base.shape != (2,) or base.dtype.kind != "f" or not np.isfinite(base).all():
+            raise SessionCorrupted("SHAP returned an invalid base value.")
+        if outputs.shape != (len(rows), 2):
+            raise SessionCorrupted("The saved tree model returned invalid explanation scores.")
+        # A4 validates the fitted classes as [0, 1] before calling the explainer.
+        values, base, outputs = values[:, :, 1], np.asarray(base[1]), outputs[:, 1]
+        atol, rtol = 1e-10, 0.0  # RF Tree SHAP and predict_proba both accumulate in float64.
+    else:
+        atol, rtol = 1e-5, 1e-6  # XGBoost's native margin and contributions are float32.
+
+    grouped = _validate_and_group_shap(bundle.metadata, matrix.shape, values, base)
+    if outputs.shape != (len(rows),) or outputs.dtype.kind != "f" or not np.isfinite(outputs).all():
+        raise SessionCorrupted("The saved tree model returned invalid explanation scores.")
+    for contributions in (values, grouped.values):
+        explained = grouped.base_value + contributions.sum(axis=1, dtype=np.float64)
+        if not np.allclose(explained, outputs, atol=atol, rtol=rtol):
+            raise SessionCorrupted("Tree SHAP contributions do not match the base model output.")
+    return grouped
 
 
 def global_importance(
@@ -203,6 +259,8 @@ def _bar_plot(pairs: list[tuple[str, float]]) -> dict:
 def _require_explanation_support(bundle: RunBundle) -> None:
     if bundle.metadata.model_type == "xgboost":
         raise ValidationFailed("XGBoost explanations are not supported yet.")
+    if bundle.metadata.model_type == "random_forest":
+        raise ValidationFailed("Random Forest explanations are not supported yet.")
 
 
 def explain_global(
@@ -228,6 +286,10 @@ def explain_local(
     """Explain the positional row_index in the reconstructed validation set."""
     bundle, record = load_run(store, session_id, run_id)
     _require_explanation_support(bundle)
+    if bundle.metadata.score_type == "calibrated":
+        raise ValidationFailed(
+            "Local explanations for calibrated runs require separate base and calibrated scores."
+        )
     split = rebuild_split(store, session_id, bundle, record)
     if (
         not isinstance(row_index, Integral)

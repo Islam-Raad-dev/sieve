@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import traceback
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -20,22 +21,27 @@ import pytest
 import shap
 from scipy.sparse import csr_matrix
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 
 from app.core.errors import InvalidSessionId, SessionCorrupted, ValidationFailed
 from app.data.upload import parse_csv
 from app.explain.shap_explain import (
     compute_grouped_shap,
+    compute_tree_grouped_shap,
     explain_global,
     explain_local,
     global_importance,
     local_contributions,
 )
+from app.ml.calibration import ProbabilityCalibrator
 from app.ml.contracts import PreparedSplit, temporary_build_preprocessor, temporary_prepare_split
 from app.ml.evaluate import SingleTouchTestEvaluator, compute_metrics
 from app.ml.storage import (
     EVALUATION_FILENAME,
     RUNS_DIRNAME,
+    load_calibrator,
     load_evaluation_record,
     load_experiment_record,
     load_run_metadata,
@@ -49,6 +55,7 @@ from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
 from app.scoring.loader import load_run, rebuild_split, select_run_id
 from app.scoring.score import (
     PROBABILITY_SUM_TOLERANCE,
+    _factor_labels,
     score_frame,
     score_leads,
     validate_scoring_frame,
@@ -499,7 +506,8 @@ def test_authoritative_older_run_controls_scoring_and_explanations(
     assert scored.model_version == f"{selected_id} (v1.0)"
     assert scored.score_kind == "relative_score"
     if selected_model == "xgboost":
-        assert [finding.code for finding in scored.warnings] == ["TOP_FACTORS_UNAVAILABLE"]
+        assert any(lead.top_factors for lead in scored.leads)
+        assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in scored.warnings)
         with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
             explain_global(store, session_id)
         with pytest.raises(ValidationFailed, match="XGBoost explanations are not supported yet"):
@@ -661,7 +669,7 @@ def test_authoritative_basis_mismatch_is_rejected_before_joblib(
         ("wrong_test_count", "saved model selection is damaged"),
         ("missing_test_metrics", "saved model selection is damaged"),
         ("unsupported_model", "saved model version is unsupported"),
-        ("calibrated_score", "saved score type is unsupported"),
+        ("calibrated_score", "inconsistent calibration records"),
     ],
 )
 def test_authoritative_selected_record_is_validated_before_joblib(
@@ -721,7 +729,9 @@ def test_authoritative_corrupt_binary_never_falls_back(store, session_id, author
 
 
 @pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost"])
-def test_authoritative_calibrated_winner_resolves_but_cannot_load(store, monkeypatch, model_name):
+def test_authoritative_calibrated_winner_scores_via_saved_calibrator(
+    store, model_name, monkeypatch
+):
     # This synthetic dataset produces genuinely calibrated winners through the production job.
     session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
     selection = _publish_training_selection(store, session_id, model_name)
@@ -735,14 +745,293 @@ def test_authoritative_calibrated_winner_resolves_but_cannot_load(store, monkeyp
     assert record.selection_basis == selection["selection_basis"]
     assert record.score_type == metadata.score_type == "calibrated"
     assert store.resolve_in_session(session_id, RUNS_DIRNAME, winner, "calibrator.joblib").is_file()
-    load_binary = Mock()
-    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+    bundle, _ = load_run(store, session_id)
+    assert bundle.calibrator.method == metadata.calibration_method == "platt"
+    leads = new_leads(8)
+    matrix = bundle.pipeline.transform(leads[metadata.input_columns])
+    direct = load_calibrator(store, session_id, winner).calibrate(
+        bundle.model.predict_proba(matrix)[:, 1]
+    )
+    implicit = score_leads(store, session_id, leads, factor_rows=0)
+    explicit = score_leads(store, session_id, leads, run_id=winner, factor_rows=0)
+    assert implicit == explicit
+    assert implicit.model_version == f"{winner} (v1.0)"
+    assert implicit.score_kind == "calibrated_probability"
+    np.testing.assert_array_equal(
+        [lead.row_index for lead in implicit.leads], np.lexsort((np.arange(len(leads)), -direct))
+    )
+    np.testing.assert_array_equal(
+        [lead.score for lead in implicit.leads], direct[[lead.row_index for lead in implicit.leads]]
+    )
+    if model_name == "logistic_regression":
+        explained = score_leads(store, session_id, leads)
+        assert any(lead.top_factors for lead in explained.leads)
+        assert [lead.model_copy(update={"top_factors": []}) for lead in explained.leads] == (
+            implicit.leads
+        )
+        rebuild = Mock()
+        monkeypatch.setattr("app.explain.shap_explain.rebuild_split", rebuild)
+        with pytest.raises(ValidationFailed, match="separate base and calibrated scores"):
+            explain_local(store, session_id, 0)
+        rebuild.assert_not_called()
 
-    with pytest.raises(SessionCorrupted, match="saved score type is unsupported"):
-        load_run(store, session_id)
-    with pytest.raises(SessionCorrupted, match="saved score type is unsupported"):
-        load_run(store, session_id, winner)
-    load_binary.assert_not_called()
+
+@pytest.fixture
+def calibrated_lr_winner(store):
+    session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+    publication = _publish_training_selection(store, session_id, "logistic_regression")
+    return session_id, publication["selected_run_id"]
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("missing", "calibrator file is missing"),
+        ("corrupt", "calibrator file is damaged"),
+        ("copied", "calibrator does not belong"),
+        ("version", "calibrator uses an unsupported schema version"),
+        ("method", "calibrator method does not match"),
+        ("record", "inconsistent calibration records"),
+        ("wrong-estimator", "incompatible fitted estimator"),
+        ("unfitted-estimator", "incompatible fitted estimator"),
+    ],
+)
+def test_required_calibrator_fails_closed(store, calibrated_lr_winner, fault, message):
+    session_id, winner = calibrated_lr_winner
+    build_model_run(store, session_id)
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, winner)
+    path = run_dir / "calibrator.joblib"
+    if fault == "missing":
+        path.unlink()
+    elif fault == "corrupt":
+        path.write_bytes(b"private-sentinel")
+    elif fault == "copied":
+        other_session = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+        other = _publish_training_selection(store, other_session, "logistic_regression")
+        other_path = store.resolve_in_session(
+            other_session, RUNS_DIRNAME, other["selected_run_id"], "calibrator.joblib"
+        )
+        path.write_bytes(other_path.read_bytes())
+    elif fault == "record":
+        record_path = run_dir / "experiment_record.json"
+        record = json.loads(record_path.read_bytes())
+        record["calibration"]["selected_method"] = "isotonic"
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+    else:
+        calibrator = joblib.load(path)
+        if fault == "version":
+            calibrator.schema_version = 2
+        elif fault == "method":
+            calibrator.method = "isotonic"
+        elif fault == "wrong-estimator":
+            calibrator.estimator = RandomForestClassifier(n_estimators=1).fit(
+                [[-1.0], [-0.5], [0.5], [1.0]], [0, 0, 1, 1]
+            )
+        else:
+            calibrator.estimator = LogisticRegression()
+        joblib.dump(calibrator, path)
+
+    with pytest.raises(SessionCorrupted, match=message) as error:
+        score_leads(store, session_id, new_leads(4), factor_rows=0)
+    assert error.value.__cause__ is None and "private-sentinel" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [np.zeros((4, 1)), np.zeros(3), np.full(4, np.nan), np.full(4, 1.1)],
+    ids=["matrix", "row-count", "nonfinite", "range"],
+)
+def test_invalid_calibrated_scores_fail_before_factors(
+    store, calibrated_lr_winner, values, monkeypatch
+):
+    session_id, _ = calibrated_lr_winner
+    monkeypatch.setattr(ProbabilityCalibrator, "calibrate", Mock(return_value=values))
+    rebuild = Mock()
+    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    with pytest.raises(SessionCorrupted, match="calibrator returned invalid probabilities"):
+        score_leads(store, session_id, new_leads(4))
+    rebuild.assert_not_called()
+
+
+def test_calibrator_execution_failure_is_not_an_optional_factor_failure(
+    store, calibrated_lr_winner, monkeypatch
+):
+    session_id, _ = calibrated_lr_winner
+    failing = Mock(side_effect=RuntimeError("private-calibration-sentinel"))
+    monkeypatch.setattr(ProbabilityCalibrator, "calibrate", failing)
+    rebuild = Mock()
+    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    with pytest.raises(SessionCorrupted, match="calibrator could not score") as error:
+        score_leads(store, session_id, new_leads(4))
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert "private-calibration-sentinel" not in str(error.value)
+    rebuild.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("seed", "score_kind"),
+    [(1, "relative_score"), (2, "calibrated_probability")],
+)
+def test_random_forest_winner_and_explicit_override(store, seed, score_kind):
+    session_id = store.create(to_csv_bytes(make_leads(seed=seed))).session_id
+    winner = _publish_training_selection(store, session_id, "random_forest")["selected_run_id"]
+    alternate = build_model_run(store, session_id, model_name="random_forest", seed=41)
+    leads = new_leads(16)
+    result = score_leads(store, session_id, leads, factor_rows=0)
+    assert select_run_id(store, session_id) == winner
+    assert result.model_version == f"{winner} (v1.0)"
+    assert result.score_kind == score_kind
+    explicit = score_leads(store, session_id, leads, run_id=alternate.run_id, factor_rows=0)
+    assert explicit.model_version == f"{alternate.run_id} (v1.0)"
+    assert explicit.score_kind == "relative_score"
+    for run_id, scored in ((winner, result), (alternate.run_id, explicit)):
+        directory = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+        fitted = joblib.load(directory / "model.joblib")
+        pipeline = joblib.load(directory / "pipeline.joblib")
+        expected = fitted.predict_proba(pipeline.transform(leads[pipeline.feature_names_in_]))[:, 1]
+        if scored.score_kind == "calibrated_probability":
+            expected = load_calibrator(store, session_id, run_id).calibrate(expected)
+        positions = [lead.row_index for lead in scored.leads]
+        np.testing.assert_array_equal(positions, np.lexsort((np.arange(len(leads)), -expected)))
+        np.testing.assert_array_equal([lead.score for lead in scored.leads], expected[positions])
+
+
+@pytest.mark.parametrize(("model_name", "seed"), [("random_forest", 2), ("xgboost", 3)])
+def test_saved_isotonic_ranks_ties_by_input_position(store, model_name, seed):
+    session_id = store.create(to_csv_bytes(make_leads(seed=seed))).session_id
+    # Lower the isolated fixture's threshold so A3 evaluates and selects a real isotonic fit.
+    run = build_model_run(
+        store, session_id, model_name=model_name, calibrate=True, isotonic_min_rows=2
+    )
+    bundle, _ = load_run(store, session_id)
+    assert bundle.calibrator.method == "isotonic"
+    leads = new_leads(60)
+    raw = bundle.model.predict_proba(bundle.pipeline.transform(leads[run.metadata.input_columns]))
+    calibrated = load_calibrator(store, session_id, run.run_id).calibrate(raw[:, 1])
+    expected_order = np.lexsort((np.arange(len(leads)), -calibrated))
+    raw_tiebreak_order = np.lexsort((np.arange(len(leads)), -raw[:, 1], -calibrated))
+    assert not np.array_equal(expected_order, raw_tiebreak_order)
+    result = score_leads(store, session_id, leads, factor_rows=0)
+    assert result.score_kind == "calibrated_probability"
+    np.testing.assert_array_equal([lead.row_index for lead in result.leads], expected_order)
+    np.testing.assert_array_equal([lead.score for lead in result.leads], calibrated[expected_order])
+    explained = score_leads(store, session_id, leads, factor_rows=3)
+    assert any(lead.top_factors for lead in explained.leads[:3])
+    assert [lead.model_copy(update={"top_factors": []}) for lead in explained.leads] == result.leads
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("estimators_", [], "no fitted trees"),
+        ("classes_", np.array([1, 0]), "unexpected class contract"),
+        ("n_outputs_", 2, "unexpected class contract"),
+        ("n_features_in_", 1, "unexpected feature width"),
+    ],
+)
+def test_random_forest_loader_checks_fitted_artifact(store, session_id, field, value, message):
+    run = build_model_run(store, session_id, model_name="random_forest")
+    path = run.run_dir / "model.joblib"
+    model = joblib.load(path)
+    setattr(model, field, value)
+    joblib.dump(model, path)
+    with pytest.raises(SessionCorrupted, match=message):
+        load_run(store, session_id, run.run_id)
+
+
+@pytest.mark.parametrize(
+    ("model_name", "features"),
+    [
+        pytest.param("xgboost", None, id="xgboost-weighted"),
+        pytest.param("random_forest", None, id="random_forest-mixed"),
+        pytest.param("random_forest", ["company_size", "noise"], id="random_forest-numeric"),
+        pytest.param("random_forest", ["industry", "lead_source"], id="random_forest-categorical"),
+    ],
+)
+def test_tree_shap_saved_artifact_matches_base_output(store, model_name, features):
+    session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+    run = build_model_run(
+        store, session_id, model_name=model_name, features=features, calibrate=True
+    )
+    bundle, record = load_run(store, session_id, run.run_id)
+    if model_name == "xgboost":
+        assert record.class_imbalance.scale_pos_weight > 1
+        assert bundle.calibrator is not None
+    leads = new_leads(20)
+    leads.loc[0, "industry"] = "unseen"
+    leads.loc[1, "industry"] = pd.NA
+    leads["company_size"] = leads["company_size"].astype(float)
+    leads.loc[2, "company_size"] = np.nan
+    rows = leads[bundle.metadata.input_columns]
+    matrix = bundle.pipeline.transform(rows)
+    result = compute_tree_grouped_shap(bundle, rows)
+    repeated = compute_tree_grouped_shap(bundle, rows)
+    single = compute_tree_grouped_shap(bundle, rows.iloc[:1])
+    assert single.base_value == repeated.base_value == result.base_value
+    np.testing.assert_array_equal(single.values, result.values[:1])
+    np.testing.assert_array_equal(repeated.values, result.values)
+
+    explainer = shap.TreeExplainer(
+        bundle.model, model_output="raw", feature_perturbation="tree_path_dependent"
+    )
+    encoded = explainer.shap_values(matrix, approximate=False, check_additivity=True)
+    base = np.asarray(explainer.expected_value)
+    if model_name == "random_forest":
+        assert encoded.shape == (*matrix.shape, 2) and base.shape == (2,)
+        encoded, base = encoded[:, :, 1], base[1]
+        outputs = bundle.model.predict_proba(matrix)[:, 1]
+        atol, rtol = 1e-10, 0
+    else:
+        assert encoded.shape == matrix.shape and base.shape == ()
+        outputs = bundle.model.predict(matrix, output_margin=True)
+        atol, rtol = 1e-5, 1e-6
+    assert result.base_value == base
+    for column, actual in zip(result.columns, result.values.T, strict=True):
+        indexes = [
+            bundle.metadata.feature_groups[name] == column
+            for name in bundle.metadata.feature_names_out
+        ]
+        np.testing.assert_allclose(actual, encoded[:, indexes].sum(axis=1, dtype=np.float64))
+    for values in (encoded, result.values):
+        np.testing.assert_allclose(
+            base + values.sum(axis=1, dtype=np.float64), outputs, atol=atol, rtol=rtol
+        )
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("shape", "invalid feature contributions"),
+        ("baseline", "invalid base value"),
+        ("nonfinite", "invalid feature contributions"),
+        ("margin-shape", "invalid explanation scores"),
+        ("additivity", "do not match the base model output"),
+    ],
+)
+def test_xgboost_tree_shap_rejects_bad_attributions(
+    store, session_id, xgboost_run, monkeypatch, fault, message
+):
+    bundle, _ = load_run(store, session_id, xgboost_run.run_id)
+    matrix = np.zeros((2, len(bundle.metadata.feature_names_out)))
+    base = np.array([0.0]) if fault == "baseline" else 0.0
+    if fault == "shape":
+        matrix = matrix[:, :-1]
+    elif fault == "nonfinite":
+        matrix[0, 0] = np.nan
+    predict = Mock(return_value=np.full((2, 1) if fault == "margin-shape" else 2, 1.0))
+    monkeypatch.setattr(bundle.model, "predict", predict)
+    explainer = SimpleNamespace(shap_values=Mock(return_value=matrix), expected_value=base)
+    construct = Mock(return_value=explainer)
+    monkeypatch.setattr(shap, "TreeExplainer", construct)
+    with pytest.raises(SessionCorrupted, match=message):
+        compute_tree_grouped_shap(bundle, new_leads(2))
+    construct.assert_called_once_with(
+        bundle.model, model_output="raw", feature_perturbation="tree_path_dependent"
+    )
+    assert explainer.shap_values.call_args.kwargs == {
+        "approximate": False,
+        "check_additivity": True,
+    }
 
 
 @pytest.mark.parametrize("basis", ["validation_selection", "validation"], ids=["new", "legacy"])
@@ -1431,7 +1720,7 @@ def test_xgboost_loader_rejects_incompatible_pipeline(
         ("schema_version", "unsupported schema version"),
         ("run_identity", "inconsistent artifacts"),
         ("unsupported_model", "saved model version is unsupported"),
-        ("calibrated_score", "saved score type is unsupported"),
+        ("calibrated_score", "inconsistent calibration records"),
         ("calibrator_file", "unexpected calibrator"),
     ],
 )
@@ -1464,38 +1753,105 @@ def test_xgboost_loader_rejects_unsupported_records_before_joblib(
     load_binary.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("saved_run", "options", "expect_finding"),
-    [
-        pytest.param("xgboost_run", {}, True, id="xgboost-default"),
-        pytest.param("xgboost_run", {"factor_rows": 0}, False, id="xgboost-zero"),
-        pytest.param("run", {"factor_rows": 0}, False, id="lr-zero"),
-    ],
-)
-def test_scoring_skips_unrequested_or_unsupported_factors(
-    store, session_id, request, monkeypatch, caplog, saved_run, options, expect_finding
+@pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost", "random_forest"])
+def test_scoring_skips_unrequested_factors(
+    store, session_id, monkeypatch, caplog, model_name
 ):
-    run = request.getfixturevalue(saved_run)
+    run = build_model_run(store, session_id, model_name=model_name)
     rebuild = Mock()
     explain = Mock()
+    tree = Mock()
     monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
     monkeypatch.setattr("app.scoring.score.compute_grouped_shap", explain)
+    monkeypatch.setattr(shap, "TreeExplainer", tree)
 
-    result = score_leads(store, session_id, new_leads(8), run_id=run.run_id, **options)
+    result = score_leads(store, session_id, new_leads(8), run_id=run.run_id, factor_rows=0)
 
     rebuild.assert_not_called()
     explain.assert_not_called()
+    tree.assert_not_called()
     assert result.scored_count == 8
     assert result.score_kind == "relative_score"
     assert all(not lead.top_factors for lead in result.leads)
-    findings = [finding for finding in result.warnings if finding.code == "TOP_FACTORS_UNAVAILABLE"]
-    if expect_finding:
-        assert len(findings) == 1
-        assert findings[0].severity == Severity.INFO
-        assert findings[0].message == "Lead explanations for XGBoost are not supported yet."
-    else:
-        assert not findings
+    assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in result.warnings)
     assert not [entry for entry in caplog.records if entry.name == "app.scoring.score"]
+
+
+@pytest.mark.parametrize("model_name", ["xgboost", "random_forest"])
+def test_tree_scoring_factors_follow_calibrated_ranks_without_historical_reads(
+    store, monkeypatch, model_name
+):
+    session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+    run = build_model_run(store, session_id, model_name=model_name, calibrate=True)
+    bundle, _ = load_run(store, session_id)
+    leads = new_leads(24)
+    leads.loc[0, "industry"] = "unseen"
+    initial = score_leads(store, session_id, leads, factor_rows=0)
+    duplicated_position = initial.leads[0].row_index
+    leads = pd.concat([leads, leads.iloc[[duplicated_position]]])
+    disabled = score_leads(store, session_id, leads, factor_rows=0)
+    assert disabled.score_kind == "calibrated_probability"
+
+    dataset_path = store.dataset_path(session_id)
+    original_open = Path.open
+
+    def forbid_historical_read(path, *args, **kwargs):
+        if path == dataset_path:
+            raise AssertionError("Tree scoring factors tried to open the historical CSV.")
+        return original_open(path, *args, **kwargs)
+
+    rebuild = Mock(
+        side_effect=AssertionError("Tree factors tried to rebuild the historical split.")
+    )
+    monkeypatch.setattr(Path, "open", forbid_historical_read)
+    monkeypatch.setattr("app.scoring.score.rebuild_split", rebuild)
+    default = score_leads(store, session_id, leads, run_id=run.run_id)
+    limited = score_leads(store, session_id, leads, factor_rows=2)
+    rebuild.assert_not_called()
+    positions = [lead.row_index for lead in disabled.leads[:20]]
+    expected = compute_tree_grouped_shap(bundle, leads.iloc[positions])
+    labels = [_factor_labels(values, expected.columns) for values in expected.values]
+    assert any(labels)
+    for result, limit in ((default, 20), (limited, 2)):
+        assert result.score_kind == disabled.score_kind
+        scores_without_factors = [
+            lead.model_copy(update={"top_factors": []}) for lead in result.leads
+        ]
+        assert scores_without_factors == disabled.leads
+        assert [lead.top_factors for lead in result.leads[:limit]] == labels[:limit]
+        assert all(not lead.top_factors for lead in result.leads[limit:])
+        assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in result.warnings)
+    by_position = {lead.row_index: lead for lead in default.leads}
+    original, duplicate = by_position[duplicated_position], by_position[len(leads) - 1]
+    assert original.score == duplicate.score and original.rank < duplicate.rank
+    assert duplicate.rank <= 20 and original.top_factors == duplicate.top_factors
+
+
+def test_factor_labels_order_by_magnitude_and_name_and_suppress_zero():
+    assert _factor_labels(np.array([-2.0, 3.0, 2.0, 1.0]), ["z", "b", "a", "m"]) == [
+        "b: raises score",
+        "a: raises score",
+        "z: lowers score",
+    ]
+    assert _factor_labels(np.array([0.0, -2.0, 1e-10]), ["a", "b", "c"]) == ["b: lowers score"]
+
+
+def test_tree_scoring_factor_failure_discards_the_whole_batch(
+    store, session_id, monkeypatch, caplog
+):
+    run = build_model_run(store, session_id, model_name="random_forest")
+    leads = new_leads(8)
+    disabled = score_leads(store, session_id, leads, run_id=run.run_id, factor_rows=0)
+    labels = Mock(side_effect=[["first"], RuntimeError("private-factor-sentinel")])
+    monkeypatch.setattr("app.scoring.score._factor_labels", labels)
+    failed = score_leads(store, session_id, leads, run_id=run.run_id, factor_rows=3)
+    assert labels.call_count == 2
+    assert failed.leads == disabled.leads
+    assert failed.score_kind == disabled.score_kind
+    assert [(finding.code, finding.severity) for finding in failed.warnings] == [
+        ("TOP_FACTORS_UNAVAILABLE", Severity.INFO)
+    ]
+    assert "private-factor-sentinel" not in failed.model_dump_json() + caplog.text
 
 
 # --- uploads -----------------------------------------------------------------------------
@@ -1640,22 +1996,31 @@ def test_noise_ranks_below_signal(run, bundle):
         pytest.param(explain_local, (0,), id="local"),
     ],
 )
-def test_xgboost_explanations_reject_before_split_or_shap(
-    store, session_id, xgboost_run, monkeypatch, explain, args
+@pytest.mark.parametrize(
+    ("model_name", "display_name"),
+    [("xgboost", "XGBoost"), ("random_forest", "Random Forest")],
+)
+def test_historical_tree_explanations_reject_before_split_or_shap(
+    store, session_id, monkeypatch, explain, args, model_name, display_name
 ):
+    run = build_model_run(store, session_id, model_name=model_name)
     rebuild = Mock()
     transform = Mock()
     linear_explainer = Mock()
+    tree_explainer = Mock()
     monkeypatch.setattr("app.explain.shap_explain.rebuild_split", rebuild)
     monkeypatch.setattr(ColumnTransformer, "transform", transform)
     monkeypatch.setattr(shap, "LinearExplainer", linear_explainer)
+    monkeypatch.setattr(shap, "TreeExplainer", tree_explainer)
 
-    with pytest.raises(ValidationFailed, match=r"^XGBoost explanations are not supported yet\.$"):
-        explain(store, session_id, *args, run_id=xgboost_run.run_id)
+    message = rf"^{display_name} explanations are not supported yet\.$"
+    with pytest.raises(ValidationFailed, match=message):
+        explain(store, session_id, *args, run_id=run.run_id)
 
     rebuild.assert_not_called()
     transform.assert_not_called()
     linear_explainer.assert_not_called()
+    tree_explainer.assert_not_called()
 
 
 def test_explain_global_matches_the_schema(store, session_id, run):

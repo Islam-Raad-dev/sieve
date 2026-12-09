@@ -20,7 +20,9 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ValidationError
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -30,6 +32,7 @@ from sklearn.utils.validation import check_is_fitted
 from app.core.errors import AppError, InvalidSessionId, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
 from app.data.upload import parse_csv
+from app.ml.calibration import ProbabilityCalibrator
 from app.ml.contracts import (
     RUN_METADATA_SCHEMA_VERSION,
     PreparedSplit,
@@ -47,6 +50,7 @@ from app.ml.storage import (
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
+    load_calibrator,
     load_evaluation_record,
     validate_run_id,
 )
@@ -54,7 +58,7 @@ from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName, PrimaryMetric
 
 # Reader compatibility is independent of the version the trainer currently writes.
-SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "xgboost": "1.0"}
+SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "random_forest": "1.0", "xgboost": "1.0"}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
 INVALID_SELECTION = "The saved model selection is damaged or inconsistent."
 MISSING_SELECTED_RUN = "The saved model selection references a missing training run."
@@ -68,7 +72,7 @@ _LEGACY_STRATIFIED_WARNING = (
 class RunBundle:
     model: Any
     pipeline: Any
-    calibrator: Any | None
+    calibrator: ProbabilityCalibrator | None
     metadata: RunMetadata
 
 
@@ -124,8 +128,20 @@ def _validate_records(run_id: str, metadata: RunMetadata, record: ExperimentReco
         raise SessionCorrupted("This training run has inconsistent artifacts.")
     if record.model_version != SUPPORTED_MODEL_VERSIONS.get(metadata.model_type):
         raise SessionCorrupted("This saved model version is unsupported.")
-    if metadata.score_type != "relative":
-        raise SessionCorrupted("This saved score type is unsupported.")
+    calibrated = metadata.score_type == "calibrated"
+    report = record.calibration
+    if (
+        calibrated != (metadata.calibration_method != "uncalibrated")
+        or (calibrated and report is None)
+        or (
+            report is not None
+            and (
+                report.score_type != metadata.score_type
+                or report.selected_method != metadata.calibration_method
+            )
+        )
+    ):
+        raise SessionCorrupted("This training run has inconsistent calibration records.")
     if metadata.classes != [0, 1]:
         raise SessionCorrupted("This training run has an unexpected class order.")
     if record.target_definition != f"{metadata.target} == {metadata.positive_label}":
@@ -157,6 +173,22 @@ def _load_binary(path: Path) -> Any:
         raise SessionCorrupted("This training run has an unreadable model or pipeline.") from None
 
 
+def _validate_fitted_calibrator(calibrator: ProbabilityCalibrator) -> None:
+    estimator = calibrator.estimator
+    message = "This calibrator has an incompatible fitted estimator."
+    try:
+        if calibrator.method == "platt" and isinstance(estimator, LogisticRegression):
+            check_is_fitted(estimator, ("coef_", "intercept_", "classes_", "n_features_in_"))
+            if estimator.n_features_in_ == 1 and np.array_equal(estimator.classes_, [0, 1]):
+                return
+        elif calibrator.method == "isotonic" and isinstance(estimator, IsotonicRegression):
+            check_is_fitted(estimator, ("X_thresholds_", "y_thresholds_", "f_"))
+            return
+    except Exception:  # noqa: BLE001 - malformed fitted state can raise library exceptions
+        raise SessionCorrupted(message) from None
+    raise SessionCorrupted(message)
+
+
 def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMetadata) -> None:
     """Verify the fitted v1.0 blocks using the same feature mapping as the writer."""
     blocks = pipeline.transformers_
@@ -186,7 +218,7 @@ def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMet
             raise SessionCorrupted("This fitted pipeline has an unsupported transformer layout.")
         if name == "num" and list(transformer.get_feature_names_out(columns)) != columns:
             raise SessionCorrupted("This fitted pipeline has an unexpected numeric feature order.")
-        if metadata.model_type == "xgboost":
+        if metadata.model_type in {"xgboost", "random_forest"}:
             imputer = transformer.named_steps["imputer"]
             check_is_fitted(imputer, "statistics_")
             if name == "num":
@@ -251,6 +283,19 @@ def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata)
     output_width = len(metadata.feature_names_out)
     if metadata.model_type == "xgboost":
         _validate_fitted_xgboost(model, metadata, output_width)
+    elif metadata.model_type == "random_forest":
+        if not isinstance(model, RandomForestClassifier):
+            raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+        if not getattr(model, "estimators_", None):
+            raise SessionCorrupted("This Random Forest model has no fitted trees.")
+        if (
+            model.n_outputs_ != 1
+            or model.n_classes_ != 2
+            or not np.array_equal(model.classes_, metadata.classes)
+        ):
+            raise SessionCorrupted("This Random Forest model has an unexpected class contract.")
+        if model.n_features_in_ != output_width:
+            raise SessionCorrupted("This Random Forest model has an unexpected feature width.")
     elif not isinstance(model, LogisticRegression) or (
         not np.array_equal(getattr(model, "classes_", None), metadata.classes)
         or getattr(model, "n_features_in_", None) != output_width
@@ -417,7 +462,16 @@ def load_run(
     _validate_records(chosen, metadata, record)
 
     calibrator_path = _run_path(store, session_id, chosen, CALIBRATOR_FILENAME)
-    if calibrator_path.exists():
+    calibrator = None
+    if metadata.score_type == "calibrated":
+        try:
+            calibrator = load_calibrator(store, session_id, chosen)
+        except SessionCorrupted as exc:
+            raise SessionCorrupted(str(exc)) from None
+        except (InvalidSessionId, OSError, RuntimeError):
+            raise SessionCorrupted("This run's calibrator could not be loaded.") from None
+        _validate_fitted_calibrator(calibrator)
+    elif calibrator_path.exists() or (run_dir / CALIBRATOR_FILENAME).is_symlink():
         raise SessionCorrupted("This relative-score run has an unexpected calibrator.")
     model_path = _run_path(store, session_id, chosen, MODEL_FILENAME)
     pipeline_path = _run_path(store, session_id, chosen, PIPELINE_FILENAME)
@@ -429,7 +483,8 @@ def load_run(
         raise
     except Exception:  # noqa: BLE001 - fitted artifact inspection can raise library exceptions
         raise SessionCorrupted("This training run has malformed fitted artifacts.") from None
-    return RunBundle(model=model, pipeline=pipeline, calibrator=None, metadata=metadata), record
+    bundle = RunBundle(model=model, pipeline=pipeline, calibrator=calibrator, metadata=metadata)
+    return bundle, record
 
 
 def _replay_legacy_lr_split(frame: pd.DataFrame, metadata: RunMetadata) -> PreparedSplit:

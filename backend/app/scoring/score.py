@@ -16,7 +16,8 @@ import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
-from app.explain.shap_explain import compute_grouped_shap
+from app.explain.shap_explain import compute_grouped_shap, compute_tree_grouped_shap
+from app.ml.calibration import apply_calibrator
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
 from app.scoring.loader import RunBundle, load_run, rebuild_split
@@ -141,11 +142,10 @@ class ScoredFrame:
 
 
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
-    """Score validated rows and rank by raw score, using input position for exact ties."""
-    if bundle.calibrator is not None or bundle.metadata.score_type == "calibrated":
-        raise NotImplementedError(
-            "Calibrated scoring waits for A3 to document how to apply calibrator.joblib (Q5)."
-        )
+    """Rank the emitted scores, using input position for exact ties."""
+    calibrated = bundle.metadata.score_type == "calibrated"
+    if calibrated != (bundle.calibrator is not None):
+        raise SessionCorrupted("This training run has inconsistent calibration artifacts.")
     try:
         matrix = bundle.pipeline.transform(frame)
     except AppError:
@@ -183,8 +183,22 @@ def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
 
     # The loader verifies that the fitted classes are ordered [0, 1].
     scores = probabilities[:, 1]
+    if calibrated:
+        try:
+            scores = np.asarray(apply_calibrator(scores, bundle.calibrator))
+        except Exception:  # noqa: BLE001 - isolate fitted calibrator errors
+            raise SessionCorrupted("The saved calibrator could not score the leads.") from None
+        if (
+            scores.shape != (row_count,)
+            or scores.dtype.kind != "f"
+            or not np.isfinite(scores).all()
+            or (scores < 0).any()
+            or (scores > 1).any()
+        ):
+            raise SessionCorrupted("The saved calibrator returned invalid probabilities.")
     order = np.lexsort((np.arange(row_count), -scores))
-    return ScoredFrame(scores=scores, order=order, score_kind="relative_score")
+    score_kind = "calibrated_probability" if calibrated else "relative_score"
+    return ScoredFrame(scores=scores, order=order, score_kind=score_kind)
 
 
 def _factor_labels(contributions: np.ndarray, columns: list[str]) -> list[str]:
@@ -211,15 +225,19 @@ def score_leads(
 
     factors: dict[int, list[str]] = {}
     factor_unavailability = None
-    if factor_rows and bundle.metadata.model_type == "xgboost":
-        factor_unavailability = "Lead explanations for XGBoost are not supported yet."
-    elif factor_rows:
+    if factor_rows:
         top_positions = [int(p) for p in scored.order[:factor_rows]]
+        rows = frame.iloc[top_positions]
         try:
-            split = rebuild_split(store, session_id, bundle, record)
-            grouped = compute_grouped_shap(bundle, split.X_valid, frame.iloc[top_positions])
-            for row, position in enumerate(top_positions):
-                factors[position] = _factor_labels(grouped.values[row], grouped.columns)
+            if bundle.metadata.model_type == "logistic_regression":
+                split = rebuild_split(store, session_id, bundle, record)
+                grouped = compute_grouped_shap(bundle, split.X_valid, rows)
+            else:
+                grouped = compute_tree_grouped_shap(bundle, rows)
+            factors = {
+                position: _factor_labels(values, grouped.columns)
+                for position, values in zip(top_positions, grouped.values, strict=True)
+            }
         except Exception:  # noqa: BLE001 - optional explanations must not discard a valid ranking
             logger.warning("Scoring top factors are unavailable.")
             factor_unavailability = "The ranking is shown without the top factors for each lead."
