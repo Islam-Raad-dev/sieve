@@ -15,10 +15,12 @@ Baselines for the latest training job are persisted atomically at:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,8 @@ from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName
+
+logger = logging.getLogger(__name__)
 
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{7,63}$")
 RUNS_DIRNAME = "runs"
@@ -78,6 +82,25 @@ def atomic_write_joblib(path: Path, obj: Any) -> None:
         raise
 
 
+def best_effort_remove_paths(paths: list[Path], *, remove_empty_parents: bool = True) -> None:
+    """Remove newly created artifact files without ever masking the triggering exception."""
+    parents: list[Path] = []
+    for path in reversed(paths):
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:
+            logger.warning("Best-effort artifact cleanup could not remove a newly created file.")
+            continue
+        if remove_empty_parents and path.parent not in parents:
+            parents.append(path.parent)
+    for parent in parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            pass
+
+
 def save_run_artifacts(
     store: SessionStore,
     session_id: str,
@@ -110,12 +133,6 @@ def save_run_artifacts(
                 "The declared split_artifact_ref file must exist before saving run artifacts."
             )
 
-    atomic_write_joblib(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME), model
-    )
-    atomic_write_joblib(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME), pipeline
-    )
     if calibrator is not None:
         if not isinstance(calibrator, ProbabilityCalibrator):
             raise ValidationFailed("Calibrator artifact must be a ProbabilityCalibrator.")
@@ -128,18 +145,51 @@ def save_run_artifacts(
             raise ValidationFailed("Calibrator run_id must match the target training run.")
         if calibrator.method != metadata.calibration_method:
             raise ValidationFailed("Calibrator method must match run metadata.")
-        atomic_write_joblib(
-            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
-            calibrator,
+
+    writes: list[tuple[Path, Callable[[Path], None]]] = [
+        (
+            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME),
+            lambda p: atomic_write_joblib(p, model),
+        ),
+        (
+            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME),
+            lambda p: atomic_write_joblib(p, pipeline),
+        ),
+    ]
+    if calibrator is not None:
+        writes.append(
+            (
+                store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
+                lambda p: atomic_write_joblib(p, calibrator),
+            )
         )
-    atomic_write_json(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME),
-        metadata.model_dump(mode="json"),
+    writes.extend(
+        [
+            (
+                store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME),
+                lambda p: atomic_write_json(p, metadata.model_dump(mode="json")),
+            ),
+            (
+                store.resolve_in_session(
+                    session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME
+                ),
+                lambda p: atomic_write_json(p, experiment_record.model_dump(mode="json")),
+            ),
+        ]
     )
-    atomic_write_json(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME),
-        experiment_record.model_dump(mode="json"),
-    )
+
+    created_paths: list[Path] = []
+    try:
+        for path, writer in writes:
+            preexisted = path.exists()
+            try:
+                writer(path)
+            finally:
+                if not preexisted and path.exists():
+                    created_paths.append(path)
+    except BaseException:
+        best_effort_remove_paths(created_paths)
+        raise
     return run_dir
 
 

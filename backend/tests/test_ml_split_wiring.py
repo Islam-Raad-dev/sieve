@@ -12,7 +12,10 @@ Verifies that production `train_models_job` and `POST /api/v1/sessions/{id}/trai
 
 from __future__ import annotations
 
+import functools
 import json
+from pathlib import Path
+from unittest.mock import Mock
 
 import joblib
 import numpy as np
@@ -23,13 +26,18 @@ from sklearn.linear_model import LogisticRegression
 
 from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
-from app.data.split import fingerprint_dataframe
+from app.data.split import SplitRatios, fingerprint_dataframe
 from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact, load_validation_rows
 from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.explain.shap_explain import compute_grouped_shap, global_importance, local_contributions
 from app.main import create_app
-from app.ml.contracts import PreparedSplit, RunMetadata, temporary_build_preprocessor
+from app.ml.contracts import (
+    PreparedSplit,
+    RunMetadata,
+    temporary_build_preprocessor,
+    temporary_prepare_split,
+)
 from app.ml.storage import (
     BASELINES_FILENAME,
     EVALUATION_FILENAME,
@@ -38,6 +46,7 @@ from app.ml.storage import (
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
+    atomic_write_joblib,
     list_run_ids,
     load_calibrator,
     load_experiment_record,
@@ -701,3 +710,321 @@ def test_infeasible_inner_validation_partition_rejected_safely_without_artifacts
     assert time_exc.value.code == "VALIDATION_ERROR"
     assert time_exc.value.status_code == 422
     assert list_run_ids(store, sid_time) == []
+
+
+@pytest.mark.parametrize(
+    ("case_name", "expected_ratios"),
+    [
+        ("partial_plain", {"train": 0.6, "valid": 0.2, "test": 0.2}),
+        ("partial_with_ratios", {"train": 0.5, "valid": 0.3, "test": 0.2}),
+        ("functools_wraps", {"train": 0.6, "valid": 0.2, "test": 0.2}),
+        ("mock_wraps", {"train": 0.6, "valid": 0.2, "test": 0.2}),
+    ],
+)
+def test_wrapped_a2_split_builder_persists_split_and_sets_reference(
+    store, fixture_bytes, case_name: str, expected_ratios: dict[str, float]
+):
+    """partial() and wrapped A2 split builders must still save split.json and set references."""
+    raw = fixture_bytes("clean_leads.csv")
+    original = parse_csv(raw)
+    features = ["industry", "company_size", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+
+    if case_name == "partial_plain":
+        builder = functools.partial(prepare_split)
+    elif case_name == "partial_with_ratios":
+        builder = functools.partial(prepare_split, ratios=SplitRatios(0.5, 0.3, 0.2))
+    elif case_name == "functools_wraps":
+
+        @functools.wraps(prepare_split)
+        def _wrapped(*args, **kwargs):
+            return prepare_split(*args, **kwargs)
+
+        builder = _wrapped
+    else:
+        builder = Mock(wraps=prepare_split)
+
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        split_builder=builder,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+
+    assert len(result["run_ids"]) == 1
+    run_id = result["run_ids"][0]
+    expected_ref = f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
+
+    entry = result["models"][0]
+    assert entry["status"] == "ok"
+    assert entry["split_artifact_ref"] == expected_ref
+
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+    assert (run_dir / SPLIT_FILENAME).is_file()
+    assert load_run_metadata(store, session_id, run_id).split_artifact_ref == expected_ref
+    assert load_experiment_record(store, session_id, run_id).split_artifact_ref == expected_ref
+
+    artifact = load_split_artifact(store, session_id, run_id)
+    assert artifact.schema_version == 2
+    assert artifact.run_id == run_id
+    assert artifact.requested_ratios == expected_ratios
+    pd.testing.assert_frame_equal(
+        load_validation_rows(store, session_id, run_id), original.iloc[artifact.valid]
+    )
+
+
+def test_partial_non_a2_split_builder_does_not_persist_a2_split_artifact(store, fixture_bytes):
+    """Wrapping a non-A2 split builder with partial() must keep legacy non-persisting behavior."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        split_builder=functools.partial(temporary_prepare_split),
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+
+    run_id = result["run_ids"][0]
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+    assert not (run_dir / SPLIT_FILENAME).exists()
+    assert load_run_metadata(store, session_id, run_id).split_artifact_ref is None
+    assert load_experiment_record(store, session_id, run_id).split_artifact_ref is None
+    assert "split_artifact_ref" not in result["models"][0]
+
+
+def test_final_fingerprint_recheck_after_serialization_rejects_and_preserves_prior_runs(
+    store, fixture_bytes, monkeypatch
+):
+    """Dataset changes after model serialization and before evaluation publish must roll back."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    dataset_path = store.dataset_path(session_id)
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+
+    prior = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+    prior_run_id = prior["run_ids"][0]
+    prior_baselines_bytes = (runs_dir / BASELINES_FILENAME).read_bytes()
+    prior_eval_bytes = (runs_dir / EVALUATION_FILENAME).read_bytes()
+
+    mutated = False
+
+    def _mutate_after_serialization(*args, **kwargs):
+        nonlocal mutated
+        out = save_run_artifacts(*args, **kwargs)
+        if not mutated:
+            dataset_path.write_bytes(raw + b"\n")
+            mutated = True
+        return out
+
+    monkeypatch.setattr("app.ml.train.save_run_artifacts", _mutate_after_serialization)
+
+    with pytest.raises(ValidationFailed, match="changed during training"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    assert mutated is True
+    assert list_run_ids(store, session_id) == [prior_run_id]
+    assert (runs_dir / prior_run_id / SPLIT_FILENAME).is_file()
+    assert (runs_dir / BASELINES_FILENAME).read_bytes() == prior_baselines_bytes
+    assert (runs_dir / EVALUATION_FILENAME).read_bytes() == prior_eval_bytes
+
+
+def test_publish_write_failures_clean_new_artifacts_and_preserve_prior_runs(
+    store, fixture_bytes, monkeypatch
+):
+    """Binary or evaluation write failures remove orphan split.json and new runs only."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+
+    prior = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+    prior_run_id = prior["run_ids"][0]
+    prior_baselines_bytes = (runs_dir / BASELINES_FILENAME).read_bytes()
+    prior_eval_bytes = (runs_dir / EVALUATION_FILENAME).read_bytes()
+
+    # Fail during the second model's pipeline.joblib write after both split.json files and
+    # the first model's artifacts have already been written.
+    pipeline_writes = 0
+
+    def _fail_second_pipeline(path: Path, obj):
+        nonlocal pipeline_writes
+        if path.name == PIPELINE_FILENAME:
+            pipeline_writes += 1
+            if pipeline_writes == 2:
+                raise OSError("simulated disk full")
+        return atomic_write_joblib(path, obj)
+
+    monkeypatch.setattr("app.ml.storage.atomic_write_joblib", _fail_second_pipeline)
+
+    with pytest.raises(OSError, match="simulated disk full"):
+        train_models_job(
+            {
+                "session_id": session_id,
+                "models": ["logistic_regression", "random_forest"],
+                "seed": 42,
+            },
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    assert list_run_ids(store, session_id) == [prior_run_id]
+    assert list(runs_dir.glob(f"*/{SPLIT_FILENAME}")) == [runs_dir / prior_run_id / SPLIT_FILENAME]
+    assert (runs_dir / BASELINES_FILENAME).read_bytes() == prior_baselines_bytes
+    assert (runs_dir / EVALUATION_FILENAME).read_bytes() == prior_eval_bytes
+
+    # On a fresh session, failing while writing evaluation.json also removes newly written
+    # baselines.json, run artifacts, and split.json.
+    monkeypatch.undo()
+    fresh_sid = _configure_session(store, raw, features)
+
+    def _fail_eval(*args, **kwargs):
+        raise OSError("evaluation write failed")
+
+    monkeypatch.setattr("app.ml.train.save_evaluation_record", _fail_eval)
+    with pytest.raises(OSError, match="evaluation write failed"):
+        train_models_job(
+            {"session_id": fresh_sid, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    fresh_runs_dir = store.resolve_in_session(fresh_sid, RUNS_DIRNAME)
+    assert list_run_ids(store, fresh_sid) == []
+    assert not list(fresh_runs_dir.glob(f"*/{SPLIT_FILENAME}"))
+    assert not (fresh_runs_dir / BASELINES_FILENAME).exists()
+    assert not (fresh_runs_dir / EVALUATION_FILENAME).exists()
+
+
+def test_save_run_artifacts_prevalidates_calibrator_and_cleans_new_files_on_failure(
+    store, fixture_bytes, monkeypatch
+):
+    """save_run_artifacts validates calibrator pre-write and rolls back only new files."""
+    raw = fixture_bytes("clean_leads.csv")
+    df = parse_csv(raw)
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    run_id = "run_lr_cleanup_test01"
+
+    split, split_ref = prepare_run_split(
+        df,
+        store.load(session_id).config,
+        store=store,
+        session_id=session_id,
+        run_id=run_id,
+        seed=42,
+    )
+    trained = train_logistic_regression_run(
+        split,
+        temporary_build_preprocessor(
+            "logistic_regression", split.numeric_columns, split.categorical_columns
+        ),
+        dataset=DatasetFingerprint(sha256="a" * 64, rows=len(df), columns=df.shape[1]),
+        prediction_moment="before demo",
+        primary_metric="pr_auc",
+        k=5,
+        run_id=run_id,
+    )
+    meta = trained.metadata.model_copy(update={"split_artifact_ref": split_ref})
+    record = trained.experiment_record.model_copy(update={"split_artifact_ref": split_ref})
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+    split_bytes = (run_dir / SPLIT_FILENAME).read_bytes()
+
+    # 1. Invalid calibrator fails before writing model.joblib or pipeline.joblib.
+    with pytest.raises(ValidationFailed, match="ProbabilityCalibrator"):
+        save_run_artifacts(
+            store,
+            session_id,
+            run_id,
+            model=trained.model,
+            pipeline=trained.pipeline,
+            metadata=meta,
+            experiment_record=record,
+            calibrator="not-a-calibrator",
+        )
+    assert not (run_dir / MODEL_FILENAME).exists()
+    assert not (run_dir / PIPELINE_FILENAME).exists()
+    assert (run_dir / SPLIT_FILENAME).read_bytes() == split_bytes
+
+    # 2. Failure writing pipeline.joblib removes newly written model.joblib while keeping
+    # pre-existing split.json untouched.
+    def _fail_pipeline(path: Path, obj):
+        if path.name == PIPELINE_FILENAME:
+            raise OSError("pipeline write failed")
+        return atomic_write_joblib(path, obj)
+
+    monkeypatch.setattr("app.ml.storage.atomic_write_joblib", _fail_pipeline)
+    with pytest.raises(OSError, match="pipeline write failed"):
+        save_run_artifacts(
+            store,
+            session_id,
+            run_id,
+            model=trained.model,
+            pipeline=trained.pipeline,
+            metadata=meta,
+            experiment_record=record,
+        )
+    assert not (run_dir / MODEL_FILENAME).exists()
+    assert not (run_dir / PIPELINE_FILENAME).exists()
+    assert (run_dir / SPLIT_FILENAME).read_bytes() == split_bytes
+
+
+def test_cleanup_oserror_does_not_mask_original_publish_exception(
+    store, fixture_bytes, monkeypatch
+):
+    """If best-effort cleanup raises OSError, the original publish failure still propagates."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+
+    def _fail_pipeline(path: Path, obj):
+        if path.name == PIPELINE_FILENAME:
+            raise OSError("primary disk failure")
+        return atomic_write_joblib(path, obj)
+
+    orig_unlink = Path.unlink
+
+    def _failing_unlink(self: Path, *args, **kwargs):
+        if self.name in {SPLIT_FILENAME, MODEL_FILENAME}:
+            raise PermissionError("simulated cleanup permission error")
+        return orig_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr("app.ml.storage.atomic_write_joblib", _fail_pipeline)
+    monkeypatch.setattr(Path, "unlink", _failing_unlink)
+
+    with pytest.raises(OSError, match="primary disk failure"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
