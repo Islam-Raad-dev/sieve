@@ -9,6 +9,7 @@ import { PageHeading } from '../../components/PageHeading.jsx';
 const MODEL_NAMES = {
   logistic_regression: 'Logistic Regression',
   random_forest: 'Random Forest',
+  tabpfn: 'TabPFN',
   xgboost: 'XGBoost',
 };
 const IDLE = { busy: false, error: null, data: null };
@@ -16,6 +17,7 @@ const IDLE = { busy: false, error: null, data: null };
 function ScoreResults({ result }) {
   const calibrated = result.score_kind === 'calibrated_probability';
   const model = MODEL_NAMES[result.model_name];
+  const isTabPFN = result.model_name === 'tabpfn';
   let units = '';
   if (result.model_name === 'random_forest') units = ' in class-1 probability units';
   if (result.model_name === 'logistic_regression' || result.model_name === 'xgboost') {
@@ -43,18 +45,35 @@ function ScoreResults({ result }) {
             render: (row) =>
               calibrated ? `${(row.score * 100).toFixed(1)}%` : row.score.toFixed(3),
           },
-          {
-            key: 'top_factors',
-            label: 'SHAP factors',
-            render: (row) => row.top_factors.join(', ') || 'No factors shown',
-          },
+          ...(isTabPFN
+            ? []
+            : [
+                {
+                  key: 'top_factors',
+                  label: 'SHAP factors',
+                  render: (row) => row.top_factors.join(', ') || 'No factors shown',
+                },
+              ]),
         ]}
         rows={result.leads}
       />
-      <p className="muted">
-        Factors describe the fitted base model{units}. Saved calibration is applied separately.
-        These numbers describe how the model uses each feature. They do not show cause and effect.
-      </p>
+      {isTabPFN ? (
+        <p className="muted">
+          Built with PriorLabs-TabPFN ·{' '}
+          <a
+            href="https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Prior Labs License v1.1
+          </a>
+        </p>
+      ) : (
+        <p className="muted">
+          Factors describe the fitted base model{units}. Saved calibration is applied separately.
+          These numbers describe how the model uses each feature. They do not show cause and effect.
+        </p>
+      )}
       {result.warnings.length > 0 ? (
         <ul className="findings" aria-label="Scoring findings">
           {result.warnings.map((finding) => (

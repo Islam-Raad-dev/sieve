@@ -306,7 +306,7 @@ def _explanation_context(
 def explain_global(
     store: SessionStore, session_id: str, *, run_id: str | None = None
 ) -> GlobalExplanation:
-    bundle, record = load_run(store, session_id, run_id)
+    bundle, record = load_run(store, session_id, run_id, for_explanation=True)
     require_current_features(store, session_id, bundle, action="explaining")
     rows, provenance = historical_validation(store, session_id, bundle, record)
     ranking = global_importance(bundle, rows, rows)
@@ -327,7 +327,7 @@ def explain_local(
     store: SessionStore, session_id: str, row_index: int, *, run_id: str | None = None
 ) -> LocalExplanation:
     """Explain the positional row_index in the reconstructed validation set."""
-    bundle, record = load_run(store, session_id, run_id)
+    bundle, record = load_run(store, session_id, run_id, for_explanation=True)
     require_current_features(store, session_id, bundle, action="explaining")
     rows, provenance = historical_validation(store, session_id, bundle, record)
     if (

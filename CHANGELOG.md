@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-10 — A4 TabPFN v2 scoring (T-025 through T-028)
+
+- Score now ranks new leads using the published fitted TabPFN v2 run, its saved preprocessing,
+  and any run-bound Platt or isotonic calibration. Self-contained CPU artifacts can score offline.
+- The Score page displays TabPFN attribution and the unavailable-factor finding. Global and local
+  Explain return a clear unavailable response for a selected TabPFN run.
+
 ## 2026-12-08: TabPFN v2 core model integration and PR-5 task closeout (T-024, D9)
 - Added: TabPFN v2 (`ModelVersion.V2`, `Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, Prior Labs License v1.1 = Apache 2.0 + `"Built with PriorLabs-TabPFN"` attribution) as a core model alongside Logistic Regression, Random Forest, and XGBoost (`backend/app/ml/tabpfn_support.py`, `train_tabpfn_run` in `backend/app/ml/train.py`), sharing the same split, seed, temporary unscaled preprocessing pipeline, sufficiency gate, shared calibration, comparison, and `schema_version = 1` run artifacts (`classes_ == [0, 1]`).
 - Added: graceful skip handling whenever TabPFN is uninstalled, local v2 weights are absent (CI stays weights-free), data exceeds real v2 limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), or memory/runtime fails, recording clear reasons in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while other models still train; `ExperimentRecord` adds optional `model_license`, `model_limits`, and `skipped_models` fields and records honest `ClassImbalanceRecord(strategy="none_unsupported")`.

@@ -73,6 +73,35 @@ describe('ScorePage', () => {
     api.score.mockReset();
   });
 
+  it('shows TabPFN ranks and attribution with an explicit unavailable-factors finding', async () => {
+    api.score.mockResolvedValueOnce(
+      result({
+        model_name: 'tabpfn',
+        model_version: 'run_tabpfn_1 (v2)',
+        score_kind: 'calibrated_probability',
+        scored_count: 1,
+        leads: [{ rank: 1, row_index: 0, score: 0.618, top_factors: [] }],
+        warnings: [
+          {
+            id: 'scoring-top-factors-unavailable',
+            code: 'TOP_FACTORS_UNAVAILABLE',
+            severity: 'INFO',
+            title: 'Top factors unavailable',
+            message: 'SHAP factors are unavailable for the TabPFN v2 model.',
+          },
+        ],
+      }),
+    );
+    renderPage();
+    await submit(userEvent.setup());
+
+    expect(await screen.findByText(/1 leads ranked by TabPFN/)).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '61.8%' })).toBeInTheDocument();
+    expect(screen.getByText('SHAP factors are unavailable for the TabPFN v2 model.')).toBeVisible();
+    expect(screen.getByText(/Built with PriorLabs-TabPFN/)).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'SHAP factors' })).not.toBeInTheDocument();
+  });
+
   it('submits one request, renders relative ranks in backend order, and displays base factors', async () => {
     const user = userEvent.setup();
     const resolve = deferredResult();

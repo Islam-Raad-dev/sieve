@@ -190,7 +190,9 @@ def score_leads(
 
     factors: dict[int, list[str]] = {}
     factor_unavailability = None
-    if factor_rows:
+    if factor_rows and bundle.metadata.model_type == "tabpfn":
+        factor_unavailability = "SHAP factors are unavailable for the TabPFN v2 model."
+    elif factor_rows:
         top_positions = [int(p) for p in scored.order[:factor_rows]]
         rows = frame.iloc[top_positions]
         try:
@@ -226,10 +228,15 @@ def score_leads(
         )
         for rank, position in enumerate(scored.order, start=1)
     ]
+    version = (
+        record.model_version
+        if bundle.metadata.model_type == "tabpfn"
+        else f"v{record.model_version}"
+    )
     return ScoringResult(
         session_id=session_id,
         model_name=bundle.metadata.model_type,
-        model_version=f"{bundle.metadata.run_id} (v{record.model_version})",
+        model_version=f"{bundle.metadata.run_id} ({version})",
         score_kind=scored.score_kind,
         scored_count=len(leads),
         leads=leads,

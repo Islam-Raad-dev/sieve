@@ -54,11 +54,22 @@ from app.ml.storage import (
     load_evaluation_record,
     validate_run_id,
 )
+from app.ml.tabpfn_support import TABPFN_MODEL_VERSION
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName, PrimaryMetric
+from app.scoring.tabpfn import (
+    require_tabpfn_device,
+    validate_fitted_tabpfn,
+    validate_tabpfn_record,
+)
 
 # Reader compatibility is independent of the version the trainer currently writes.
-SUPPORTED_MODEL_VERSIONS = {"logistic_regression": "1.0", "random_forest": "1.0", "xgboost": "1.0"}
+SUPPORTED_MODEL_VERSIONS = {
+    "logistic_regression": "1.0",
+    "random_forest": "1.0",
+    "xgboost": "1.0",
+    "tabpfn": TABPFN_MODEL_VERSION,
+}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
 INVALID_SELECTION = "The saved model selection is damaged or inconsistent."
 MISSING_SELECTED_RUN = "The saved model selection references a missing training run."
@@ -237,7 +248,7 @@ def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMet
             raise SessionCorrupted("This fitted pipeline has an unsupported transformer layout.")
         if name == "num" and list(transformer.get_feature_names_out(columns)) != columns:
             raise SessionCorrupted("This fitted pipeline has an unexpected numeric feature order.")
-        if metadata.model_type in {"xgboost", "random_forest"}:
+        if metadata.model_type in {"xgboost", "random_forest", "tabpfn"}:
             imputer = transformer.named_steps["imputer"]
             check_is_fitted(imputer, "statistics_")
             if name == "num":
@@ -297,11 +308,15 @@ def _validate_fitted_xgboost(model: Any, metadata: RunMetadata, output_width: in
         raise SessionCorrupted("This fitted XGBoost model has an unexpected feature width.")
 
 
-def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata) -> None:
+def _validate_fitted_artifacts(
+    model: Any, pipeline: Any, metadata: RunMetadata, record: ExperimentRecord
+) -> None:
     input_width = len(metadata.input_columns)
     output_width = len(metadata.feature_names_out)
     if metadata.model_type == "xgboost":
         _validate_fitted_xgboost(model, metadata, output_width)
+    elif metadata.model_type == "tabpfn":
+        validate_fitted_tabpfn(model, metadata, record)
     elif metadata.model_type == "random_forest":
         if not isinstance(model, RandomForestClassifier):
             raise SessionCorrupted("This fitted model does not match the saved run metadata.")
@@ -460,7 +475,11 @@ def select_run_id(store: SessionStore, session_id: str) -> str:
 
 
 def load_run(
-    store: SessionStore, session_id: str, run_id: str | None = None
+    store: SessionStore,
+    session_id: str,
+    run_id: str | None = None,
+    *,
+    for_explanation: bool = False,
 ) -> tuple[RunBundle, ExperimentRecord]:
     """Load the explicit or implicitly resolved run with its experiment record."""
     record = None
@@ -479,6 +498,13 @@ def load_run(
     if record is None:
         record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
     _validate_records(chosen, metadata, record)
+    if metadata.model_type == "tabpfn":
+        if for_explanation:
+            raise ValidationFailed(
+                "Historical SHAP explanations are unavailable for the selected TabPFN v2 model.",
+                code="EXPLANATION_UNAVAILABLE",
+            )
+        require_tabpfn_device(validate_tabpfn_record(metadata, record))
 
     calibrator_path = _run_path(store, session_id, chosen, CALIBRATOR_FILENAME)
     calibrator = None
@@ -497,7 +523,7 @@ def load_run(
     model = _load_binary(model_path)
     pipeline = _load_binary(pipeline_path)
     try:
-        _validate_fitted_artifacts(model, pipeline, metadata)
+        _validate_fitted_artifacts(model, pipeline, metadata, record)
     except SessionCorrupted:
         raise
     except Exception:  # noqa: BLE001 - fitted artifact inspection can raise library exceptions

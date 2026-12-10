@@ -483,7 +483,7 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
   atomic replace. The API smoke test waits for the real worker before reading its status.
 - **Next step** T-027 and T-028 are ready for teammate review.
 
-## Last session - A4 Batch E+F (T-025, T-026)
+## A4 Batch E+F (T-025, T-026)
 
 - **Branch** 2026-12-09, `kareem.dev` at `3e7a7e8` with `origin/main` at `3740da8`.
 - **Done** Added validated historical SHAP, separate calibration semantics and global/local
@@ -503,9 +503,49 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
   Score API behavior, and factor bypasses. Ruff and Git diff checks passed.
 - **Production dependency** A3 must publish the v2 split positions used by each tree run.
   TabPFN follows in a separate batch after synchronization with the merged A3 implementation.
-- **PR #20 sync status** Main at `3a60554` contains TabPFN v2 training. A4 Score and
-  Explain still require separate support for a published TabPFN winner. Production v2
-  split publication remains under review in PR #23.
+- **At the PR #20 sync** Main at `3a60554` contained TabPFN v2 training. A4 Score and
+  Explain integration followed in G1. Production v2 split publication was under review in PR #23.
+
+## Last session - A4 Batch G1 (T-025 through T-028)
+
+- **Branch** 2026-12-10, `kareem.dev` at `a8bc1c2` with PR #20 integrated and PR #23 outside
+  this baseline. Windows Python 3.13.3 x64 used the isolated G0 environment with Torch
+  `2.15.0+cpu`, TabPFN `10.3.0`, and an external `SKB_DATA_DIRECTORY`.
+- **Checkpoint** The v2 classifier file is cached under
+  `%LOCALAPPDATA%/Sieve/checkpoints/tabpfn-v2` and is 29,009,539 bytes. SHA-256
+  `cf8c519c01eaf1613ee91239006d57b1c806ff5f23ac1aeb1315ba1015210e49`.
+  [Prior Labs checkpoint](https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/tabpfn-v2-classifier-finetuned-zk73skhh.ckpt)
+- **Scoring** The A4 loader checks the published run, v2 checkpoint and limits metadata,
+  fitted estimator and device, and feature and class contracts. Score uses the saved
+  preprocessing, positive-class probabilities and run-bound calibration, if present.
+  Score reports unavailable factors for TabPFN. Explain returns `EXPLANATION_UNAVAILABLE`
+  before loading model binaries or recovering historical rows.
+- **Real CPU probe** A 48-row training partition took 0.38 s to fit, 2.80 s to score validation,
+  and 0.53 s to serialize. The model artifact was 29,118,711 bytes. A fresh process with
+  blocked networking and an empty cache loaded the model in 0.21 s after imports,
+  scored eight rows in 2.59 s, and matched the original predictions exactly. Repeating eight
+  rows gave identical results. Single-row versus batch inference differed by at most
+  `2.61e-7`. Fitted context can retain training data and remains session-local.
+- **Public workflow** The default gate accepted 560 synthetic rows (336 train, 56 calibration,
+  56 selection, 112 test). All four candidates finished in 39.1 s. TabPFN won with selection
+  PR-AUC 0.89548 and selected Platt calibration. Three multipart Score requests (8, 5, and 8
+  rows) succeeded with an empty checkpoint cache. The repeated submission returned the same
+  response. Chrome against the production build ranked both uploads and showed estimated
+  probabilities, TabPFN attribution, and the factor availability finding.
+- **CPU limits** A probe evaluated 512 leads in one prediction and in 128-row chunks in
+  separate processes. The ranking matched and the maximum score difference was
+  `5.75e-7`. Chunks were slower (54.1 s versus 47.7 s) and reached 466 MiB peak working set
+  versus 456 MiB for one call. G1 keeps TabPFN's automatic memory handling. Latency and memory
+  at larger upload sizes remain unverified. CUDA and MPS artifacts require their saved runtime.
+- **Verification** The full empty-cache backend run passed 847 tests with 8 skips and 7 warnings.
+  It included 283 dedicated A4 passes with 4 checkpoint-gated skips, 11 weights-free A3 TabPFN
+  passes, and both OpenAPI tests. With the verified checkpoint, all 16 G1 tests and all 13 A3
+  TabPFN tests passed across the focused run and one isolated retry after a subprocess timeout.
+  Ruff, `pip check`, frontend lint, all 86 Vitest tests, and the production build passed.
+  Installed Vitest was 3.2.7 and the lockfile pins 4.1.12.
+- **Next step** G2 starts with an offline TabPFN-specific explanation runtime and parity
+  probe against the saved artifact. Historical explanations need trustworthy persisted
+  validation provenance. PR #23 production split publication remains a separate dependency.
 
 ## Spike notes
 
