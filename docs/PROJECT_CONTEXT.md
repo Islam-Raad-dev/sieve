@@ -254,7 +254,7 @@ jobs, and Explain and Score page integration are pending.
 - **Open issues:** XGBoost, calibration, persisted split identity, selected-model resolution,
   and API, agent, job, and frontend integration remain pending.
 
-## Last session - A2 synchronization (T-016)
+## Previous A2 session - synchronization (T-016)
 - **Synchronization:** Fast-forwarded azzahraa.dev from 58f9187 to a5cd5b3, then applied the verified safety stash without popping it.
 - **Safety backup:** ba2606cb99cbd6d207ba6baa4467456466bdb36e remains retained.
 - **Preservation:** Incoming team history and the complete A2 handoff are retained. Earlier branch counts and fetch status below are historical snapshots at `58f9187`, superseded by the successful synchronization to `a5cd5b3`.
@@ -325,6 +325,151 @@ jobs, and Explain and Score page integration are pending.
   IN_PROGRESS for external integration. At the pre-submission checkpoint, no commit,
   push, branch switch, or PR creation had been performed for the A2 changes.
 
+
+## Last session - A2 Full Level extension (T-016)
+
+- **Date / owner / baseline:** 2026-12-10, Azzahraa (A2), isolated
+  `codex/a2-t016-full-level` from fetched `origin/main` at `0deec7a`. PR #23's newer
+  A3 contracts were inspected at `6f18dce` but remain unmerged and were not copied into
+  this branch. Historical initial-implementation snapshot: `azzahraa.dev` was `8be84dc`.
+  Final hardening preflight found it at `708898b` and preserved it; safety stash `ba2606c`
+  remains retained. Worktree creation under `backend/test-temp` failed on Windows ACLs;
+  the authorized isolated branch was used instead. This follows the current teammate
+  instruction's exception to AGENTS.md's usual personal-branch workflow.
+- **Architecture:** Existing outer APIs keep their default behavior. Explicit
+  `full_level=True` preserves train/outer-valid/test positions and divides outer valid
+  50/50 into calibration/selection. Default effective proportions are 60/10/10/20;
+  outer `SplitRatios` remain internal settings. Groups are assigned once and stay
+  intact. Time boundaries use only ordered UTC timestamps and requested sizes (earlier
+  boundary on a distance tie), without outcome-guided retries. Equal timestamps stay
+  together; missing/invalid times and infeasible partitions fail clearly. No records
+  are deduplicated or modified. All six effective partition pairs are duplicate-checked.
+- **Operational minimums:** Read the existing `min_split_class_count` (20 positives AND
+  20 negatives) and `min_split_groups` (5 for group splits) from the configured
+  `Thresholds`. Counts are checked after fixing membership; unsuccessful assignments
+  are rejected rather than searched again. A2 has no global 1,000-row cutoff. Full
+  artifacts save the minimums used; historical recovery validates that snapshot rather
+  than invalidating old runs when current settings change. A3's sufficiency gate and
+  calibration-size warning remain unchanged and must still run in production.
+- **Artifacts:** `runs/<A3 run_id>/split.json` remains schema v2 with the unchanged outer
+  membership and source/CSV fingerprints. Additive optional fields are `calibration`,
+  `selection`, `positive_label`, `full_level_thresholds`, `effective_partition_sizes`,
+  `effective_class_balance`, `effective_group_counts`, and
+  `effective_duplicate_overlap_counts`. Both inner memberships and Full diagnostics are
+  required together for Full artifacts. Outer class counts keep raw labels; effective
+  counts encode the configured positive class as `1` and the other class as `0`.
+  Historical outer-only v2 JSON shape is preserved. The updated reader accepts historical
+  v2 files; old reader binaries using extra="forbid" need this update before reading
+  new Full fields. Existing artifacts are never automatically upgraded or overwritten.
+  V1 metadata remains inspectable; its unverified source still prevents row recovery.
+- **Artifact-write hardening:** After fingerprint/metadata validation, the writer explicitly
+  tracks successful creation of `runs/` and the run directory. On failure it attempts only
+  non-recursive removal of those newly created empty directories, in reverse order.
+  Existing directories (including empty ones) and all existing/concurrently published
+  artifacts are preserved. Cleanup errors do not replace the original write exception.
+  Atomic JSON replacement and provenance checks remain unchanged.
+- **A2 interface / Islam handoff:**
+
+  ```python
+  from app.data.split_prepared import prepare_split_with_provenance
+  from app.data.split_artifacts import save_split_artifact, load_split_artifact
+
+  prepared, split_result = prepare_split_with_provenance(
+      original_df,
+      target_column=config.target_column,
+      positive_label=config.positive_label,
+      confirmed_features=list(config.confirmed_features),
+      group_column=config.group_column,
+      time_column=config.time_column,
+      seed=seed,
+      full_level=True,
+      thresholds=thresholds,
+  )
+  # Keep the existing A3 sufficiency gate, then train every model on `prepared`.
+  # After training succeeds, reuse `split_result` for each A3-allocated run_id:
+  ref = save_split_artifact(store, session_id, run_id, split_result)
+  artifact = load_split_artifact(store, session_id, run_id)
+  ```
+
+  `prepared.X_cal/X_sel`, `y_cal/y_sel`, and `cal_indices/sel_indices` are populated;
+  `X_valid/valid_indices` keep the complete outer validation cohort. The existing A3
+  temporary partition helper recognizes the populated fields and returns the same object.
+  `prepare_split(..., full_level=True, thresholds=...)` remains a PreparedSplit-only
+  adapter. For a single run, `prepare_run_split(..., full_level=True, thresholds=...)`
+  prepares once and returns `(prepared, reference)` using the supplied run ID.
+  Islam must explicitly adopt Full mode and remove inner regeneration from the production
+  flow. PR #23's `split_builder is prepare_split` persistence condition must be updated
+  when adopting the provenance entry point; wrapping the builder must not silently disable
+  required artifacts. Verify outer AND inner positions, seed, target/positive definition,
+  source provenance, run ID, and `artifact.dataset == experiment_record.dataset` before
+  publication. Associate the existing PR #23 `split_artifact_ref` with both records. A2
+  handles newly created empty directories after its artifact-write failure. A3 still owns
+  rollback of later model/pipeline/record writes and dataset immutability during publication;
+  the broader publication concerns are not completed by this A2-only change.
+- **Kareem handoff:** `load_validation_rows(store, session_id, run_id)` still returns the
+  exact full outer validation cohort for SHAP. New `load_effective_rows(...)` returns a
+  dict keyed `train`, `calibration`, `selection`, `test` from verified saved positions,
+  including all original columns. Historical outer-only v2 files retain SHAP recovery;
+  four-partition recovery rejects absent inner membership rather than replaying a splitter.
+  A4 must enforce non-null `split_artifact_ref`, cross-check run metadata/record identity
+  and target definition, and fail closed for missing/corrupt required artifacts. Do not
+  use legacy replay for Full runs. No A4 implementation was edited.
+- **Scope / remaining dependencies:** No A1/A3/A4 implementation, shared schemas, workflow,
+  dependency, model training, calibration, scoring, or preprocessing changes. Basic Level
+  is deferred: the proposed predefined LR 80/20 train/test relative-ranking design and its
+  thresholds/fallback behavior require A1/A3 product coordination. T-015 is still a stub.
+  Fixed outer membership can remain infeasible for an inner group/time split or current
+  minimums; this implementation intentionally rejects it without moving outer boundaries.
+  T-016 remains IN_PROGRESS pending review and verified owner production adoption;
+  exact-pinned backend CI must pass before merging the extension.
+- **Verification:** Existing ignored `.venv`, Python 3.11.15 with pandas 3.0.2, numpy 2.4.4,
+  scikit-learn 1.8.0; these are not the repository's exact direct pins. No dependency was
+  installed/upgraded. Test storage used unique system-temporary directories; pytest cache
+  and bytecode writes were disabled. From `backend`:
+
+  ```powershell
+  ..\.venv\Scripts\python.exe -B -m pytest tests/test_split_full.py tests/test_split.py tests/test_stub_contracts.py -q -p no:cacheprovider --basetemp $a2TestTemp
+  ```
+
+  Final hardening result: **178 passed** (93 Full cases and 85 existing A2/stub regressions),
+  one existing pytest dependency deprecation warning. The original 56 Full cases were
+  strengthened by 37 focused cases: independent frozen main-membership hashes, exact
+  19/20 positive/negative and 4/5 group boundaries, odd validation sizes, unequal group
+  sizes, and write-failure ownership/exception/artifact-preservation checks. Golden hashes
+  cover ordered train/valid/test positions for the fixed fixture and seed 42 in each
+  strategy, independently evaluated from main `0deec7a`, splitter blob
+  `e231a5391dd4330590fd9c339732ae3c56198148`; tests do not depend on Git/network at runtime.
+  Selected existing A3 regressions:
+
+  ```powershell
+  ..\.venv\Scripts\python.exe -B -m pytest `
+    tests/test_ml_calibration.py::test_temporary_partition_accepts_a2_style_prepared_split_and_preserves_existing_partition `
+    tests/test_ml_calibration.py::test_no_leakage_between_calibration_and_selection_sets `
+    tests/test_ml_calibration.py::test_group_split_isolates_groups_across_train_cal_sel_test_and_preserves_indices `
+    tests/test_ml_calibration.py::test_chronological_split_orders_train_cal_sel_test_strictly_and_preserves_indices `
+    tests/test_ml_rf_and_sufficiency.py::test_sufficiency_gate_blocks_too_few_positives_in_each_part `
+    tests/test_ml_rf_and_sufficiency.py::test_sufficiency_gate_blocks_too_few_negatives_in_each_part `
+    tests/test_ml_rf_and_sufficiency.py::test_sufficiency_gate_blocks_too_few_groups_in_each_part `
+    tests/test_ml_rf_and_sufficiency.py::test_random_forest_never_touches_test_split_during_training `
+    -q -p no:cacheprovider --basetemp $a2TestTemp
+  ```
+
+  Result: **18 passed**, two existing dependency deprecation warnings. For every invocation,
+  `$a2TestTemp` was a new path under `[System.IO.Path]::GetTempPath()` with a GUID suffix.
+  Compatibility check: the same **93 Full tests passed** with unchanged PR #23 A3 modules
+  (`ml/contracts.py`, `ml/storage.py`, `ml/train.py`, `schemas/experiment.py` at `6f18dce`)
+  imported directly from Git into memory; all A2 code came from this branch. No A3 file
+  was checked out or changed for that check. This verifies contract compatibility, not
+  completed production adoption. Root `.venv\Scripts\python.exe -m ruff check backend scripts`,
+  changed-file `ruff format --check`, and `git diff --check` passed.
+  Full backend `pytest -q -p no:cacheprovider --basetemp $a2TestTemp` failed during collection:
+  `tests/test_a4_scoring_and_explain.py:18`, `ModuleNotFoundError: No module named 'shap'`.
+  XGBoost/TabPFN are also absent locally. No full-suite or exact-pin pass is claimed.
+- **Submission / next step:** The teammate authorized one commit and an A2-only PR from
+  `codex/a2-t016-full-level` to `main` after the seven-file scope and available checks pass.
+  Preserve `azzahraa.dev` and the safety stash, use a normal feature-branch push, and do not
+  approve/merge PR #23 or merge this PR. After submission, obtain review/CI and coordinate
+  Islam/Kareem production adoption. No A3/A4 production-completion claim is made.
 
 ## Spike notes
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
+- Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
+  validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts
+  use timestamps and proportions, keep ties together, and never search target labels.
+- Added: exact duplicate isolation across all four effective partitions, including
+  calibration vs selection, with actual encoded class/group counts and configurable
+  operational minimums from the existing thresholds. No global 1,000-row requirement.
+- Extended: internal schema v2 split artifacts with paired calibration/selection positions,
+  Full diagnostics and the operational threshold snapshot. Historical v2 recovery remains
+  supported; missing inner membership is never regenerated and old files are not rewritten.
+- Added: one-pass preparation/provenance for multiple A3 run IDs and exact four-partition
+  recovery. A3/A4 production wiring remains pending; Basic Level and T-015 are unchanged.
+- Fixed: failed split-artifact writes remove only empty directories created by that save,
+  preserving existing directories/files, concurrent valid artifacts and the original error.
+- Verified: frozen main-reference outer membership, exact 19/20 class and 4/5 group
+  boundaries, odd validation sizes, unequal groups and atomic-write failure recovery.
+
 ## 2026-12-08: TabPFN v2 core model integration and PR-5 task closeout (T-024, D9)
 - Added: TabPFN v2 (`ModelVersion.V2`, `Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, Prior Labs License v1.1 = Apache 2.0 + `"Built with PriorLabs-TabPFN"` attribution) as a core model alongside Logistic Regression, Random Forest, and XGBoost (`backend/app/ml/tabpfn_support.py`, `train_tabpfn_run` in `backend/app/ml/train.py`), sharing the same split, seed, temporary unscaled preprocessing pipeline, sufficiency gate, shared calibration, comparison, and `schema_version = 1` run artifacts (`classes_ == [0, 1]`).
 - Added: graceful skip handling whenever TabPFN is uninstalled, local v2 weights are absent (CI stays weights-free), data exceeds real v2 limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), or memory/runtime fails, recording clear reasons in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while other models still train; `ExperimentRecord` adds optional `model_license`, `model_limits`, and `skipped_models` fields and records honest `ClassImbalanceRecord(strategy="none_unsupported")`.
