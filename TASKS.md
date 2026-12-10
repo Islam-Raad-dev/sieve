@@ -9,7 +9,7 @@ Updated 2026-12-08.
 - M0 foundation is merged into `main` and verified (T-010).
 - `main` with T-014 (PR #19, merged): backend `pytest` 660 passed; frontend
   `npm test` 75 passed.
-- Status counts: 16 COMPLETED, 7 NEEDS_REVIEW, 6 IN_PROGRESS, 18 NOT_STARTED.
+- Status counts: 17 COMPLETED, 7 NEEDS_REVIEW, 6 IN_PROGRESS, 18 NOT_STARTED.
 - Area roles (Action Plan, capstone report Table 2): A1 Heba (team leader), A2 Azzahraa,
   A3 Islam, A4 Kareem, A5 Nataly, A6 Kefah. Task owners are in the table below.
 - Open PRs: #20 (`islam.dev`, T-024) and the T-014 dashboard follow-up (`heba.dev`).
@@ -72,7 +72,7 @@ Not started: preprocessing (T-015), one real chat tool call (T-030/T-031).
 | T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest |
 | T-038 | MLflow tracking | A3 | NOT_STARTED | COULD | T-019 | NFR-008 | 2 | UNASSIGNED | UNASSIGNED | Runs logged locally | manual |
 | T-039 | Demo dataset + demo fallback session | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Demo works offline | manual |
-| T-040 | `export_wbs` script for the team's WBS Excel template | A6 | NOT_STARTED | SHOULD | T-001 | none | 2 | UNASSIGNED | UNASSIGNED | `TBD(WBS template)` | manual |
+| T-040 | `export_wbs` script for the team's WBS Excel template | A6 | COMPLETED | SHOULD | T-001 | none | 2 | Kefah | UNASSIGNED | Export the task table from `TASKS.md` to an Excel workbook; template-specific formatting skipped per user instruction | `backend\.venv\Scripts\python.exe -m pytest backend\tests\test_export_wbs.py -q --basetemp=test-temp\t040`: 2 passed; Ruff check/format clean; real task table exported (47 tasks, 12 columns). |
 | T-041 | Dataset download + license verification (LeadForge, UCI) | A2 | NOT_STARTED | MUST | T-001 | BRD §13 | 2 | UNASSIGNED | UNASSIGNED | Licenses verified and recorded | BRD updated |
 | T-042 | Usability check with non-technical users (research question 3) | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Report section |
 | T-043 | Capstone report | all | IN_PROGRESS | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Draft in `report/SIC_AI_Capstone_Project_Final_Report_DataHolics.docx`: cover page, sections 1 and 2 filled (Heba, 2026-12-06); sections 3–6 blank; yellow highlights must be updated or confirmed before submission |

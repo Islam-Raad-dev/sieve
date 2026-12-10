@@ -3,26 +3,28 @@
 ## Current status
 
 As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
-with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
-implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
-preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
-and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
-This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
-Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
-`TASKS.md`.
+with calibration reporting, dashboard, and export are implemented. The T-014 dashboard follow-up
+merged in PR #21; the T-034 export-findings fix remains in PR #24, awaiting review. The training path
+still uses a temporary preprocessing/splitting adapter while A2 integration is completed (KI-6).
+EDA, agent-backed chat, and Explain/Score UI integration remain unfinished; local LR scoring and
+SHAP services are present. T-040 exports a generic Excel workbook from the `TASKS.md` task table;
+template-specific formatting was explicitly skipped. Mock-mode results are sample fixtures, not
+analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
 - **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
-- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
-  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
-  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
-  → all checks passed.
-- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
-  notes; merged changes from `origin/main`.
-- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
-- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
-  remaining work.
+- **Done:** Synced PR #21 into `kefah.dev`; completed T-040's generic `TASKS.md` to Excel export
+  using the development dependency `openpyxl==3.1.5`, with template-specific formatting skipped per
+  user instruction. PR #24 is still awaiting review.
+- **Tests:** `backend\.venv\Scripts\python.exe -m pytest backend\tests\test_export_wbs.py -q
+  --basetemp=test-temp\t040` → 2 passed (one Windows pytest-cache warning).
+  `backend\.venv\Scripts\ruff.exe check scripts\export_wbs.py backend\tests\test_export_wbs.py`
+  and `ruff format --check` → passed; `git diff --check` → passed. A real export produced 47 task
+  rows and 12 columns.
+- **Files changed:** `scripts/export_wbs.py`, `backend/requirements-dev.txt`,
+  `backend/tests/test_export_wbs.py`, `TASKS.md`, and this handoff.
+- **Next step:** After PR #24 is reviewed/merged, push the T-040 commit and open its separate A6 PR.
+- **Open issues:** T-036, T-039, and T-042 still depend on T-028.
 
 ## Repo map
 ```
@@ -375,7 +377,6 @@ jobs, and Explain and Score page integration are pending.
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
 - `TBD(reviewers)`: reviewers per area (area roles are in `TASKS.md`).
 - `TBD(threshold values)`: confirm or change the defaults in BRD §8.
-- `TBD(WBS template)`: needed for T-040.
 - LeadForge license: the dataset card says MIT; confirm for the version downloaded (T-041).
 - Should the old `Sieve_SYSTEM_PROMPT_v0.md` be retired or updated? It still says the LLM is
   local and puts the docs in the repo root, which conflicts with AGENTS.md.
