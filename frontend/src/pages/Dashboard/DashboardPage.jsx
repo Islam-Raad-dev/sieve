@@ -6,8 +6,25 @@ import { ApiStates } from '../../components/StateViews.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { WORKFLOW } from '../../app/routes.js';
 
+/** Status and detail of the data-quality card: only warnings not accepted yet need review. */
+function qualityText(report, acknowledged) {
+  const warnings = report.findings.filter((finding) => finding.severity === 'WARNING');
+  const waiting = warnings.filter((finding) => !acknowledged.includes(finding.id)).length;
+  let detail = warnings.length ? 'All warnings accepted' : 'No warnings';
+  if (waiting)
+    detail = waiting === 1 ? '1 warning needs review' : `${waiting} warnings need review`;
+  if (!report.can_continue) return ['Blocked', detail];
+  return [waiting ? 'Review before continuing' : 'Ready to continue', detail];
+}
+
 function SessionSummary({ sessionId }) {
-  const quality = useApi(() => api.getQuality(sessionId), [sessionId]);
+  const quality = useApi(async () => {
+    const [report, session] = await Promise.all([
+      api.getQuality(sessionId),
+      api.getSession(sessionId),
+    ]);
+    return { report, acknowledged: session.config?.acknowledged_warnings ?? [] };
+  }, [sessionId]);
   const models = useApi(() => api.getModels(sessionId), [sessionId]);
   const explanations = useApi(() => api.explainGlobal(sessionId), [sessionId]);
 
@@ -21,18 +38,12 @@ function SessionSummary({ sessionId }) {
           <h2>Data quality</h2>
         </div>
         <ApiStates result={quality}>
-          {(report) => {
-            const warnings = report.findings.filter(
-              (finding) => finding.severity === 'WARNING',
-            ).length;
+          {({ report, acknowledged }) => {
+            const [status, detail] = qualityText(report, acknowledged);
             return (
               <>
-                <p className="dashboard-card-status">
-                  {report.can_continue ? 'Ready to continue' : 'Blocked'}
-                </p>
-                <p className="dashboard-card-detail">
-                  {warnings} warning{warnings === 1 ? '' : 's'} need review
-                </p>
+                <p className="dashboard-card-status">{status}</p>
+                <p className="dashboard-card-detail">{detail}</p>
                 <Link className="dashboard-card-link" to="/quality">
                   Review findings <span aria-hidden="true">→</span>
                 </Link>
@@ -49,21 +60,31 @@ function SessionSummary({ sessionId }) {
           </span>
           <h2>Models</h2>
         </div>
-        <ApiStates result={models}>
-          {(comparison) => (
-            <>
-              <p className="dashboard-card-status">
-                {comparison.selected_model || 'Not selected yet'}
-              </p>
-              <p className="dashboard-card-detail">
-                Primary metric: <strong>{comparison.primary_metric}</strong>
-              </p>
-              <Link className="dashboard-card-link" to="/models">
-                View comparison <span aria-hidden="true">→</span>
-              </Link>
-            </>
-          )}
-        </ApiStates>
+        {models.error?.code === 'NO_TRAINED_MODELS' ? (
+          <>
+            <p className="dashboard-card-status">Not trained yet</p>
+            <p className="dashboard-card-detail">Train models to compare them.</p>
+            <Link className="dashboard-card-link" to="/models">
+              Go to models <span aria-hidden="true">→</span>
+            </Link>
+          </>
+        ) : (
+          <ApiStates result={models}>
+            {(comparison) => (
+              <>
+                <p className="dashboard-card-status">
+                  {comparison.selected_model || 'Not selected yet'}
+                </p>
+                <p className="dashboard-card-detail">
+                  Primary metric: <strong>{comparison.primary_metric}</strong>
+                </p>
+                <Link className="dashboard-card-link" to="/models">
+                  View comparison <span aria-hidden="true">→</span>
+                </Link>
+              </>
+            )}
+          </ApiStates>
+        )}
       </section>
 
       <section className="dashboard-card dashboard-card-features">
