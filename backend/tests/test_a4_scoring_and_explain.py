@@ -26,6 +26,7 @@ from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 
 from app.core.errors import InvalidSessionId, SessionCorrupted, ValidationFailed
+from app.data.split_artifacts import load_validation_rows
 from app.data.upload import parse_csv
 from app.explain.shap_explain import (
     compute_grouped_shap,
@@ -169,9 +170,7 @@ def test_loader_keeps_historical_target_after_session_config_changes(store, sess
     store.save_metadata(session.model_copy(update={"config": config.model_dump(mode="json")}))
     run = build_model_run(store, session_id, features=config.confirmed_features)
     updated = config.model_copy(update={"positive_label": "0"})
-    store.save_metadata(
-        session.model_copy(update={"config": updated.model_dump(mode="json")})
-    )
+    store.save_metadata(session.model_copy(update={"config": updated.model_dump(mode="json")}))
     bundle, record = load_run(store, session_id, run.run_id)
     assert bundle.metadata.positive_label == "1"
     assert record.target_definition == "converted == 1"
@@ -452,10 +451,23 @@ def legacy_authoritative_selection(store, session_id, run):
     return save_evaluation_record(store, session_id, data), data
 
 
+@pytest.mark.parametrize("include_null", [False, True], ids=["absent", "null"])
 def test_authoritative_legacy_validation_winner_loads(
-    store, session_id, legacy_authoritative_selection
+    store, session_id, legacy_authoritative_selection, include_null
 ):
-    _, data = legacy_authoritative_selection
+    path, data = legacy_authoritative_selection
+    directory = path.parent / data["selected_run_id"]
+    for name in ("metadata.json", "experiment_record.json"):
+        artifact = directory / name
+        payload = json.loads(artifact.read_bytes())
+        if include_null:
+            payload["split_artifact_ref"] = None
+        else:
+            payload.pop("split_artifact_ref", None)
+        artifact.write_text(json.dumps(payload), encoding="utf-8")
+    if include_null:
+        data["models"][0]["split_artifact_ref"] = None
+        path.write_text(json.dumps(data), encoding="utf-8")
     assert select_run_id(store, session_id) == data["selected_run_id"]
     _, record = load_run(store, session_id)
     assert record.run_id == data["selected_run_id"]
@@ -472,11 +484,16 @@ def test_authoritative_retraining_resolves_new_published_cohort(store, session_i
     assert updated["selection_basis"] == "validation_selection"
     assert len(updated["run_ids"]) == 2
     assert previous["selected_run_id"] not in updated["run_ids"]
+    incomplete = store.resolve_in_session(session_id, RUNS_DIRNAME, "run_lr_interrupted")
+    incomplete.mkdir()
     assert select_run_id(store, session_id) == updated["selected_run_id"]
-    _, record = load_run(store, session_id)
+    bundle, record = load_run(store, session_id)
     assert record.run_id == updated["selected_run_id"]
     assert record.selection_basis == "validation_selection"
-    assert record.score_type == "relative"
+    winner = next(entry for entry in updated["models"] if entry["run_id"] == record.run_id)
+    assert record.score_type == winner["score_type"] == bundle.metadata.score_type
+    assert record.split_artifact_ref == winner["split_artifact_ref"]
+    assert (bundle.calibrator is not None) == (winner["score_type"] == "calibrated")
 
 
 @pytest.mark.parametrize(
@@ -498,27 +515,24 @@ def test_authoritative_older_run_controls_scoring_and_explanations(
     _, selected_record = load_run(store, session_id, selected_id)
     _, other_record = load_run(store, session_id, other.run_id)
     assert selected_record.selection_basis == "validation_selection"
-    assert selected_record.score_type == "relative"
     assert selected_record.timestamp < other_record.timestamp
 
     scored = score_leads(store, session_id, new_leads(8))
     assert scored.model_name == selected_model
     assert scored.model_version == f"{selected_id} (v1.0)"
-    assert scored.score_kind == "relative_score"
+    assert scored.score_kind == (
+        "calibrated_probability" if selected_record.score_type == "calibrated" else "relative_score"
+    )
     if selected_model == "xgboost":
         assert any(lead.top_factors for lead in scored.leads)
         assert not any(finding.code == "TOP_FACTORS_UNAVAILABLE" for finding in scored.warnings)
-        with pytest.raises(ValidationFailed, match="require a verified saved validation split"):
-            explain_global(store, session_id)
-        with pytest.raises(ValidationFailed, match="require a verified saved validation split"):
-            explain_local(store, session_id, 0)
-    else:
-        assert explain_global(store, session_id).model_dump() == explain_global(
-            store, session_id, run_id=selected_id
-        ).model_dump()
-        assert explain_local(store, session_id, 0) == explain_local(
-            store, session_id, 0, run_id=selected_id
-        )
+    global_result = explain_global(store, session_id)
+    local_result = explain_local(store, session_id, 0)
+    assert global_result.context == local_result.context
+    assert global_result.context.provenance == "persisted"
+    assert global_result.context.run_id == selected_id
+    assert global_result == explain_global(store, session_id, run_id=selected_id)
+    assert local_result == explain_local(store, session_id, 0, run_id=selected_id)
 
 
 @pytest.mark.parametrize("evaluation", ["valid", "missing", "corrupt"])
@@ -620,6 +634,36 @@ def test_authoritative_unreadable_evaluation_never_falls_back(
         ),
         pytest.param(lambda data: data["models"].extend(data["models"]), id="duplicate-model-id"),
         pytest.param(
+            lambda data: data["models"][0].update(split_artifact_ref=7), id="numeric-split-ref"
+        ),
+        pytest.param(
+            lambda data: data["models"][0].update(split_artifact_ref="C:/private/split.json"),
+            id="absolute-split-ref",
+        ),
+        pytest.param(
+            lambda data: data["models"][0].update(
+                split_artifact_ref="runs/run_lr_foreign123/split.json"
+            ),
+            id="foreign-split-ref",
+        ),
+        pytest.param(
+            lambda data: data["models"][0].update(
+                split_artifact_ref=data["models"][0]["split_artifact_ref"].replace("/", "\\")
+            ),
+            id="noncanonical-split-ref",
+        ),
+        pytest.param(
+            lambda data: data["models"].append(
+                {
+                    "model_name": "tabpfn",
+                    "status": "skipped",
+                    "run_id": None,
+                    "split_artifact_ref": data["models"][0]["split_artifact_ref"],
+                }
+            ),
+            id="skipped-with-split-ref",
+        ),
+        pytest.param(
             lambda data: data.update(selected_model="xgboost"), id="winner-model-mismatch"
         ),
     ],
@@ -670,6 +714,9 @@ def test_authoritative_basis_mismatch_is_rejected_before_joblib(
         ("missing_test_metrics", "saved model selection is damaged"),
         ("unsupported_model", "saved model version is unsupported"),
         ("calibrated_score", "inconsistent calibration records"),
+        ("missing_summary_ref", "saved model selection is damaged"),
+        ("missing_experiment_ref", "saved model selection is damaged"),
+        ("missing_metadata_ref", "invalid split artifact reference"),
     ],
 )
 def test_authoritative_selected_record_is_validated_before_joblib(
@@ -692,8 +739,15 @@ def test_authoritative_selected_record_is_validated_before_joblib(
     elif fault == "unsupported_model":
         record["model_name"] = metadata["model_type"] = data["selected_model"] = "tabpfn"
         data["models"][0]["model_name"] = "tabpfn"
-    else:
+    elif fault == "calibrated_score":
         record["score_type"] = metadata["score_type"] = "calibrated"
+        metadata["calibration_method"] = "uncalibrated"
+    elif fault == "missing_summary_ref":
+        data["models"][0].pop("split_artifact_ref")
+    elif fault == "missing_experiment_ref":
+        record["split_artifact_ref"] = None
+    else:
+        metadata["split_artifact_ref"] = None
     path.write_text(json.dumps(data), encoding="utf-8")
     record_path.write_text(json.dumps(record), encoding="utf-8")
     metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
@@ -713,6 +767,7 @@ def test_authoritative_missing_run_never_falls_back(
     data["selected_run_id"] = missing_id
     data["run_ids"] = [missing_id]
     data["models"][0]["run_id"] = missing_id
+    data["models"][0]["split_artifact_ref"] = f"runs/{missing_id}/split.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     load_binary = Mock()
     monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
@@ -726,6 +781,49 @@ def test_authoritative_corrupt_binary_never_falls_back(store, session_id, author
     (path.parent / data["selected_run_id"] / "model.joblib").write_bytes(b"not a saved model")
     with pytest.raises(SessionCorrupted, match="unreadable model or pipeline"):
         load_run(store, session_id)
+
+
+def test_unpublished_marked_singleton_is_never_an_implicit_winner(store, session_id):
+    publication = _publish_training_selection(store, session_id, "logistic_regression")
+    winner = publication["selected_run_id"]
+    expected_ref = f"runs/{winner}/split.json"
+    bundle, record = load_run(store, session_id)
+    assert bundle.metadata.split_artifact_ref == record.split_artifact_ref == expected_ref
+    store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME).unlink()
+
+    for resolve in (select_run_id, load_run):
+        with pytest.raises(ValidationFailed, match="No selected model is recorded"):
+            resolve(store, session_id)
+    assert load_run(store, session_id, winner)[1] == record
+
+
+@pytest.mark.parametrize(
+    ("metadata_ref", "experiment_ref", "error"),
+    [
+        ("canonical", None, "invalid split artifact reference"),
+        ("runs/../split.json", "runs/../split.json", "invalid split artifact reference"),
+        ("canonical", 19, "experiment record is damaged"),
+        (["canonical"], "canonical", "metadata file is damaged"),
+    ],
+)
+def test_explicit_run_validates_split_references(
+    store, session_id, run, metadata_ref, experiment_ref, error, monkeypatch
+):
+    for name, reference in (
+        ("metadata.json", metadata_ref),
+        ("experiment_record.json", experiment_ref),
+    ):
+        path = run.run_dir / name
+        payload = json.loads(path.read_bytes())
+        payload["split_artifact_ref"] = (
+            f"runs/{run.run_id}/split.json" if reference == "canonical" else reference
+        )
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    load_binary = Mock()
+    monkeypatch.setattr("app.scoring.loader.joblib.load", load_binary)
+    with pytest.raises(SessionCorrupted, match=error):
+        load_run(store, session_id, run.run_id)
+    load_binary.assert_not_called()
 
 
 @pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost"])
@@ -746,7 +844,7 @@ def test_authoritative_calibrated_winner_scores_via_saved_calibrator(
     assert record.score_type == metadata.score_type == "calibrated"
     assert store.resolve_in_session(session_id, RUNS_DIRNAME, winner, "calibrator.joblib").is_file()
     bundle, _ = load_run(store, session_id)
-    assert bundle.calibrator.method == metadata.calibration_method == "platt"
+    assert bundle.calibrator.method == metadata.calibration_method
     leads = new_leads(8)
     matrix = bundle.pipeline.transform(leads[metadata.input_columns])
     direct = load_calibrator(store, session_id, winner).calibrate(
@@ -769,10 +867,10 @@ def test_authoritative_calibrated_winner_scores_via_saved_calibrator(
         assert [lead.model_copy(update={"top_factors": []}) for lead in explained.leads] == (
             implicit.leads
         )
-        validation = rebuild_split(store, session_id, bundle, record).X_valid
+        validation = load_validation_rows(store, session_id, winner)[metadata.input_columns]
         local = explain_local(store, session_id, 0)
         raw = bundle.model.predict_proba(bundle.pipeline.transform(validation.iloc[[0]]))[:, 1]
-        assert local.context.provenance == "stratified_replay"
+        assert local.context.provenance == "persisted"
         assert local.context.score_kind == "calibrated_probability"
         assert local.score == raw[0]
         assert local.calibrated_probability == bundle.calibrator.calibrate(raw)[0]
@@ -1808,9 +1906,7 @@ def test_lr_factors_fail_closed_on_damaged_split(store, session_id, monkeypatch,
 
 
 @pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost", "random_forest"])
-def test_scoring_skips_unrequested_factors(
-    store, session_id, monkeypatch, caplog, model_name
-):
+def test_scoring_skips_unrequested_factors(store, session_id, monkeypatch, caplog, model_name):
     run = build_model_run(store, session_id, model_name=model_name)
     recover = Mock()
     explain = Mock()

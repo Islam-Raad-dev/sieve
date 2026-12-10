@@ -549,13 +549,42 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
   probe against the saved artifact. Historical explanations need trustworthy persisted
   validation provenance. PR #23 production split publication was pending at the G1 baseline.
 
-## Last session - A4 Batch G1.5-A synchronization
+## A4 Batch G1.5-A synchronization
 
 - **Current status** Incoming main at `9923612` includes PR #21's Dashboard updates and PR #23's
   production v2 split persistence. Earlier PR #23 review and pending notes describe their
   original baselines.
 - **Next step** G1.5-B will adopt the persisted split references in A4 and update the
   affected production-training test expectations.
+
+## Last session - A4 Batch G1.5-B production split provenance
+
+- **Baseline** `kareem.dev` at `1bae161` includes PR #21 and PR #23 from main `9923612`.
+- **Resolution** A4 checks canonical split references across the published winner, metadata,
+  and experiment record. Explicit loads still bypass evaluation selection and validate both
+  run records. Implicit legacy selection rejects unpublished marked runs.
+- **History** Marked runs require a verified v2 split. Explain uses the full ordered outer
+  validation partition, covering calibration and selection. Eligible markerless LR replay
+  remains available when the split file is absent. Failed LR recovery suppresses optional
+  factors while preserving valid scores, calibration, rank, and duplicate rows. Tree and
+  TabPFN Score use their fitted artifacts without historical row recovery.
+- **Verification** Focused resolver and production API tests passed 69 cases. The full
+  weights-free run passed 874 tests with 9 skips and 4 warnings, including 299 dedicated A4
+  passes, 11 split-wiring passes, and both OpenAPI checks. Ruff and `pip check` passed.
+  Frontend lint and build passed, and the isolated frontend rerun passed all 93 tests,
+  including the Dashboard regressions. Three Setup cases failed while the initial run
+  overlapped backend tests. Installed Vitest is 3.2.7 and the lockfile pins 4.1.12.
+- **TabPFN verification** The sequential checkpoint-enabled A4 and A3 run passed all 30
+  tests. The default-gated 560-row production fixture requested TabPFN as its only candidate.
+  The trainer selected Platt calibration. Public Score matched the saved estimator and
+  calibrator with an empty checkpoint cache, and both Explain endpoints reported unavailable.
+- **Browser** Chrome verified the production Explain page for a Platt-calibrated LR run.
+  It displayed the global chart over 240 saved validation rows and signed contributions
+  for row 1 with the estimated probability shown separately.
+- **Follow-ups** A2 Full Level validation partition persistence and final preprocessing still
+  need integration. PR #23's exceptional publication and cleanup cases remain MVP hardening
+  follow-ups. G2 will evaluate TabPFN attribution separately. Until then, its historical
+  Explain endpoints return `EXPLANATION_UNAVAILABLE`.
 
 ## Spike notes
 

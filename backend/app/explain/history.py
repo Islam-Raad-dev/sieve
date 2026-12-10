@@ -22,7 +22,7 @@ ValidationProvenance = Literal["persisted", "stratified_replay"]
 def historical_validation(
     store: SessionStore, session_id: str, bundle: RunBundle, record: ExperimentRecord
 ) -> tuple[pd.DataFrame, ValidationProvenance]:
-    """Prefer the persisted partition and replay only eligible LR runs when it is absent."""
+    """Recover persisted rows or replay eligible markerless LR runs with no split file."""
     meta = bundle.metadata
     error = "The saved split does not match the fitted run. Retrain to recreate it."
     try:
@@ -31,6 +31,10 @@ def historical_validation(
             raise SessionCorrupted(error)
         mode = path.lstat().st_mode
     except FileNotFoundError:
+        if meta.split_artifact_ref is not None:
+            raise SessionCorrupted(
+                "The required saved validation split is missing. Retrain to recreate it."
+            ) from None
         if meta.model_type == "logistic_regression":
             return rebuild_split(store, session_id, bundle, record).X_valid, "stratified_replay"
         raise ValidationFailed(

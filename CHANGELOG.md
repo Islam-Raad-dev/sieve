@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-10 — A4 production split provenance (T-025 through T-028)
+
+- Score and Explain validate declared run-bound split references and reject unpublished marked
+  runs during implicit selection.
+- Historical Explain uses the saved outer validation order for marked runs. Eligible markerless
+  LR runs can still replay when their split file is absent. If LR factor recovery fails, Score
+  keeps the ranking and reports unavailable factors.
+
 ## 2026-12-10 — A4 TabPFN v2 scoring (T-025 through T-028)
 
 - Score now ranks new leads using the published fitted TabPFN v2 run, its saved preprocessing,

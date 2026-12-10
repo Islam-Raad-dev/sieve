@@ -50,6 +50,7 @@ from app.ml.storage import (
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
+    SPLIT_FILENAME,
     load_calibrator,
     load_evaluation_record,
     validate_run_id,
@@ -146,6 +147,10 @@ def _read_metadata(path: Path) -> RunMetadata:
     return metadata
 
 
+def _canonical_split_ref(run_id: str) -> str:
+    return f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
+
+
 def _validate_records(run_id: str, metadata: RunMetadata, record: ExperimentRecord) -> None:
     if (
         metadata.run_id != run_id
@@ -156,6 +161,11 @@ def _validate_records(run_id: str, metadata: RunMetadata, record: ExperimentReco
         or metadata.input_columns != record.features_used
     ):
         raise SessionCorrupted("This training run has inconsistent artifacts.")
+    split_ref = metadata.split_artifact_ref
+    if split_ref != record.split_artifact_ref or (
+        split_ref is not None and split_ref != _canonical_split_ref(run_id)
+    ):
+        raise SessionCorrupted("This training run has an invalid split artifact reference.")
     if record.model_version != SUPPORTED_MODEL_VERSIONS.get(metadata.model_type):
         raise SessionCorrupted("This saved model version is unsupported.")
     calibrated = metadata.score_type == "calibrated"
@@ -349,6 +359,7 @@ class _EvaluationModel(BaseModel):
     model_name: ModelName
     status: Literal["ok", "skipped"]
     run_id: str | None
+    split_artifact_ref: str | None = None
 
 
 class _EvaluationSelection(BaseModel):
@@ -389,10 +400,19 @@ def _read_selection(store: SessionStore, session_id: str) -> _EvaluationSelectio
     if (
         selection.schema_version != 1
         or not selection.models
-        or any(entry.run_id is not None for entry in selection.models if entry.status == "skipped")
+        or any(
+            entry.run_id is not None or entry.split_artifact_ref is not None
+            for entry in selection.models
+            if entry.status == "skipped"
+        )
         or len(models_by_run) != len(successful)
         or len(set(selection.run_ids)) != len(selection.run_ids)
         or models_by_run.keys() != set(selection.run_ids)
+        or any(
+            entry.split_artifact_ref is not None
+            and entry.split_artifact_ref != _canonical_split_ref(entry.run_id)
+            for entry in successful
+        )
     ):
         raise SessionCorrupted(INVALID_SELECTION)
 
@@ -433,7 +453,7 @@ def _legacy_run_id(runs_dir: Path) -> str:
 
 def _resolve_implicit_run(
     store: SessionStore, session_id: str
-) -> tuple[str, ExperimentRecord | None]:
+) -> tuple[RunMetadata, ExperimentRecord]:
     _check_session(store, session_id)
     try:
         runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
@@ -444,7 +464,15 @@ def _resolve_implicit_run(
     except (InvalidSessionId, OSError, RuntimeError):
         raise SessionCorrupted(INVALID_SELECTION) from None
     if mode is None:
-        return _legacy_run_id(runs_dir), None
+        chosen = _legacy_run_id(runs_dir)
+        metadata = _read_metadata(_run_path(store, session_id, chosen, METADATA_FILENAME))
+        record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
+        _validate_records(chosen, metadata, record)
+        if metadata.split_artifact_ref is not None:
+            raise ValidationFailed(
+                "No selected model is recorded for this training run. Retrain or provide a run ID."
+            )
+        return metadata, record
     if not stat.S_ISREG(mode):
         raise SessionCorrupted(INVALID_SELECTION)
 
@@ -453,6 +481,7 @@ def _resolve_implicit_run(
     if not _run_path(store, session_id, chosen).is_dir():
         raise SessionCorrupted(MISSING_SELECTED_RUN)
     record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
+    selected_summary = next(entry for entry in selection.models if entry.run_id == chosen)
     if (
         record.run_id != chosen
         or record.model_name != selection.selected_model
@@ -463,15 +492,18 @@ def _resolve_implicit_run(
         or not record.selected_for_test
         or record.test_evaluation_count != selection.test_evaluation_count
         or record.test_metrics is None
+        or record.split_artifact_ref != selected_summary.split_artifact_ref
     ):
         raise SessionCorrupted(INVALID_SELECTION)
-    return chosen, record
+    metadata = _read_metadata(_run_path(store, session_id, chosen, METADATA_FILENAME))
+    _validate_records(chosen, metadata, record)
+    return metadata, record
 
 
 def select_run_id(store: SessionStore, session_id: str) -> str:
     """Resolve the last published selection or a single legacy run."""
-    chosen, _ = _resolve_implicit_run(store, session_id)
-    return chosen
+    metadata, _ = _resolve_implicit_run(store, session_id)
+    return metadata.run_id
 
 
 def load_run(
@@ -482,22 +514,19 @@ def load_run(
     for_explanation: bool = False,
 ) -> tuple[RunBundle, ExperimentRecord]:
     """Load the explicit or implicitly resolved run with its experiment record."""
-    record = None
     if run_id is None:
-        chosen, record = _resolve_implicit_run(store, session_id)
+        metadata, record = _resolve_implicit_run(store, session_id)
+        chosen = metadata.run_id
+        run_dir = _run_path(store, session_id, chosen)
     else:
         _check_session(store, session_id)
         chosen = validate_run_id(run_id)
-    run_dir = _run_path(store, session_id, chosen)
-    if not run_dir.is_dir():
-        if record is not None:
-            raise SessionCorrupted(MISSING_SELECTED_RUN)
-        raise ValidationFailed("This training run does not exist.")
-
-    metadata = _read_metadata(_run_path(store, session_id, chosen, METADATA_FILENAME))
-    if record is None:
+        run_dir = _run_path(store, session_id, chosen)
+        if not run_dir.is_dir():
+            raise ValidationFailed("This training run does not exist.")
+        metadata = _read_metadata(_run_path(store, session_id, chosen, METADATA_FILENAME))
         record = _read_record(_run_path(store, session_id, chosen, EXPERIMENT_RECORD_FILENAME))
-    _validate_records(chosen, metadata, record)
+        _validate_records(chosen, metadata, record)
     if metadata.model_type == "tabpfn":
         if for_explanation:
             raise ValidationFailed(
