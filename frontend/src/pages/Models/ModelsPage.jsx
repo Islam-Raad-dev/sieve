@@ -11,9 +11,13 @@ import { ApiStates, EmptyState, ErrorState, LoadingState } from '../../component
 
 const MODEL_OPTIONS = [
   { id: 'logistic_regression', label: 'Logistic Regression' },
+  { id: 'random_forest', label: 'Random Forest' },
   { id: 'xgboost', label: 'XGBoost' },
-  { id: 'tabpfn', label: 'TabPFN (experimental)' },
+  { id: 'tabpfn', label: 'TabPFN' },
 ];
+
+const DEFAULT_CORE_MODELS = ['logistic_regression', 'random_forest', 'xgboost', 'tabpfn'];
+const TABPFN_LICENSE_URL = 'https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt';
 
 const ACTIVE_JOB_STATUSES = new Set(['QUEUED', 'RUNNING']);
 
@@ -156,7 +160,7 @@ CalibrationPanel.propTypes = {
 function Models({ sessionId, pollIntervalMs }) {
   const result = useApi(() => api.getModels(sessionId), [sessionId]);
   const { reload } = result;
-  const [selectedModels, setSelectedModels] = useState(['logistic_regression', 'xgboost']);
+  const [selectedModels, setSelectedModels] = useState(DEFAULT_CORE_MODELS);
   const [job, setJob] = useState({ busy: false, error: null, data: null });
 
   const jobId = job.data?.job_id ?? null;
@@ -286,8 +290,8 @@ function Models({ sessionId, pollIntervalMs }) {
         <EmptyState title="No models trained yet">
           <p>
             Save your target and features in <Link to="/setup">Step 2</Link>, then click{' '}
-            <strong>Train models</strong> above to compare Logistic Regression, XGBoost, and
-            required baselines.
+            <strong>Train models</strong> above to compare Logistic Regression, Random Forest,
+            XGBoost, TabPFN, and required baselines.
           </p>
         </EmptyState>
       ) : (
@@ -399,6 +403,14 @@ function Models({ sessionId, pollIntervalMs }) {
           }}
         </ApiStates>
       )}
+
+      <p className="muted" style={{ marginTop: '1rem', fontSize: '0.85rem' }}>
+        Built with PriorLabs-TabPFN (v2 weights under{' '}
+        <a href={TABPFN_LICENSE_URL} target="_blank" rel="noreferrer">
+          Prior Labs License v1.1
+        </a>
+        , Apache 2.0 with attribution).
+      </p>
     </>
   );
 }

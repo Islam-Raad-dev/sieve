@@ -227,6 +227,15 @@ describe('toConfigRequest with a saved setup', () => {
     expect(toConfigRequest(form, saved).group_column).toBeNull();
   });
 
+  it('keeps accepted warnings only for the same outcome and prediction moment', () => {
+    const same = { ...saved, positive_label: '1', prediction_moment: 'now' };
+    const accepted = (changes) =>
+      toConfigRequest({ ...form, positive_label: '1', ...changes }, same).acknowledged_warnings;
+    expect(accepted({})).toEqual(['a']);
+    expect(accepted({ prediction_moment: 'later' })).toEqual([]);
+    expect(accepted({ positive_label: '0' })).toEqual([]);
+  });
+
   it('drops hidden settings when the outcome column changes', () => {
     const body = toConfigRequest(form, { ...saved, target_column: 'other' });
     expect(body).not.toHaveProperty('group_column');

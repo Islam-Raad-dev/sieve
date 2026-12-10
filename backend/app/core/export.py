@@ -46,6 +46,8 @@ def build_report(
 
     model_comparison = None
     if records:
+        # What the runs recorded, not what is ticked now (FR-007).
+        overrides = sorted({override for record in records for override in record.user_overrides})
         latest = max(records, key=lambda record: record.timestamp)
         baselines: list[BaselineResult] = []
         raw_baselines = load_baselines_record(store, session_id).get("baselines", [])

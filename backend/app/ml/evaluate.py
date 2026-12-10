@@ -36,8 +36,9 @@ from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
 _MODEL_TIE_ORDER: dict[ModelName, int] = {
     "logistic_regression": 0,
-    "xgboost": 1,
-    "tabpfn": 2,
+    "random_forest": 1,
+    "xgboost": 2,
+    "tabpfn": 3,
 }
 
 

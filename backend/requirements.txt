@@ -11,3 +11,4 @@ joblib==1.6.0
 xgboost==3.2.0
 shap==0.51.0
 plotly==6.9.0
+tabpfn==10.3.0

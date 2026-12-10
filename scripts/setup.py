@@ -1,9 +1,8 @@
 """Install backend and frontend dependencies.
 
 Usage (from the repo root):
-    python scripts/setup.py                 core + dev backend deps, frontend deps
+    python scripts/setup.py                 core + dev backend deps (incl. TabPFN), frontend deps
     python scripts/setup.py --with-agent    also LangGraph + Ollama client (T-031)
-    python scripts/setup.py --with-tabpfn   also TabPFN (optional, large download)
 
 Creates backend/.venv (gitignored). Never installs anything globally.
 """
@@ -11,6 +10,7 @@ Creates backend/.venv (gitignored). Never installs anything globally.
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 
@@ -25,7 +25,6 @@ def run(cmd: list[str], cwd=None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--with-agent", action="store_true")
-    parser.add_argument("--with-tabpfn", action="store_true")
     parser.add_argument("--skip-frontend", action="store_true")
     args = parser.parse_args()
 
@@ -34,11 +33,21 @@ def main() -> None:
         run([sys.executable, "-m", "venv", VENV])
     py = venv_python()
     run([py, "-m", "pip", "install", "--upgrade", "pip"])
+    if sys.platform == "linux" and shutil.which("nvidia-smi") is None:
+        run(
+            [
+                py,
+                "-m",
+                "pip",
+                "install",
+                "torch",
+                "--index-url",
+                "https://download.pytorch.org/whl/cpu",
+            ]
+        )
     run([py, "-m", "pip", "install", "-r", BACKEND / "requirements-dev.txt"])
     if args.with_agent:
         run([py, "-m", "pip", "install", "-r", BACKEND / "requirements-agent.txt"])
-    if args.with_tabpfn:
-        run([py, "-m", "pip", "install", "-r", BACKEND / "requirements-optional.txt"])
 
     if not args.skip_frontend:
         run([npm(), "install"], cwd=FRONTEND)

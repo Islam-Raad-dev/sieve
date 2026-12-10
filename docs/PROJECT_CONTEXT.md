@@ -2,32 +2,31 @@
 
 ## Current status
 
-As of 2026-12-08, upload, saved setup, quality/leakage/PII checks, model training and comparison
-with calibration reporting, dashboard, and export are implemented. The training path still uses a
-temporary preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, warning
-acknowledgement, agent-backed chat, and Explain/Score UI integration remain unfinished; local LR
-scoring and SHAP services are present. This branch also includes the T-034 fix to export quality
-findings; that fix is not yet merged into `main`. Mock-mode results are sample fixtures, not
-analysis of uploaded data. Task status lives in `TASKS.md`.
+As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
+with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
+implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
+preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
+and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
+This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
+`TASKS.md`.
 
 ## Last session
-- **Date / author:** 2026-12-08, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Synced latest `origin/main` (including T-022 calibration, T-013 detector evaluation,
-  T-011/T-012 setup/quality updates, and T-043 report draft) and retained the T-034 export
-  findings fix.
-- **Tests:** Backend pytest: 622 passed, 2 skipped (UCI Bank Marketing data unavailable; Windows
-  disallows symlink creation), 1 existing Starlette/httpx deprecation warning; Ruff passed.
-  Frontend lint passed, 70 tests passed, production build passed (existing Plotly chunk warning).
-  OpenAPI export passed (14 paths); `git diff --check` passed.
-- **Files changed:** Merge from `origin/main`; conflict resolution in `CHANGELOG.md` and `README.md`;
-  updated current status and verification in this file.
-- **Next step:** Review and push `kefah.dev` when ready; T-034 still needs to reach `main`.
-- **Open issues:** See `TASKS.md`; UCI dataset and symlink-based test remain unavailable in this
-  Windows environment.
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
+- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
+  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
+  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
+  → all checks passed.
+- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
+  notes; merged changes from `origin/main`.
+- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
+- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
+  remaining work.
 
 ## Repo map
 ```
-AGENTS.md  CLAUDE.md  README.md  TASKS.md  CHANGELOG.md  .gitignore  .env.example
+AGENTS.md  CLAUDE.md  README.md  THIRD_PARTY_NOTICES.md  TASKS.md  CHANGELOG.md  .gitignore  .env.example
 docs/       BRD.md  ARCHITECTURE.md  PROJECT_CONTEXT.md  detection_evaluation.md (generated)  openapi.json (generated, 14 paths)
 report/     capstone final report (.docx, T-043)
 backend/    pyproject.toml (pytest + ruff config)  requirements{,-dev,-agent,-optional}.txt
@@ -43,7 +42,7 @@ storage/    session data at runtime (gitignored, created on first run)
 ## Commands (run from the repo root unless noted)
 | Purpose | Command |
 |---|---|
-| Install everything | `python scripts/setup.py` (add `--with-agent`, `--with-tabpfn` as needed) |
+| Install everything | `python scripts/setup.py` (add `--with-agent` as needed; TabPFN is installed by default) |
 | Start backend + frontend | `python scripts/dev.py` → http://localhost:5173, API http://localhost:8000/api/v1/health |
 | Frontend only with mock data | `python scripts/dev.py --mock` (or `cd frontend && npm run dev:mock`) |
 | Backend tests | `cd backend` then `.venv/bin/python -m pytest` (Windows: `.venv\Scripts\python -m pytest`) |
@@ -109,9 +108,9 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 | `frontend` `npm test` | 6 files, 26 passed |
 | `frontend` `npm run build` | Passed; Plotly large-chunk warning |
 
-## A1 session (2026-12-06)
-- **Date / author:** 2026-12-05 to 2026-12-06, Heba (area A1, branch `heba.dev`).
-- **Done:** T-013 follow-up.
+## A1 session (2026-12-08)
+- **Date / author:** 2026-12-05 to 2026-12-08, Heba (area A1, branch `heba.dev`).
+- **Done:** T-013 follow-up (PR #16, merged) and T-014 (PR #19, in review).
   - `backend/app/data/detection_eval.py` + `scripts/evaluate_detection.py` →
     `docs/detection_evaluation.md`: seeded benchmark, frozen held-out leakage set (committed in
     63a06e7 before any rule change), UCI Bank Marketing.
@@ -122,15 +121,21 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
     it; Quality shows the setup used, skips columns left out of the model (except repeated IDs) and
     counts each severity. `pytest` 574 passed, `npm test` 68 passed, ruff, lint and build clean;
     checked in the browser.
-- **Tests:** `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
+  - 2026-12-08 (T-014): warning ticks are saved in the setup; training is refused on BLOCKERs or
+    unaccepted WARNINGs; accepted warnings are in the experiment record and export. `pytest` 628
+    passed, `npm test` 74 passed, ruff, lint and build clean; checked in the browser.
+- **Tests:** T-013 (2026-12-06): `cd backend; .venv/bin/python -m pytest` (after syncing with `main`): 556 passed, 1 xfailed; `ruff check . ../scripts`
   clean. `cd frontend; npm test`: 61 passed; lint and build passed. Report generated twice with
   identical output. Browser check: Setup review step with `pii_leads.csv`; Quality page risk
   levels with `leaky_leads.csv`.
 - **Data:** UCI Bank Marketing in `data/uci-bank/` (gitignored, CC BY 4.0 verified 2026-12-05).
   The Bank Marketing tests are skipped when the file is absent (CI).
-- **Next step:** PR for T-013 after PR #15 merges; a teammate reviews the held-out set; add
-  LeadForge `opportunity_*` columns to the evaluation once T-041 downloads it; then T-014.
+- **Next step:** review and merge PR #19 (`main` with PR #18 is merged in: `pytest` 660 passed,
+  `npm test` 75 passed). A teammate reviews the held-out set; add LeadForge
+  `opportunity_*` columns to the evaluation once T-041 downloads it.
 - **Open issues:**
+  - The export's `quality_findings` is still empty, so the Export page lists accepted warnings by
+    ID. Filling it would also send those findings to the cloud LLM (AGENTS §10): ask first.
   - Single-column AUC is in-sample, so columns with about 100 distinct values can look
     "unusually strong" by chance (`phone`, `postcode` in 2 of 5 seeded datasets).
   - Bank Marketing truth labels for `month`, `day_of_week`, `campaign` are an interpretation of
@@ -236,12 +241,12 @@ jobs, and Explain and Score page integration are pending.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
   T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
-- **Date / author:** 2026-12-07, Islam (area A3, branch `islam.dev`).
-- **Done:** Addressed PR #14 (T-022) review gaps on `islam.dev` after syncing `origin/main` (`7a309e6`, including PR #13 T-016, PR #15 T-006/T-008, PR #17 T-030): (1) added strict pre-`int64`-cast binary label validation (`validate_binary_labels`) in `backend/app/ml/calibration.py` and `backend/app/ml/evaluate.py`; (2) replaced silent score clipping with `SCORE_TOLERANCE = 1e-9` range and finiteness validation (`validate_probability_scores`) across Platt/isotonic fit & calibrate, `apply_calibrator` (including `calibrator=None`), and `compute_metrics`, while keeping internal `_safe_logits` numerical clipping; (3) bound `ProbabilityCalibrator` to `run_id` (`schema_version = 1`), wired `run_id` in `backend/app/ml/train.py`, and added verified `load_calibrator` in `backend/app/ml/storage.py` (session-root path check, object type, `schema_version`, `method`, and `run_id` vs folder and `metadata.json`); (4) updated `backend/app/ml/train.py` (`_fit_and_build_run`) so uncalibrated training (`calibrate=False`) on an unpartitioned A2 `PreparedSplit` evaluates on `X_valid` without requiring an inner cal/sel partition while keeping `calibrate=True` strictly enforcing D2/D3 partitioning. Decisions D2, D3, D5 unchanged.
-- **Tests:** Backend `.venv/bin/python -m pytest`: 541 passed, 1 warning in 74.01s (all 49 `test_ml_calibration.py`, 79 A2 `test_split.py`, and 102 A4 tests passed); `.venv/bin/ruff check . ../scripts`: All checks passed; `.venv/bin/ruff format --check` on changed files: all formatted. OpenAPI export and frontend checks were not run (no API, schema, or frontend changes).
-- **Files changed:** `backend/app/ml/{calibration,evaluate,storage,train}.py`, `backend/tests/test_ml_calibration.py`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`.
-- **Next step:** Push PR #14 updates on `islam.dev`, complete review and merge, then sync with `origin/main` and begin PR-5 (T-046 Random Forest + T-047 sufficiency gate & class-imbalance handling).
-- **Open issues:** A2 T-015 (preprocessing) and 50/50 validation partition remain pending; A4 integration pending for `load_calibrator` and `calibrator.joblib`; PR-5 items (20 pos/neg per-split sufficiency gate and outer-split validation minimum of 2 per class) remain deferred to PR-5.
+- **Date / author:** 2026-12-09, Islam (area A3, branch `islam.dev`).
+- **Done:** Implemented PR-6 (`T-024` TabPFN v2 core model integration per D9, plus PR-5 task closeout after PR #18 merged at `e700c7b`: `T-047 -> COMPLETED`, `T-046 -> IN_PROGRESS` pending A2 T-015), synced with `origin/main` after PR #19 (`3740da8`, T-014), and addressed Karim's 4 review clarifications without changing the TabPFN training architecture: (1) added `tabpfn==10.3.0` to `backend/requirements.txt`, pre-installed CPU-only PyTorch in `.github/workflows/ci.yml` (A6, 1 line), and removed `--with-tabpfn` from `scripts/setup.py` (A6); (2) implemented `backend/app/ml/tabpfn_support.py` and `train_tabpfn_run` in `backend/app/ml/train.py`, pinning `ModelVersion.V2` (`Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, ungated, Prior Labs License v1.1 = Apache 2.0 + Section 10 `"Built with PriorLabs-TabPFN"` attribution), enforcing v2/CPU limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), recording honest `ClassImbalanceRecord(strategy="none_unsupported")`, `ExperimentRecord.{model_license,model_limits,skipped_models}`, and passing validated T-014 `user_overrides` into TabPFN runs; (3) updated `TrainRequest` defaults and `ModelsPage.jsx` so all 4 core models are checked by default with skip reasons and attribution, and added `THIRD_PARTY_NOTICES.md` (verbatim Prior Labs License v1.1 copy) + prominent `"Built with PriorLabs-TabPFN"` attribution in `README.md`; (4) documented in Spike notes below: the CPU-limit vs. default sufficiency-gate interaction (feasible CPU demo envelope `N <= 1,666` rows and `p >= ~12%`) verified with a real-model end-to-end default-gate smoke run (`N = 800`, 30% pos, `480/80/80/160`, all 4 models succeeded, TabPFN won `sel_pr_auc=0.9367`, wall time `181.091s`, peak RSS `567.1 MiB`), offline/empty-cache subprocess reload proof (`model.joblib` runs `predict_proba` without refit, network, or original checkpoint cache; GPU-to-CPU portability limitation documented), and the temporary unscaled one-hot preprocessing note (to revisit with A2 after `T-015`).
+- **Tests:** Backend `cd backend && .venv/bin/python -m pytest` (with local v2 weights): `672 passed, 1 skipped, 7 warnings in 247.04s` (`tests/test_ml_tabpfn.py`: `13 passed`, including T-014 gate/override-filtering, CPU-limit vs. default-gate feasibility envelope, guarded real-model smoke run, and offline empty-cache subprocess reload without refit); CI weights-free simulation (`TABPFN_MODEL_CACHE_DIR=/tmp/nonexistent-sieve-ci-cache`): `11 passed, 2 skipped` in `tests/test_ml_tabpfn.py` (no weight downloads); `ruff check . ../scripts` and changed-file `ruff format --check` (10 files) clean; `scripts/export_openapi.py` 14 paths (no diff); frontend `npm run lint`, `npm test` (11 files, 75 passed), and `npm run build` passed.
+- **Files changed:** A3: `backend/app/ml/{contracts,tabpfn_support,train}.py`, `backend/tests/{test_ml_tabpfn,test_ml_train,test_ml_compare,test_ml_eval_and_xgboost}.py`, `frontend/src/pages/Models/{ModelsPage.jsx,ModelsPage.test.jsx}`; shared schemas/docs: `backend/app/schemas/{experiment,workflow}.py`, `README.md`, `THIRD_PARTY_NOTICES.md`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`; outside A3 (A6, approved): `backend/requirements.txt`, `.github/workflows/ci.yml`, `scripts/setup.py`.
+- **Next step:** Final review approval and merge of PR #20 (`islam.dev`); after merge, sync with `origin/main` and wire A2 T-015/T-016 once Azzahraa merges preprocessing (revisiting TabPFN preprocessing with A2) and the 50/50 validation partition (or PR-7 T-037/T-038 if Islam approves).
+- **Open issues:** A2 T-015 (`preprocess.py` stub) and A2 T-016 50/50 calibration/selection partition remain pending; A4 follow-ups (non-blocking for PR #20): `TreeExplainer` for `random_forest`/`xgboost`, a SHAP plan for `tabpfn` (`TreeExplainer` does not apply), `load_calibrator`, and GPU-to-CPU portability if CUDA-trained TabPFN artifacts are ever loaded on CPU-only hosts; `T-024` priority change (`SHOULD -> MUST` per D9) marked `[ASSUMPTION: to confirm with the team]`; two pre-existing A4 files remain unformatted and untouched.
 
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
@@ -330,6 +335,39 @@ jobs, and Explain and Score page integration are pending.
   IN_PROGRESS for external integration. At the pre-submission checkpoint, no commit,
   push, branch switch, or PR creation had been performed for the A2 changes.
 
+
+## Spike notes
+
+### T-024: TabPFN v2 core model integration (2026-12-08, D9)
+- **Decision (D9):** TabPFN is a core model alongside Logistic Regression, Random Forest, and XGBoost (per Dr. Murad's review, 2026-12-08). Code explicitly pins `ModelVersion.V2` (`Prior-Labs/TabPFN-v2-clf`, `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`, 27.7 MiB, ungated, no PriorLabs login/token) so the library default (`v3.5`, non-commercial, gated login, 835.4 MiB) is never used accidentally.
+- **Versions & Python support:** `tabpfn==10.3.0` (requires Python `>=3.10`, verified on Python `3.12.3` local and `3.11` CI) with CPU-only `torch==2.15.0+cpu` (~199.8 MiB wheel vs ~3.0+ GiB Linux CUDA PyTorch; CI `.github/workflows/ci.yml` pre-installs CPU-only PyTorch before `requirements-dev.txt`).
+- **Licenses & attribution (verified 2026-12-08; Section 10 copy added 2026-12-09):**
+  - Package (`tabpfn==10.3.0`): **Apache-2.0** (`https://github.com/PriorLabs/TabPFN/blob/main/LICENSE`).
+  - Model weights (`ModelVersion.V2`): **Prior Labs License v1.1** (Apache 2.0 + Section 10 attribution: prominently display `"Built with PriorLabs-TabPFN"` in UI/docs and include a copy of the license text; allows academic and commercial use; source: `https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt`, canonical URL: `http://priorlabs.ai/tabpfn-license`).
+  - Compliance locations: prominent `"Built with PriorLabs-TabPFN"` attribution and license links appear on the Models page (`frontend/src/pages/Models/ModelsPage.jsx`), in `README.md`, in `ExperimentRecord.model_license`, in `backend/app/ml/tabpfn_support.py`, and in `THIRD_PARTY_NOTICES.md` (which includes the verbatim full text of Prior Labs License v1.1).
+  - Rejected weights: `TabPFN-3.5` (835.4 MiB) and `TabPFN-3.5-Fast` (318.7 MiB) use `TABPFN-3.5 License v1.0` (non-commercial & non-production; gated browser login / `TABPFN_TOKEN`; source: `https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/main/LICENSE`, `https://docs.priorlabs.ai/models#tabpfn-model-license`) and risk OOM on 3.4 GiB RAM.
+- **Real TabPFN v2 limits (`tabpfn.inference_config`):** `1,000` training rows on CPU (`MAX_CPU_SAMPLES`, never overridden: `ignore_pretraining_limits=False`), `10,000` training rows on GPU, `500` features (checked on both raw and one-hot encoded matrices), `10` classes (Sieve is binary = 2).
+- **CPU row-limit vs. default sufficiency-gate interaction (limitation & feasible demo envelope):**
+  - With Sieve's 60/10/10/20 split (`train` / `calibration` / `selection` / `test`) and the default T-047 sufficiency gate (`min_split_class_count = 20` positives and `20` negatives in every partition), the 10% `calibration` and `selection` splits require `0.10 * N * p >= 20` (`N >= 200 / p`) and `0.10 * N * (1 - p) >= 20` (`N >= 200 / (1 - p)`).
+  - At a ~10% positive rate (`p = 0.10`), passing the default sufficiency gate requires `N >= 2,000` rows, which yields `1,200` training rows (`> 1,000` CPU limit). Because Sieve never overrides `MAX_CPU_SAMPLES`, **TabPFN v2 is always skipped on CPU for ~10%-positive datasets under the default sufficiency gate** (LR, RF, and XGBoost still train normally; on a CUDA GPU, TabPFN v2 supports up to `10,000` train rows / `~16,666` total rows).
+  - **Feasible CPU demo configuration (under default `min_split_class_count = 20`):** total rows `N <= 1,666` (`train <= 1,000`) and positive rate `~12.01% <= p <= ~87.99%` (verified via `temporary_prepare_split` + `check_split_sufficiency(..., thresholds=get_thresholds())` + `check_tabpfn_limits(..., device="cpu")`: `N = 2,000, p = 10%` -> `1200/200/200/400` skipped on CPU; `N = 1,666, p = 12.5%` -> `999/166/167/334` with `20`/`21` cal/sel positives passes both; `N = 1,600, p = 15%` -> `960/160/160/320` with `24` cal/sel positives passes both; `N = 1,000, p = 25%` -> `600/100/100/200` with `25` cal/sel positives passes both; `N = 800, p = 30%` -> `480/80/80/160` with `24` cal/sel positives passes both).
+- **Machine measured on:** Ubuntu Linux, Python `3.12.3`, `Intel(R) Core(TM) i5-3230M @ 2.60GHz` (2C/4T, no GPU), `3.4 GiB` RAM + `4.5 GiB` swap, CPU-only single process (`device="cpu"`, `n_estimators="auto"`, `random_state=42`, `torch.manual_seed(42)`).
+- **Measured CPU latency & memory (real `ModelVersion.V2` weights):**
+  | Dataset | Split (train/cal/sel/test) | Features (raw/enc) | Train pos rate | `fit` (s) | `predict_proba` sel (s) | `predict_proba` cal (s) | Peak RSS (MiB) | Notes |
+  |---|---|---|---|---|---|---|---|---|
+  | `clean_leads.csv` (300 rows) | 180 / 30 / 30 / 60 | 7 / 23 | 32.2% | 1.174 | 33.309 | 37.994 | 517.0 | `classes_=[0, 1]`; 2-run determinism `max_diff=0.0` (exact); `joblib` round-trip 28.16 MiB in 0.428s (`reload_diff=0.0`) |
+  | `synthetic_10pct_500` (500 rows) | 300 / 50 / 50 / 100 | 5 / 11 | 10.0% | 0.773 | 40.331 | 36.935 | 606.0 | `sel_pr_auc=1.0000`, `sel_brier=0.0154` (direct run without default gate) |
+  | `synthetic_10pct_1000` (1000 rows) | 600 / 100 / 100 / 200 | 5 / 11 | 10.0% | 0.493 | 112.308 | 87.174 | 606.0 | `sel_pr_auc=0.8281`, `sel_brier=0.0336` (direct run without default gate) |
+  | `demo_30pct_800` (800 rows, **default gate passed**) | 480 / 80 / 80 / 160 (pos: 144/24/24/48, neg: 336/56/56/112) | 5 / 11 | 30.0% | 1.437 | 60.296 | included in job wall time | 567.1 | End-to-end `train_models_job` with default `get_thresholds()` (`min_split_class_count=20`, `enforce_sufficiency_gate=True`) and all 4 core models: total wall time `181.091s`; LR (`fit=0.109s`, `infer=0.007s`, `sel_pr_auc=0.9318`, `platt`), RF (`fit=1.563s`, `infer=0.085s`, `sel_pr_auc=0.9091`, `platt`), XGB (`fit=0.249s`, `infer=0.008s`, `sel_pr_auc=0.8874`, `uncalibrated`), TabPFN (`sel_pr_auc=0.9367`, `uncalibrated`, **selected winner**, `test_evaluation_count=1`) |
+- **Saved artifact reload, checkpoint-cache independence, and GPU-to-CPU portability:**
+  - Verified in a fresh Python subprocess (`test_real_tabpfn_v2_subprocess_reload_without_cache_or_network` in `backend/tests/test_ml_tabpfn.py`) with network sockets hard-blocked (`HF_HUB_OFFLINE=1`, `socket.socket` raising), `TABPFN_MODEL_CACHE_DIR` / `XDG_CACHE_HOME` / `HOME` pointing to empty directories, and the ephemeral training checkpoint file deleted prior to reload: `joblib.load("model.joblib")` (`27.77 MiB`, `load=10.52s`) followed by `predict_proba` (`2.46s` on 4 rows) **without refit** succeeded (`exit=0`, `orig_model_path_exists=False`, `max_abs_diff=0.0` vs. in-process).
+  - **Original checkpoint cache is NOT required at inference/scoring time** because standard `joblib.dump` serializes the full fitted `TabPFNClassifier` including embedded PyTorch weights and in-context executor state into `model.joblib`.
+  - **GPU-to-CPU portability limitation:** Because Sieve persists every model via standard `joblib.dump` (`schema_version = 1`), PyTorch tensors inside `model.joblib` retain their training device. A `TabPFNClassifier` artifact trained on a **CUDA GPU** cannot be directly unpickled with `joblib.load` on a **CPU-only** machine (PyTorch raises `RuntimeError: Attempting to deserialize object on a CUDA device...`). CPU-to-CPU loading is verified; GPU-to-CPU portability would require moving tensors to CPU before saving or adopting `tabpfn`'s `.tabpfn_fit` (`save_fit_state`/`load_from_fit_state`, which moves tensors to CPU but omits base weights and therefore requires the checkpoint cache at load time) in a future schema revision.
+- **Temporary preprocessing choice (to revisit with A2 after T-015):**
+  - Passing `tabpfn` through the shared unscaled median-imputation + constant-imputation + one-hot encoding pipeline (`temporary_build_preprocessor("tabpfn", ...)` in `backend/app/ml/contracts.py`) is a **temporary methodological choice** to keep all four core models behind one uniform `schema_version = 1` contract until A2 merges `T-015` (`backend/app/data/preprocess.py`).
+  - Because TabPFN v2 natively handles missing values and categorical columns—and one-hot expansion can inflate feature counts toward the 500-feature cap—TabPFN-specific preprocessing should be revisited jointly with A2 once `T-015` lands.
+- **CPU vs GPU & imbalance honesty:** A GPU is strongly recommended for faster inference (on this 2012 dual-core CPU, predicting 100 rows against 600 training rows takes ~1.5–2 min per call because TabPFN evaluates in-context attention at predict time). `TabPFNClassifier` has no `class_weight` parameter; `ExperimentRecord.class_imbalance` records `strategy="none_unsupported"` with a warning note, and shared post-hoc calibration runs on the held-out calibration split.
+- **Skip behavior & weights-free CI:** Whenever `tabpfn` is not installed, local v2 weights are not cached (`~/.cache/tabpfn/tabpfn-v2-classifier-finetuned-zk73skhh.ckpt` or `TABPFN_MODEL_CACHE_DIR`), dataset dimensions exceed v2/CPU limits (>1,000 train rows on CPU, >10,000 on GPU, >500 raw or encoded features, >10 classes), or an OOM/runtime error occurs, TabPFN is skipped cleanly with a clear user-safe reason recorded in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while all other core models still train. CI never downloads weights and skips the guarded real-model tests when weights are absent.
 
 ## Open questions
 - `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.

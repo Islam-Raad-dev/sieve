@@ -1,11 +1,11 @@
 # Sieve
 
 Lead-conversion intelligence for non-technical startup sales teams. Upload a CSV of past
-leads, check data quality and leakage, compare Logistic Regression, XGBoost, and (optionally)
+leads, check data quality and leakage, compare Logistic Regression, Random Forest, XGBoost, and
 TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
 classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
-> **Implementation status (2026-12-08):** Upload, setup, data quality, model training and
+> **Implementation status (2026-12-10):** Upload, setup, data quality, model training and
 > comparison, dashboard, and export are available on `main`. The complete product is still in
 > progress; see [TASKS.md](TASKS.md) for authoritative task status.
 
@@ -13,13 +13,14 @@ classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
 - **Available on `main`:** CSV upload and inspection; session management; prediction setup,
   including target, positive label, confirmed features, primary metric, K, and optional split
-  columns; data-quality, leakage, and personal-data findings; Logistic Regression and XGBoost
-  training with baselines; validation-based model comparison and single-touch holdout evaluation
-  with calibration reporting; dashboard and local report export.
+  columns; data-quality, leakage, and personal-data findings; warning acknowledgement; Logistic
+  Regression, Random Forest, XGBoost, and TabPFN training with baselines; validation-based model
+  comparison and single-touch holdout evaluation with calibration reporting; dashboard and local
+  report export.
 - **Still in progress:** Training still uses a temporary preprocessing/splitting adapter while
-  A2 integration is completed. EDA, warning acknowledgement, agent-backed
-  chat, and the user-facing Explain and Score workflows are incomplete. Local Logistic Regression
-  scoring and SHAP services exist, but their API/UI integration and XGBoost support remain pending.
+  A2 integration is completed. EDA, agent-backed chat, and the user-facing Explain and Score
+  workflows are incomplete. Local Logistic Regression scoring and SHAP services exist, but their
+  API/UI integration and XGBoost support remain pending.
 - **Mock mode:** The frontend can demonstrate the workflow using sample fixtures. Model metrics,
   rankings, and other fixture values are examples only—not results from a user's uploaded data.
 
@@ -32,8 +33,9 @@ classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 ```bash
 python scripts/setup.py
 ```
-Creates `backend/.venv` and installs backend and frontend dependencies. Optional extras:
-`--with-agent` (LangGraph + Ollama client), `--with-tabpfn` (large download).
+Creates `backend/.venv` and installs backend and frontend dependencies (including TabPFN with
+CPU-only PyTorch on Linux machines without an NVIDIA GPU). Optional extra:
+`--with-agent` (LangGraph + Ollama client).
 
 Configuration: copy the backend part of [.env.example](.env.example) to `backend/.env`. The app
 works without any Ollama Cloud key; chat then shows "LLM unavailable".
@@ -96,3 +98,15 @@ Repository administrators should configure **Settings → Rules → Rulesets** (
 4. Require branches to be up to date before merging.
 5. Prevent force pushes and direct deletion of `main`.
 6. Add the repository owner or an approved maintainer as fallback `CODEOWNERS` until area owners confirm GitHub usernames.
+
+## Attribution and Third-Party Licenses
+
+**Built with PriorLabs-TabPFN**
+
+- TabPFN Python package (`tabpfn==10.3.0`): licensed under **Apache-2.0**
+  (https://github.com/PriorLabs/TabPFN/blob/main/LICENSE).
+- TabPFN v2 classifier model weights (`Prior-Labs/TabPFN-v2-clf`, `ModelVersion.V2`): licensed
+  under **Prior Labs License v1.1** (Apache 2.0 + Section 10 attribution;
+  https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt).
+- A verbatim copy of Prior Labs License v1.1 and third-party notices is provided in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

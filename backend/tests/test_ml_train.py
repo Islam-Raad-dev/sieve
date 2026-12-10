@@ -370,9 +370,16 @@ def test_run_id_path_traversal_rejected(bad_run_id: str):
 
 
 # --- API & job manager integration tests ---------------------------------------------
+# Small per-split minimums for existing 300-row clean_leads.csv integration tests;
+# default 20-per-part enforcement is tested directly in test_ml_rf_and_sufficiency.py.
+_SMALL_FIXTURE_THRESHOLDS = get_thresholds().model_copy(
+    update={"min_split_class_count": 2, "min_split_groups": 2}
+)
+
+
 @pytest.fixture
 def client(settings):
-    with TestClient(create_app(settings, get_thresholds())) as test_client:
+    with TestClient(create_app(settings, _SMALL_FIXTURE_THRESHOLDS)) as test_client:
         yield test_client
 
 
@@ -444,12 +451,14 @@ def test_train_rejects_empty_model_list(client, configured_session):
 
 
 def test_train_endpoint_job_artifacts_reload_and_determinism(
-    client, configured_session, fixture_bytes
+    client, configured_session, fixture_bytes, monkeypatch
 ):
     state = client.app.state.sieve
 
-    # Default TrainRequest has models=["logistic_regression", "xgboost"], seed=42
-    res1 = client.post(f"/api/v1/sessions/{configured_session}/train", json={})
+    res1 = client.post(
+        f"/api/v1/sessions/{configured_session}/train",
+        json={"models": ["logistic_regression", "xgboost"], "seed": 42},
+    )
     assert res1.status_code == 202, res1.text
     job1_id = res1.json()["job_id"]
     assert res1.json()["kind"] == TRAIN_JOB_KIND
@@ -496,7 +505,8 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert record.dataset.sha256 == expected_sha
     assert record.dataset.rows == 300
     assert record.dataset.columns == 11
-    assert record.user_overrides == ["WARN_TEST_OVERRIDE"]
+    # "WARN_TEST_OVERRIDE" is not a real finding, so it is not recorded (T-014).
+    assert record.user_overrides == []
     assert record.primary_metric == "precision_at_k"
     assert record.calibration is not None
     assert record.score_type == record.calibration.score_type
@@ -543,7 +553,11 @@ def test_train_endpoint_job_artifacts_reload_and_determinism(
     assert scores.shape == (10,)
     assert np.all((scores >= 0.0) & (scores <= 1.0))
 
-    # Run a second job with the same seed and verify deterministic results
+    # Run a second job with the same seed and verify deterministic results + TabPFN skip path
+    monkeypatch.setattr(
+        "app.ml.train.tabpfn_status",
+        lambda: (False, "TabPFN v2 weights are not cached locally."),
+    )
     res2 = client.post(
         f"/api/v1/sessions/{configured_session}/train",
         json={"models": ["logistic_regression", "tabpfn"], "seed": 42},
@@ -617,7 +631,7 @@ def test_numeric_only_and_categorical_only_features(feature_subset: list[str]):
 def test_tool_registry_dispatches_train_models_and_rejects_invalid_input(
     store, jobs, settings, fixture_bytes
 ):
-    ctx = ToolContext(store, jobs, get_thresholds(), settings)
+    ctx = ToolContext(store, jobs, _SMALL_FIXTURE_THRESHOLDS, settings)
     registry = build_registry()
     meta = store.create(fixture_bytes("clean_leads.csv"))
 

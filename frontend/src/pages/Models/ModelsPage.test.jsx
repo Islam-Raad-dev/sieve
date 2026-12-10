@@ -337,7 +337,7 @@ describe('ModelsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Train models' }));
 
     expect(api.train).toHaveBeenCalledWith(SESSION, {
-      models: ['logistic_regression', 'xgboost'],
+      models: ['logistic_regression', 'random_forest', 'xgboost', 'tabpfn'],
     });
     await waitFor(() => {
       expect(api.getModels).toHaveBeenCalledTimes(2);
@@ -434,5 +434,49 @@ describe('ModelsPage', () => {
     const { container } = renderPage();
     expect(await screen.findByText(xssPayload)).toBeInTheDocument();
     expect(container.querySelector('script')).toBeNull();
+  });
+
+  it('checks all four core models by default (incl. TabPFN), shows attribution, and places PR-AUC next to Precision@K', async () => {
+    api.getModels.mockResolvedValueOnce(comparisonWithTest);
+    api.train.mockResolvedValueOnce({
+      job_id: 'dddddddddddddddddddddddddddddddd',
+      session_id: SESSION,
+      kind: 'train',
+      status: 'SUCCEEDED',
+      progress: 1.0,
+      message: 'Done',
+    });
+    api.getModels.mockResolvedValueOnce(comparisonWithTest);
+
+    renderPage();
+    await screen.findByText('Holdout test evaluation (touched once)');
+
+    const rfCheckbox = screen.getByLabelText('Random Forest');
+    const tabpfnCheckbox = screen.getByLabelText('TabPFN');
+    expect(screen.getByLabelText('Logistic Regression')).toBeChecked();
+    expect(rfCheckbox).toBeChecked();
+    expect(screen.getByLabelText('XGBoost')).toBeChecked();
+    expect(tabpfnCheckbox).toBeChecked();
+
+    // Required Prior Labs License v1.1 Section 10 attribution on the Models page
+    expect(screen.getByText(/Built with PriorLabs-TabPFN/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Prior Labs License v1.1' })).toHaveAttribute(
+      'href',
+      'https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt',
+    );
+
+    // Verify PR-AUC is placed directly next to Precision@K in comparison tables
+    const headers = screen.getAllByRole('columnheader').map((el) => el.textContent);
+    const prAucIdx = headers.indexOf('PR-AUC');
+    expect(prAucIdx).toBeGreaterThan(-1);
+    expect(headers[prAucIdx + 1]).toBe('Precision@20');
+
+    await userEvent.click(tabpfnCheckbox);
+    expect(tabpfnCheckbox).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Train models' }));
+
+    expect(api.train).toHaveBeenCalledWith(SESSION, {
+      models: ['logistic_regression', 'random_forest', 'xgboost'],
+    });
   });
 });

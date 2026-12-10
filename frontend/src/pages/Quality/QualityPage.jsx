@@ -5,7 +5,7 @@ import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { FindingList } from '../../components/FindingList.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
-import { ApiStates } from '../../components/StateViews.jsx';
+import { ApiStates, ErrorState } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
 /**
@@ -29,6 +29,36 @@ export function countText(findings) {
     .filter(([n]) => n)
     .map(([n, label]) => `${n} ${label}${n === 1 ? '' : 's'}`);
   return parts.join(', ') || 'No findings';
+}
+
+/** PUT /config body: the saved setup with other accepted warnings. Exported for tests. */
+export function withAcknowledged(config, acknowledged) {
+  const body = { ...config, acknowledged_warnings: acknowledged };
+  // Set by the server; the request does not accept them.
+  delete body.session_id;
+  delete body.updated_at;
+  return body;
+}
+
+/** Heading and text of the summary box. */
+function summaryText({ canContinue, warnings, accepted, hasSetup }) {
+  if (!canContinue) {
+    return [
+      'Action required',
+      'This dataset cannot be used until the blockers below are fixed. Blockers cannot be accepted.',
+    ];
+  }
+  if (!warnings) return ['Ready to continue', 'There are no warnings to review.'];
+  if (!hasSetup) {
+    return ['Review before continuing', 'Save your setup in Step 2 before accepting the warnings.'];
+  }
+  if (accepted === warnings) {
+    return ['Ready to continue', 'You accepted every warning.'];
+  }
+  return [
+    'Review before continuing',
+    `${accepted} of ${warnings} warnings accepted. Accept every warning, or change your setup, before training.`,
+  ];
 }
 
 /** Which setup the checks used. Dataset and user text is shown as plain text. */
@@ -66,16 +96,40 @@ function QualityReport({ sessionId }) {
   }, [sessionId]);
   function recheck() {
     setCheckedAgain(true);
+    setSave({ busy: false, error: null, acknowledged: null });
     session.reload();
     result.reload();
   }
-  const [ack, setAck] = useState([]);
-  const toggle = (id) => setAck((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+  // `acknowledged` is null until the user changes a tick; the saved setup is used until then.
+  const [save, setSave] = useState({ busy: false, error: null, acknowledged: null });
+  const config = session.data?.config ?? null;
+
+  async function saveAcknowledged(next) {
+    const before = save.acknowledged;
+    setSave({ busy: true, error: null, acknowledged: next });
+    try {
+      await api.putConfig(sessionId, withAcknowledged(config, next));
+      setSave({ busy: false, error: null, acknowledged: next });
+    } catch (error) {
+      setSave({ busy: false, error, acknowledged: before });
+    }
+  }
+
   return (
     <ApiStates result={{ ...result, loading: result.loading || session.loading }}>
       {(report) => {
-        const findings = shownFindings(report.findings, session.data?.config);
-        const hasWarnings = findings.some((f) => f.severity === 'WARNING');
+        const findings = shownFindings(report.findings, config);
+        const warnings = findings.filter((f) => f.severity === 'WARNING').map((f) => f.id);
+        const saved = save.acknowledged ?? config?.acknowledged_warnings ?? [];
+        const ack = warnings.filter((id) => saved.includes(id));
+        const toggle = (id) =>
+          saveAcknowledged(ack.includes(id) ? ack.filter((x) => x !== id) : [...ack, id]);
+        const [heading, text] = summaryText({
+          canContinue: report.can_continue,
+          warnings: warnings.length,
+          accepted: ack.length,
+          hasSetup: Boolean(config),
+        });
         return (
           <>
             <div className={`quality-summary ${report.can_continue ? 'is-ready' : 'is-blocked'}`}>
@@ -83,20 +137,8 @@ function QualityReport({ sessionId }) {
                 {report.can_continue ? '✓' : '!'}
               </span>
               <div>
-                <strong>
-                  {!report.can_continue
-                    ? 'Action required'
-                    : hasWarnings
-                      ? 'Review before continuing'
-                      : 'Ready to continue'}
-                </strong>
-                <p>
-                  {!report.can_continue
-                    ? 'This dataset cannot be used until the blockers below are fixed.'
-                    : hasWarnings
-                      ? 'You can continue after reviewing and acknowledging the warnings.'
-                      : 'There are no warnings to review.'}
-                </p>
+                <strong>{heading}</strong>
+                <p>{text}</p>
               </div>
               <span className="quality-count">{countText(findings)}</span>
             </div>
@@ -109,7 +151,13 @@ function QualityReport({ sessionId }) {
                 <span role="status">Checked again at {checkedAt.toLocaleTimeString()}.</span>
               ) : null}
             </p>
-            <FindingList findings={findings} acknowledged={ack} onToggleAcknowledge={toggle} />
+            {save.error ? <ErrorState error={save.error} /> : null}
+            <FindingList
+              findings={findings}
+              acknowledged={ack}
+              onToggleAcknowledge={config ? toggle : undefined}
+              busy={save.busy}
+            />
           </>
         );
       }}

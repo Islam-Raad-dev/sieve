@@ -1,27 +1,32 @@
-"""Model training (A3, T-019, T-020, T-021, T-022).
+"""Model training (A3, T-019, T-020, T-021, T-022, T-024, T-046, T-047).
 
-Implements Logistic Regression, XGBoost, random-ranking and prior-rate baselines,
-shared probability calibration (Platt/isotonic fitted on the calibration split),
-selection-set-only model selection, single-touch test-set evaluation, per-run
-ExperimentRecord + atomic run-folder persistence, and background training job execution.
-TODO(T-024): TabPFN (optional; skipped with reason when unavailable).
+Implements Logistic Regression, Random Forest, XGBoost, TabPFN v2 (core model, skipped
+with a clear reason when weights/limits/hardware prevent execution), random-ranking and
+prior-rate baselines, shared probability calibration (Platt/isotonic fitted on the
+calibration split), selection-set-only model selection, single-touch test-set evaluation,
+per-run ExperimentRecord + atomic run-folder persistence, and background training job
+execution.
 """
 
 from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import logging
 import platform
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import ValidationError
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 
-from app.config.thresholds import get_thresholds
+from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
@@ -31,6 +36,7 @@ from app.ml.calibration import (
     ProbabilityCalibrator,
     apply_calibrator,
     fit_and_select_calibrator,
+    validate_binary_labels,
 )
 from app.ml.contracts import (
     PreparedSplit,
@@ -57,8 +63,23 @@ from app.ml.storage import (
     save_evaluation_record,
     save_run_artifacts,
 )
-from app.ml.tabpfn_support import tabpfn_status
-from app.schemas.experiment import DatasetFingerprint, ExperimentRecord, FeatureDecision
+from app.ml.sufficiency import calibration_size_warning, check_split_sufficiency
+from app.ml.tabpfn_support import (
+    TABPFN_LICENSE_NOTE,
+    TABPFN_MODEL_VERSION,
+    TabPFNSkippedError,
+    check_tabpfn_limits,
+    create_tabpfn_v2_classifier,
+    resolve_tabpfn_device,
+    tabpfn_limits_metadata,
+    tabpfn_status,
+)
+from app.schemas.experiment import (
+    ClassImbalanceRecord,
+    DatasetFingerprint,
+    ExperimentRecord,
+    FeatureDecision,
+)
 from app.schemas.workflow import (
     CalibrationMethod,
     CalibrationReport,
@@ -66,11 +87,50 @@ from app.schemas.workflow import (
     SessionConfigResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 TRAIN_JOB_KIND = "train"
 LR_MODEL_VERSION = "1.0"
+RF_MODEL_VERSION = "1.0"
 XGB_MODEL_VERSION = "1.0"
 SELECTION_BASIS = "validation_selection"
-_TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost")
+_TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost", "tabpfn", "torch")
+TABPFN_IMBALANCE_NOTE = (
+    "TabPFN v2 does not support class_weight; class imbalance was not reweighted during "
+    "fitting (calibration is applied on the held-out calibration split)."
+)
+TABPFN_DETERMINISM_NOTE = (
+    "TabPFN v2 is seeded with random_state and torch.manual_seed; minor floating-point "
+    "differences may occur across hardware or PyTorch backends."
+)
+
+# Single source for conservative default hyperparameters per model (seed added per run).
+DEFAULT_LR_HYPERPARAMETERS: dict[str, Any] = {
+    "C": 1.0,
+    "max_iter": 1000,
+    "solver": "lbfgs",
+    "class_weight": "balanced",
+}
+DEFAULT_RF_HYPERPARAMETERS: dict[str, Any] = {
+    "n_estimators": 200,
+    "max_depth": 10,
+    "min_samples_leaf": 5,
+    "max_features": "sqrt",
+    "class_weight": "balanced",
+    "n_jobs": 1,
+}
+DEFAULT_XGB_HYPERPARAMETERS: dict[str, Any] = {
+    "n_estimators": 100,
+    "max_depth": 4,
+    "learning_rate": 0.1,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_lambda": 1.0,
+    "objective": "binary:logistic",
+    "eval_metric": "logloss",
+    "tree_method": "hist",
+    "n_jobs": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -102,6 +162,67 @@ def _append_unique(target: list[str], items: list[str]) -> None:
             target.append(item)
 
 
+def compute_class_imbalance(
+    y_train: Any,
+    model_name: ModelName,
+) -> tuple[ClassImbalanceRecord, dict[str, Any]]:
+    """Compute class-imbalance weights strictly from `y_train` without resampling (D6, T-047)."""
+    try:
+        y = validate_binary_labels(y_train)
+    except ValueError as exc:
+        raise ValidationFailed("The training split must contain valid binary labels.") from exc
+    n_neg = int(np.sum(y == 0))
+    n_pos = int(np.sum(y == 1))
+    if n_neg <= 0 or n_pos <= 0:
+        raise ValidationFailed(
+            "The training split must contain both positive and negative examples."
+        )
+    n_total = n_neg + n_pos
+    positive_rate = float(n_pos / n_total)
+    counts = {"0": n_neg, "1": n_pos}
+
+    if model_name in ("logistic_regression", "random_forest"):
+        weight_0 = float(n_total / (2.0 * n_neg))
+        weight_1 = float(n_total / (2.0 * n_pos))
+        record = ClassImbalanceRecord(
+            strategy="class_weight_balanced",
+            computed_on="train",
+            train_class_counts=counts,
+            train_positive_rate=positive_rate,
+            class_weight="balanced",
+            effective_weights={"0": weight_0, "1": weight_1},
+            scale_pos_weight=None,
+        )
+        return record, {"class_weight": "balanced"}
+
+    if model_name == "xgboost":
+        scale_pos_weight = float(n_neg / n_pos)
+        record = ClassImbalanceRecord(
+            strategy="scale_pos_weight",
+            computed_on="train",
+            train_class_counts=counts,
+            train_positive_rate=positive_rate,
+            class_weight=None,
+            effective_weights={"0": 1.0, "1": scale_pos_weight},
+            scale_pos_weight=scale_pos_weight,
+        )
+        return record, {"scale_pos_weight": scale_pos_weight}
+
+    if model_name == "tabpfn":
+        record = ClassImbalanceRecord(
+            strategy="none_unsupported",
+            computed_on="train",
+            train_class_counts=counts,
+            train_positive_rate=positive_rate,
+            class_weight=None,
+            effective_weights={},
+            scale_pos_weight=None,
+        )
+        return record, {}
+
+    raise ValidationFailed(f"Unsupported model for class-imbalance weighting: {model_name}.")
+
+
 def _fit_and_build_run(
     *,
     model_name: ModelName,
@@ -114,11 +235,15 @@ def _fit_and_build_run(
     prediction_moment: str,
     primary_metric: str,
     k: int | None,
+    class_imbalance: ClassImbalanceRecord | None = None,
     user_overrides: list[str] | None = None,
     extra_warnings: list[str] | None = None,
     run_id: str | None = None,
     calibrate: bool = False,
     isotonic_min_rows: int = 1000,
+    model_license: str | None = None,
+    model_limits: dict[str, Any] | None = None,
+    pre_fit_check: Callable[[Any, Any], None] | None = None,
 ) -> TrainedRun:
     """Fit preprocessing + model on train only, calibrate on cal only, evaluate on selection only.
 
@@ -157,6 +282,8 @@ def _fit_and_build_run(
     )
     if len(feature_names_out) != X_train_t.shape[1]:
         raise RuntimeError("Transformed feature count does not match extracted feature names.")
+    if pre_fit_check is not None:
+        pre_fit_check(X_train_t, split.y_train)
 
     train_start = time.perf_counter()
     model.fit(X_train_t, split.y_train)
@@ -201,9 +328,9 @@ def _fit_and_build_run(
         if cal_outcome.limitation_note:
             cal_warnings.append(cal_outcome.limitation_note)
         if calibrator is not None:
-            infer_start = time.perf_counter()
-            apply_calibrator(model.predict_proba(X_eval_t)[:, -1], calibrator)
-            inference_time_s = max(0.0, time.perf_counter() - infer_start)
+            cal_infer_start = time.perf_counter()
+            apply_calibrator(raw_eval_scores, calibrator)
+            inference_time_s += max(0.0, time.perf_counter() - cal_infer_start)
 
     validation_metrics = compute_metrics(eval_y, eval_scores, k=k)
 
@@ -244,6 +371,7 @@ def _fit_and_build_run(
         split_strategy=split.split_strategy,
         seed=split.seed,
         split_class_balance=split.split_class_balance,
+        class_imbalance=class_imbalance,
         preprocessing_config=dict(preprocessor.config),
         model_name=model_name,
         model_version=model_version,
@@ -261,6 +389,8 @@ def _fit_and_build_run(
         warnings=all_warnings,
         user_overrides=list(user_overrides or []),
         library_versions=collect_library_versions(),
+        model_license=model_license,
+        model_limits=model_limits,
     )
     return TrainedRun(
         run_id=resolved_run_id,
@@ -287,10 +417,12 @@ def train_logistic_regression_run(
     isotonic_min_rows: int = 1000,
 ) -> TrainedRun:
     """Fit preprocessing + Logistic Regression on train only and evaluate on selection split."""
+    class_imbalance, imbalance_params = compute_class_imbalance(
+        prepared.y_train, "logistic_regression"
+    )
     hyperparameters: dict[str, Any] = {
-        "C": 1.0,
-        "max_iter": 1000,
-        "solver": "lbfgs",
+        **DEFAULT_LR_HYPERPARAMETERS,
+        **imbalance_params,
         "random_state": prepared.seed,
     }
     return _fit_and_build_run(
@@ -304,6 +436,48 @@ def train_logistic_regression_run(
         prediction_moment=prediction_moment,
         primary_metric=primary_metric,
         k=k,
+        class_imbalance=class_imbalance,
+        user_overrides=user_overrides,
+        extra_warnings=extra_warnings,
+        run_id=run_id,
+        calibrate=calibrate,
+        isotonic_min_rows=isotonic_min_rows,
+    )
+
+
+def train_random_forest_run(
+    prepared: PreparedSplit,
+    preprocessor: PreprocessorBundle,
+    *,
+    dataset: DatasetFingerprint,
+    prediction_moment: str,
+    primary_metric: str,
+    k: int | None,
+    user_overrides: list[str] | None = None,
+    extra_warnings: list[str] | None = None,
+    run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
+) -> TrainedRun:
+    """Fit per-model unscaled preprocessing + deterministic Random Forest on train only (T-046)."""
+    class_imbalance, imbalance_params = compute_class_imbalance(prepared.y_train, "random_forest")
+    hyperparameters: dict[str, Any] = {
+        **DEFAULT_RF_HYPERPARAMETERS,
+        **imbalance_params,
+        "random_state": prepared.seed,
+    }
+    return _fit_and_build_run(
+        model_name="random_forest",
+        model_version=RF_MODEL_VERSION,
+        model=RandomForestClassifier(**hyperparameters),
+        hyperparameters=hyperparameters,
+        prepared=prepared,
+        preprocessor=preprocessor,
+        dataset=dataset,
+        prediction_moment=prediction_moment,
+        primary_metric=primary_metric,
+        k=k,
+        class_imbalance=class_imbalance,
         user_overrides=user_overrides,
         extra_warnings=extra_warnings,
         run_id=run_id,
@@ -329,17 +503,10 @@ def train_xgboost_run(
     """Fit per-model preprocessing + deterministic XGBoost on train only (T-020)."""
     from xgboost import XGBClassifier
 
+    class_imbalance, imbalance_params = compute_class_imbalance(prepared.y_train, "xgboost")
     hyperparameters: dict[str, Any] = {
-        "n_estimators": 100,
-        "max_depth": 4,
-        "learning_rate": 0.1,
-        "subsample": 0.8,
-        "colsample_bytree": 0.8,
-        "reg_lambda": 1.0,
-        "objective": "binary:logistic",
-        "eval_metric": "logloss",
-        "tree_method": "hist",
-        "n_jobs": 1,
+        **DEFAULT_XGB_HYPERPARAMETERS,
+        **imbalance_params,
         "random_state": prepared.seed,
     }
     return _fit_and_build_run(
@@ -353,12 +520,113 @@ def train_xgboost_run(
         prediction_moment=prediction_moment,
         primary_metric=primary_metric,
         k=k,
+        class_imbalance=class_imbalance,
         user_overrides=user_overrides,
         extra_warnings=extra_warnings,
         run_id=run_id,
         calibrate=calibrate,
         isotonic_min_rows=isotonic_min_rows,
     )
+
+
+def train_tabpfn_run(
+    prepared: PreparedSplit,
+    preprocessor: PreprocessorBundle,
+    *,
+    dataset: DatasetFingerprint,
+    prediction_moment: str,
+    primary_metric: str,
+    k: int | None,
+    user_overrides: list[str] | None = None,
+    extra_warnings: list[str] | None = None,
+    run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
+    model_factory: Callable[..., tuple[Any, dict[str, Any]]] | None = None,
+    device: str | None = None,
+) -> TrainedRun:
+    """Fit per-model unscaled preprocessing + TabPFN v2 on train only (T-024, D9).
+
+    Raises `TabPFNSkippedError` with a user-safe reason whenever TabPFN is unavailable,
+    weights are missing locally, dataset dimensions exceed v2/CPU limits, or execution
+    fails due to resource/runtime constraints.
+    """
+    class_imbalance, _ = compute_class_imbalance(prepared.y_train, "tabpfn")
+    resolved_device = (
+        device if device is not None else ("cpu" if model_factory is not None else None)
+    )
+    if model_factory is None:
+        available, reason = tabpfn_status()
+        if not available:
+            raise TabPFNSkippedError(reason or "TabPFN v2 is not available.")
+    if resolved_device is None:
+        resolved_device = resolve_tabpfn_device()
+
+    raw_limit_reason = check_tabpfn_limits(
+        n_train_rows=len(prepared.y_train),
+        n_features=len(prepared.input_columns),
+        n_classes=len(np.unique(prepared.y_train)),
+        device=resolved_device,
+    )
+    if raw_limit_reason is not None:
+        raise TabPFNSkippedError(raw_limit_reason)
+
+    factory = model_factory or create_tabpfn_v2_classifier
+    model, hyperparameters = factory(seed=prepared.seed, device=resolved_device)
+
+    def _check_encoded_limits(X_train_t: Any, y_train: Any) -> None:
+        encoded_limit_reason = check_tabpfn_limits(
+            n_train_rows=len(y_train),
+            n_features=int(X_train_t.shape[1]),
+            n_classes=len(np.unique(y_train)),
+            device=resolved_device,
+        )
+        if encoded_limit_reason is not None:
+            raise TabPFNSkippedError(encoded_limit_reason)
+
+    tabpfn_warnings = [*(extra_warnings or []), TABPFN_IMBALANCE_NOTE, TABPFN_DETERMINISM_NOTE]
+    try:
+        return _fit_and_build_run(
+            model_name="tabpfn",
+            model_version=TABPFN_MODEL_VERSION,
+            model=model,
+            hyperparameters=hyperparameters,
+            prepared=prepared,
+            preprocessor=preprocessor,
+            dataset=dataset,
+            prediction_moment=prediction_moment,
+            primary_metric=primary_metric,
+            k=k,
+            class_imbalance=class_imbalance,
+            user_overrides=user_overrides,
+            extra_warnings=tabpfn_warnings,
+            run_id=run_id,
+            calibrate=calibrate,
+            isotonic_min_rows=isotonic_min_rows,
+            model_license=TABPFN_LICENSE_NOTE,
+            model_limits=tabpfn_limits_metadata(device=resolved_device),
+            pre_fit_check=_check_encoded_limits,
+        )
+    except (TabPFNSkippedError, ValidationFailed, AssertionError):
+        raise
+    except MemoryError as exc:
+        logger.warning("TabPFN v2 skipped due to memory limit: %s", type(exc).__name__)
+        raise TabPFNSkippedError(
+            "TabPFN v2 skipped: insufficient memory on this machine to complete training."
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - isolate runtime/torch failures without crashing job
+        logger.warning("TabPFN v2 skipped due to runtime error: %s", type(exc).__name__)
+        raise TabPFNSkippedError(
+            "TabPFN v2 skipped: the model could not complete training or inference in this "
+            "environment."
+        ) from exc
+
+
+_MODEL_TRAINERS: dict[ModelName, Callable[..., TrainedRun]] = {
+    "logistic_regression": train_logistic_regression_run,
+    "random_forest": train_random_forest_run,
+    "xgboost": train_xgboost_run,
+}
 
 
 def _resolve_store(params: dict[str, Any], store: SessionStore | None) -> SessionStore:
@@ -393,10 +661,15 @@ def train_models_job(
     split_builder: SplitBuilder = temporary_prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
     isotonic_min_rows: int | None = None,
+    thresholds: Thresholds | None = None,
+    enforce_sufficiency_gate: bool | None = None,
+    tabpfn_factory: Callable[..., tuple[Any, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared split and seed, fits calibrators strictly on the
+    Trains requested models on one shared split and seed, enforces per-split data
+    sufficiency in all runtime paths (and whenever `thresholds` or
+    `enforce_sufficiency_gate=True` is provided), fits calibrators strictly on the
     calibration split, selects the winner strictly on selection-set primary_metric, and
     evaluates the test set once for the winning model only.
     """
@@ -406,10 +679,16 @@ def train_models_job(
     if not raw_models:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
     seed = int(params.get("seed", 42))
+    resolved_thresholds = thresholds if thresholds is not None else get_thresholds()
     resolved_isotonic_min_rows = (
-        get_thresholds().calibration_isotonic_min_rows
+        resolved_thresholds.calibration_isotonic_min_rows
         if isotonic_min_rows is None
         else int(isotonic_min_rows)
+    )
+    should_enforce_gate = (
+        enforce_sufficiency_gate
+        if enforce_sufficiency_gate is not None
+        else (thresholds is not None)
     )
 
     progress(0.05, "Loading session config and dataset")
@@ -421,6 +700,9 @@ def train_models_job(
         rows=int(df.shape[0]),
         columns=int(df.shape[1]),
     )
+
+    # The WARNINGs accepted when training was requested (FR-007, T-014).
+    user_overrides = list(params.get("user_overrides", config.acknowledged_warnings))
 
     progress(0.15, "Preparing shared split (train / calibration / selection / test)")
     raw_prepared = split_builder(
@@ -448,7 +730,21 @@ def train_models_job(
         valid_groups=valid_groups,
         valid_times=valid_times,
     )
-    assert prepared.y_sel is not None
+    assert prepared.y_cal is not None and prepared.y_sel is not None
+
+    sufficiency_warnings: list[str] = []
+    if should_enforce_gate:
+        progress(0.2, "Checking per-split training-data sufficiency")
+        sufficiency = check_split_sufficiency(
+            prepared,
+            thresholds=resolved_thresholds,
+            group_values=(df[config.group_column] if config.group_column is not None else None),
+        )
+        sufficiency_warnings = list(sufficiency.warnings)
+    else:
+        cal_warn = calibration_size_warning(len(prepared.y_cal), thresholds=resolved_thresholds)
+        if cal_warn is not None:
+            sufficiency_warnings.append(cal_warn)
 
     progress(0.25, "Evaluating random-ranking and prior-rate baselines on selection split")
     baselines = evaluate_baselines(prepared.y_train, prepared.y_sel, seed=seed, k=config.k)
@@ -456,20 +752,17 @@ def train_models_job(
     trained_runs: dict[str, TrainedRun] = {}
     run_ids: list[str] = []
     model_summaries: list[dict[str, Any]] = []
+    skipped_models: dict[str, str] = {}
     total_models = len(raw_models)
 
     for idx, model_name in enumerate(raw_models, start=1):
         step_progress = 0.3 + 0.45 * (idx / total_models)
-        if model_name in ("logistic_regression", "xgboost"):
+        if model_name in _MODEL_TRAINERS:
             progress(step_progress - 0.1, f"Training and calibrating {model_name}")
             preprocessor = preprocessor_builder(
                 model_name, prepared.numeric_columns, prepared.categorical_columns
             )
-            trainer = (
-                train_logistic_regression_run
-                if model_name == "logistic_regression"
-                else train_xgboost_run
-            )
+            trainer = _MODEL_TRAINERS[model_name]
             trained = trainer(
                 prepared,
                 preprocessor,
@@ -477,7 +770,8 @@ def train_models_job(
                 prediction_moment=config.prediction_moment,
                 primary_metric=config.primary_metric.value,
                 k=config.k,
-                user_overrides=list(config.acknowledged_warnings),
+                user_overrides=user_overrides,
+                extra_warnings=sufficiency_warnings,
                 calibrate=True,
                 isotonic_min_rows=resolved_isotonic_min_rows,
             )
@@ -494,20 +788,47 @@ def train_models_job(
                 }
             )
         elif model_name == "tabpfn":
-            available, reason = tabpfn_status()
-            skip_reason = (
-                "TabPFN training is not implemented yet (T-024)."
-                if available
-                else (reason or "TabPFN is not available.")
+            progress(step_progress - 0.1, "Training and calibrating tabpfn")
+            preprocessor = preprocessor_builder(
+                model_name, prepared.numeric_columns, prepared.categorical_columns
             )
-            model_summaries.append(
-                {
-                    "model_name": model_name,
-                    "status": "skipped",
-                    "run_id": None,
-                    "reason": skip_reason,
-                }
-            )
+            try:
+                trained = train_tabpfn_run(
+                    prepared,
+                    preprocessor,
+                    dataset=fingerprint,
+                    prediction_moment=config.prediction_moment,
+                    primary_metric=config.primary_metric.value,
+                    k=config.k,
+                    user_overrides=user_overrides,
+                    extra_warnings=sufficiency_warnings,
+                    calibrate=True,
+                    isotonic_min_rows=resolved_isotonic_min_rows,
+                    model_factory=tabpfn_factory,
+                )
+            except TabPFNSkippedError as exc:
+                skipped_models["tabpfn"] = exc.reason
+                model_summaries.append(
+                    {
+                        "model_name": model_name,
+                        "status": "skipped",
+                        "run_id": None,
+                        "reason": exc.reason,
+                    }
+                )
+            else:
+                trained_runs[trained.run_id] = trained
+                run_ids.append(trained.run_id)
+                model_summaries.append(
+                    {
+                        "model_name": model_name,
+                        "status": "ok",
+                        "run_id": trained.run_id,
+                        "reason": None,
+                        "score_type": trained.metadata.score_type,
+                        "calibration_method": trained.metadata.calibration_method,
+                    }
+                )
         progress(step_progress, f"Finished {model_name}")
 
     selected_model: ModelName | None = None
@@ -564,6 +885,18 @@ def train_models_job(
         )
 
     progress(0.95, "Saving model artifacts, calibrators, records, and evaluation summary")
+    if skipped_models:
+        for rid, run in list(trained_runs.items()):
+            trained_runs[rid] = TrainedRun(
+                run_id=run.run_id,
+                model=run.model,
+                pipeline=run.pipeline,
+                metadata=run.metadata,
+                experiment_record=run.experiment_record.model_copy(
+                    update={"skipped_models": dict(skipped_models)}
+                ),
+                calibrator=run.calibrator,
+            )
     for run in trained_runs.values():
         save_run_artifacts(
             session_store,
@@ -621,15 +954,26 @@ def train_models_job(
     }
 
 
-def make_train_job(store: SessionStore) -> JobFn:
-    """Bind a SessionStore to `train_models_job` for JobManager registration."""
+def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) -> JobFn:
+    """Bind SessionStore and Thresholds to `train_models_job` with mandatory sufficiency gate."""
+    resolved_thresholds = thresholds if thresholds is not None else get_thresholds()
 
     def _run(params: dict[str, Any], progress: ProgressFn) -> dict[str, Any]:
-        return train_models_job(params, progress, store=store)
+        return train_models_job(
+            params,
+            progress,
+            store=store,
+            thresholds=resolved_thresholds,
+            enforce_sufficiency_gate=True,
+        )
 
     return _run
 
 
-def register_train_job(jobs: JobManager, store: SessionStore) -> None:
+def register_train_job(
+    jobs: JobManager,
+    store: SessionStore,
+    thresholds: Thresholds | None = None,
+) -> None:
     """Register the 'train' job kind on the given JobManager."""
-    jobs.register_kind(TRAIN_JOB_KIND, make_train_job(store))
+    jobs.register_kind(TRAIN_JOB_KIND, make_train_job(store, thresholds=thresholds))

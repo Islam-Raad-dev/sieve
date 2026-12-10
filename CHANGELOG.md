@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-10: Refresh implementation status and export findings
+- Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
+- Fixed: `/export` includes findings from the shared quality service (T-034).
+- Verified: backend API tests 42 passed; changed-file Ruff passed; frontend lint, 75 tests, and build passed.
+
+## 2026-12-08: TabPFN v2 core model integration and PR-5 task closeout (T-024, D9)
+- Added: TabPFN v2 (`ModelVersion.V2`, `Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, Prior Labs License v1.1 = Apache 2.0 + `"Built with PriorLabs-TabPFN"` attribution) as a core model alongside Logistic Regression, Random Forest, and XGBoost (`backend/app/ml/tabpfn_support.py`, `train_tabpfn_run` in `backend/app/ml/train.py`), sharing the same split, seed, temporary unscaled preprocessing pipeline, sufficiency gate, shared calibration, comparison, and `schema_version = 1` run artifacts (`classes_ == [0, 1]`).
+- Added: graceful skip handling whenever TabPFN is uninstalled, local v2 weights are absent (CI stays weights-free), data exceeds real v2 limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), or memory/runtime fails, recording clear reasons in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while other models still train; `ExperimentRecord` adds optional `model_license`, `model_limits`, and `skipped_models` fields and records honest `ClassImbalanceRecord(strategy="none_unsupported")`.
+- Updated: `TrainRequest` defaults and `ModelsPage.jsx` check all four core models by default and display the required `"Built with PriorLabs-TabPFN"` attribution and license link; `backend/requirements.txt` adds `tabpfn==10.3.0`; `.github/workflows/ci.yml` pre-installs CPU-only PyTorch on `ubuntu-latest`; `scripts/setup.py` removes `--with-tabpfn` and pre-installs CPU-only PyTorch on Linux without NVIDIA GPU.
+- Documented: TabPFN v2 license facts, limits, and CPU latency/memory measurements in `docs/PROJECT_CONTEXT.md` ("Spike notes"); updated `TASKS.md` (`T-047 -> COMPLETED`, `T-046 -> IN_PROGRESS` pending A2 T-015, `T-024 -> NEEDS_REVIEW`).
+- Added: `THIRD_PARTY_NOTICES.md` with verbatim Prior Labs License v1.1 copy and `"Built with PriorLabs-TabPFN"` attribution in `README.md`; documented CPU-limit vs. default sufficiency-gate feasibility envelope (verified with an 800-row / 30%-positive default-gate end-to-end run), offline/empty-cache subprocess `predict_proba` reload test (`tests/test_ml_tabpfn.py`) + GPU-to-CPU portability limitation, and temporary unscaled one-hot preprocessing note (to revisit with A2 after `T-015`).
+
+## 2026-12-08: Accepting data-quality warnings (T-014)
+- Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
+  the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.
+- Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
+  the prediction moment changes.
+- Updated: each training run and the export record only the warnings accepted for that training.
+
+## 2026-12-08: Random Forest model, split sufficiency gate, and class-imbalance handling (T-046, T-047)
+- Added: deterministic `RandomForestClassifier` (`random_forest`, unscaled numeric pipeline via temporary `contracts.py` adapter, centralized conservative defaults in `backend/app/ml/train.py`, `schema_version = 1`, positive class last) wired into `ModelName`, `train_models_job`, `compare_models`, shared calibration, `docs/openapi.json` (additive enum value), and the Models page checkboxes (unchecked by default).
+- Added: pure per-split training-data sufficiency gate (`backend/app/ml/sufficiency.py`) reading `[ASSUMPTION]` thresholds (`min_split_class_count = 20`, `min_split_groups = 5`, `min_calibration_rows_warning = 1000`) from `backend/app/config/thresholds.json`, enforced in all runtime training paths (`POST /train`, `train_models` tool, job manager) with `ValidationFailed` naming failing parts and missing counts and a non-blocking `< 1000` calibration-row warning in `ExperimentRecord.warnings`.
+- Fixed: closed the outer-split vs inner-partition 2-per-class validation gap in `backend/app/ml/contracts.py` across stratified, group, and chronological splits, using an old-first group-split path that preserves exact `origin/main` row membership and ordering for every previously valid run and verifies inner 50/50 group partitionability (>= 2 groups per class in validation and passing `_partition_validation_group`) before accepting fallback splits.
+- Added: train-only class-imbalance weighting (`class_weight="balanced"` for Logistic Regression and Random Forest; `scale_pos_weight` for XGBoost; no SMOTE/resampling) recorded in `ExperimentRecord.class_imbalance` and `hyperparameters`.
+- Verified: backend `pytest` 654 passed, 1 skipped; `ruff check . ../scripts` and changed-file `ruff format --check` clean; `scripts/export_openapi.py` 14 paths; frontend `npm run lint`, 71 Vitest tests, and `npm run build` passed.
+
 ## 2026-12-06: Include quality findings in export (T-034)
 - Fixed: `/export` now includes findings from the same quality, leakage, and personal-data service
   used by `/quality`; removed the obsolete limitation that these findings may be unavailable.

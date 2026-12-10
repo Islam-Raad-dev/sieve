@@ -34,6 +34,13 @@ class Thresholds(BaseModel):
     pii_value_match_fraction: float = Field(gt=0, le=1)
     # [ASSUMPTION] Use Platt only below this calibration-set size; fit Platt + isotonic at/above.
     calibration_isotonic_min_rows: int = Field(default=1000, ge=2)
+    # [ASSUMPTION] Minimum positive and negative rows required in each of train, calibration,
+    # selection, and test splits before training is allowed (D4, T-047).
+    min_split_class_count: int = Field(default=20, ge=1)
+    # [ASSUMPTION] Minimum distinct groups required in each split part for group splits (D4, T-047).
+    min_split_groups: int = Field(default=5, ge=1)
+    # [ASSUMPTION] Warn in ExperimentRecord when calibration split has fewer rows (D4, T-047).
+    min_calibration_rows_warning: int = Field(default=1000, ge=1)
     pii_email_match_fraction: float = Field(gt=0, le=1)
     pii_email_min_count: int = Field(ge=1)
     max_upload_mb: float = Field(gt=0)

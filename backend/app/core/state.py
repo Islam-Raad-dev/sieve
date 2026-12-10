@@ -31,7 +31,7 @@ class AppState:
 def build_state(settings: Settings, thresholds: Thresholds) -> AppState:
     store = SessionStore(settings.storage_root, thresholds.session_expiry_hours)
     jobs = JobManager(store)
-    register_train_job(jobs, store)
+    register_train_job(jobs, store, thresholds=thresholds)
     return AppState(settings, thresholds, store, jobs, build_registry())
 
 
