@@ -39,6 +39,7 @@ PIPELINE_FILENAME = "pipeline.joblib"
 CALIBRATOR_FILENAME = "calibrator.joblib"
 METADATA_FILENAME = "metadata.json"
 EXPERIMENT_RECORD_FILENAME = "experiment_record.json"
+SPLIT_FILENAME = "split.json"
 BASELINES_FILENAME = "baselines.json"
 EVALUATION_FILENAME = "evaluation.json"
 
@@ -92,6 +93,22 @@ def save_run_artifacts(
     validate_run_id(run_id)
     store.load(session_id)
     run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
+
+    if metadata.split_artifact_ref != experiment_record.split_artifact_ref:
+        raise ValidationFailed(
+            "Run metadata and experiment record must agree on split_artifact_ref."
+        )
+    if metadata.split_artifact_ref is not None:
+        expected_ref = f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
+        if metadata.split_artifact_ref != expected_ref:
+            raise ValidationFailed(
+                "split_artifact_ref must reference this run's persisted split.json."
+            )
+        split_path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, SPLIT_FILENAME)
+        if not split_path.is_file():
+            raise ValidationFailed(
+                "The declared split_artifact_ref file must exist before saving run artifacts."
+            )
 
     atomic_write_joblib(
         store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME), model
