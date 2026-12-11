@@ -17,7 +17,7 @@ flowchart LR
     JOBS[Job manager<br/>app/core/jobs.py]
     STORE[(Session store on disk<br/>storage/sessions)]
   end
-  LLM[[Qwen on Ollama Cloud<br/>EXTERNAL]]
+  LLM[[Qwen on Groq<br/>EXTERNAL]]
 
   UI -- HTTP JSON / SSE --> API
   API --> REG
@@ -35,7 +35,7 @@ The UI and the agent call the SAME tools through `ToolRegistry.dispatch`.
 ## 2. Layer rules
 | Layer | Folder | May do | Must not do |
 |---|---|---|---|
-| UI | `frontend/src` | Render API results; collect input | ML, statistics, metrics; call Ollama; `dangerouslySetInnerHTML` |
+| UI | `frontend/src` | Render API results; collect input | ML, statistics, metrics; call the LLM provider; `dangerouslySetInnerHTML` |
 | API | `backend/app/api/v1` | Parse/validate requests, check the session, call one tool | Business logic |
 | Tools | `backend/app/tools` | Validate input (Pydantic, `extra="forbid"`), call services, return typed output | Accept invalid input; execute code |
 | Services | `backend/app/{data,ml,explain,scoring}` | Deterministic computation | Import FastAPI; log dataset content |
@@ -112,7 +112,7 @@ calls `mark_interrupted()`. Interrupted jobs are never resumed; the user restart
 `status` (`{llm_available, reason, notice}`), `message` (`{text}`), `done` (`{}`).
 The React client (`streamChat` in `frontend/src/api/client.js`) reads the stream with `fetch`.
 Target design (T-030/T-031): agent selects tools via the registry → tool outputs →
-`build_llm_input()` (the only place that builds LLM input) → Ollama Cloud → streamed text.
+`build_llm_input()` (the only place that builds LLM input) → Groq (OpenAI-compatible API) → streamed text.
 
 ## 7. Security boundaries
 - Uploaded files: extension `.csv`, size limit, binary check, UTF-8 only, pandas parse; nothing
@@ -144,3 +144,4 @@ Target design (T-030/T-031): agent selects tools via the registry → tool outpu
 | D-6 | UTF-8 only uploads [ASSUMPTION] | Predictable parsing | Users re-save as "CSV UTF-8" |
 | D-8 | Leakage detection is recall first: rules only add flags, each flag has a risk level (high/medium WARNING, low INFO), and personal-data detection stays rule-based with a user review step (2026-12-06) | A missed leaky column invalidates a model; a false flag only costs a review. Rules are repeatable and measurable | `Finding.risk` (optional field); `docs/detection_evaluation.md` measures recall, precision and F2 on seeded, held-out and Bank Marketing columns |
 | D-7 | A dataset uses at most one split column: `group_column` or `time_column`, never both (team decision, 2026-12-03) | Keeps the MVP split simple and testable | `PUT /config` rejects both with 422 `VALIDATION_ERROR`; A2 (T-016) implements a group split or a time split, never a combined one |
+| D-9 | Cloud LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, called through its OpenAI-compatible API with `httpx` (team decision, 2026-12-09) | Ollama Cloud has no free usage and offered no Qwen model | Settings renamed `OLLAMA_*` → `LLM_*`; `ollama` package dropped; free-tier rate limits (per minute and per day) can reject chat requests |

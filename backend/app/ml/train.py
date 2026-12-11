@@ -10,8 +10,10 @@ execution.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.metadata
+import inspect
 import logging
 import platform
 import time
@@ -30,6 +32,8 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
+from app.data.split_artifacts import load_split_artifact
+from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.calibration import (
@@ -47,7 +51,6 @@ from app.ml.contracts import (
     extract_feature_metadata,
     temporary_build_preprocessor,
     temporary_partition_validation_split,
-    temporary_prepare_split,
 )
 from app.ml.evaluate import (
     SelectionCandidate,
@@ -58,6 +61,17 @@ from app.ml.evaluate import (
     validate_metric_config,
 )
 from app.ml.storage import (
+    BASELINES_FILENAME,
+    CALIBRATOR_FILENAME,
+    EVALUATION_FILENAME,
+    EXPERIMENT_RECORD_FILENAME,
+    METADATA_FILENAME,
+    MODEL_FILENAME,
+    PIPELINE_FILENAME,
+    RUNS_DIRNAME,
+    SPLIT_FILENAME,
+    best_effort_remove_paths,
+    best_effort_restore_bytes,
     new_run_id,
     save_baselines_record,
     save_evaluation_record,
@@ -653,12 +667,190 @@ def _load_session_config(store: SessionStore, session_id: str) -> SessionConfigR
     return config
 
 
+_RESERVED_RUN_SPLIT_KWARGS: frozenset[str] = frozenset(
+    {
+        "df",
+        "config",
+        "store",
+        "session_id",
+        "run_id",
+        "seed",
+        "target_column",
+        "positive_label",
+        "confirmed_features",
+        "group_column",
+        "time_column",
+    }
+)
+
+
+def _verify_dataset_unchanged(
+    store: SessionStore, session_id: str, expected_dataset: DatasetFingerprint
+) -> None:
+    """Confirm raw session CSV bytes still match the fingerprint captured before training."""
+    try:
+        current_bytes = store.dataset_path(session_id).read_bytes()
+    except OSError as exc:
+        raise ValidationFailed(
+            "The session dataset changed during training; results were not published."
+        ) from exc
+    if hashlib.sha256(current_bytes).hexdigest() != expected_dataset.sha256:
+        raise ValidationFailed(
+            "The session dataset changed during training; results were not published."
+        )
+
+
+def _resolve_a2_split_builder(split_builder: SplitBuilder) -> tuple[bool, dict[str, Any]]:
+    """Return `(is_a2_prepare_split, forward_kwargs)` for direct, partial, or wrapped callables.
+
+    Unwraps `functools.partial`, `__wrapped__` (`functools.wraps` / `inspect.unwrap`), and
+    `unittest.mock` `_mock_wraps` layers without relying on bare callable identity, and
+    extracts any bound keyword arguments accepted by `prepare_run_split`.
+    """
+    bound_kwargs: dict[str, Any] = {}
+    current: Any = split_builder
+    seen: set[int] = set()
+    while id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, functools.partial):
+            for key, value in (current.keywords or {}).items():
+                bound_kwargs.setdefault(key, value)
+            current = current.func
+            continue
+        try:
+            unwrapped = inspect.unwrap(current, stop=lambda obj: isinstance(obj, functools.partial))
+        except ValueError:
+            break
+        if unwrapped is not current:
+            current = unwrapped
+            continue
+        mock_wraps = getattr(current, "_mock_wraps", None)
+        if callable(mock_wraps) and mock_wraps is not current:
+            current = mock_wraps
+            continue
+        break
+
+    if current is not prepare_split:
+        return False, {}
+
+    sig = inspect.signature(prepare_run_split)
+    accepts_var_kw = any(
+        param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
+    )
+    forward_kwargs = {
+        key: value
+        for key, value in bound_kwargs.items()
+        if key not in _RESERVED_RUN_SPLIT_KWARGS and (accepts_var_kw or key in sig.parameters)
+    }
+    return True, forward_kwargs
+
+
+def _persist_and_verify_a2_splits(
+    *,
+    store: SessionStore,
+    session_id: str,
+    df: Any,
+    config: SessionConfigResponse,
+    raw_prepared: PreparedSplit,
+    trained_runs: dict[str, TrainedRun],
+    expected_dataset: DatasetFingerprint,
+    seed: int,
+    extra_kwargs: dict[str, Any] | None = None,
+    created_paths: list[Path] | None = None,
+    created_dirs: list[Path] | None = None,
+) -> dict[str, str]:
+    """Persist A2 v2 split artifacts per trained run and verify exact provenance & fingerprint.
+
+    Verifies raw CSV bytes before persisting and reloads each persisted `split.json` to
+    confirm its dataset fingerprint (`sha256`, `rows`, `columns`) matches the fitted
+    `ExperimentRecord.dataset` (catching raw-byte edits such as appended blank lines that
+    preserve parsed-frame identity). Cleans up newly written `split.json` files and newly
+    created empty run directories on failure when invoked standalone; when `created_paths`
+    / `created_dirs` are provided, appends them so the caller can roll back all newly
+    created publish artifacts together.
+    """
+    _verify_dataset_unchanged(store, session_id, expected_dataset)
+
+    split_artifact_refs: dict[str, str] = {}
+    local_created: list[Path] = []
+    local_created_dirs: list[Path] = []
+    tracked_paths = local_created if created_paths is None else created_paths
+    tracked_dirs = local_created_dirs if created_dirs is None else created_dirs
+    forward_kwargs = dict(extra_kwargs or {})
+    try:
+        for run in trained_runs.values():
+            run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id)
+            split_path = store.resolve_in_session(
+                session_id, RUNS_DIRNAME, run.run_id, SPLIT_FILENAME
+            )
+            run_dir_preexisted = run_dir.exists()
+            preexisted = split_path.exists()
+            try:
+                persisted_split, split_ref = prepare_run_split(
+                    df,
+                    config,
+                    store=store,
+                    session_id=session_id,
+                    run_id=run.run_id,
+                    seed=seed,
+                    **forward_kwargs,
+                )
+            finally:
+                if not run_dir_preexisted and run_dir.is_dir() and run_dir not in tracked_dirs:
+                    tracked_dirs.append(run_dir)
+                if not preexisted and split_path.exists():
+                    tracked_paths.append(split_path)
+
+            expected_ref = f"{RUNS_DIRNAME}/{run.run_id}/{SPLIT_FILENAME}"
+            if split_ref != expected_ref:
+                raise RuntimeError("Persisted A2 split reference does not match the run ID.")
+            if (
+                persisted_split.split_strategy != raw_prepared.split_strategy
+                or persisted_split.train_indices != raw_prepared.train_indices
+                or persisted_split.valid_indices != raw_prepared.valid_indices
+                or persisted_split.test_indices != raw_prepared.test_indices
+            ):
+                raise RuntimeError(
+                    "Persisted A2 split artifact does not match the shared training split."
+                )
+
+            artifact = load_split_artifact(store, session_id, run.run_id)
+            if (
+                artifact.schema_version != 2
+                or artifact.run_id != run.run_id
+                or artifact.dataset != expected_dataset
+                or artifact.dataset != run.experiment_record.dataset
+            ):
+                raise ValidationFailed(
+                    "The persisted split dataset fingerprint does not match the trained "
+                    "experiment record; results were not published."
+                )
+            if (
+                artifact.split_strategy != raw_prepared.split_strategy
+                or artifact.train != raw_prepared.train_indices
+                or artifact.valid != raw_prepared.valid_indices
+                or artifact.test != raw_prepared.test_indices
+            ):
+                raise RuntimeError(
+                    "Reloaded A2 split artifact does not match the shared training split."
+                )
+            split_artifact_refs[run.run_id] = split_ref
+    except BaseException:
+        if created_paths is None:
+            best_effort_remove_paths(
+                local_created,
+                empty_dirs=local_created_dirs if created_dirs is None else None,
+            )
+        raise
+    return split_artifact_refs
+
+
 def train_models_job(
     params: dict[str, Any],
     progress: ProgressFn,
     *,
     store: SessionStore | None = None,
-    split_builder: SplitBuilder = temporary_prepare_split,
+    split_builder: SplitBuilder = prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
     isotonic_min_rows: int | None = None,
     thresholds: Thresholds | None = None,
@@ -667,11 +859,14 @@ def train_models_job(
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared split and seed, enforces per-split data
-    sufficiency in all runtime paths (and whenever `thresholds` or
-    `enforce_sufficiency_gate=True` is provided), fits calibrators strictly on the
-    calibration split, selects the winner strictly on selection-set primary_metric, and
-    evaluates the test set once for the winning model only.
+    Trains requested models on one shared A2 leakage-aware split (`prepare_split` /
+    `prepare_run_split`, persisting v2 `runs/<run_id>/split.json` per trained run) and
+    seed, applies the temporary D2 50/50 calibration/selection validation partition until
+    A2 T-016 provides it, enforces per-split data sufficiency in all runtime paths (and
+    whenever `thresholds` or `enforce_sufficiency_gate=True` is provided), fits
+    calibrators strictly on the calibration split, selects the winner strictly on
+    selection-set primary_metric, and evaluates the test set once for the winning model
+    only.
     """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
@@ -884,7 +1079,7 @@ def train_models_job(
             baselines, prepared.y_train, prepared.y_test, seed=seed, k=config.k
         )
 
-    progress(0.95, "Saving model artifacts, calibrators, records, and evaluation summary")
+    progress(0.95, "Saving model artifacts, split provenance, calibrators, and evaluation summary")
     if skipped_models:
         for rid, run in list(trained_runs.items()):
             trained_runs[rid] = TrainedRun(
@@ -897,47 +1092,139 @@ def train_models_job(
                 ),
                 calibrator=run.calibrator,
             )
-    for run in trained_runs.values():
-        save_run_artifacts(
-            session_store,
-            session_id,
-            run.run_id,
-            model=run.model,
-            pipeline=run.pipeline,
-            metadata=run.metadata,
-            experiment_record=run.experiment_record,
-            calibrator=run.calibrator,
-        )
 
-    serialized_baselines = [b.model_dump(mode="json") for b in baselines]
-    save_baselines_record(
-        session_store,
-        session_id,
-        {
+    split_artifact_refs: dict[str, str] = {}
+    persist_a2_split, a2_split_kwargs = _resolve_a2_split_builder(split_builder)
+    created_publish_paths: list[Path] = []
+    created_publish_dirs: list[Path] = []
+    baselines_path = session_store.resolve_in_session(session_id, RUNS_DIRNAME, BASELINES_FILENAME)
+    prior_baselines_bytes: bytes | None = None
+    baselines_attempted = False
+    try:
+        if persist_a2_split and trained_runs:
+            split_artifact_refs = _persist_and_verify_a2_splits(
+                store=session_store,
+                session_id=session_id,
+                df=df,
+                config=config,
+                raw_prepared=raw_prepared,
+                trained_runs=trained_runs,
+                expected_dataset=fingerprint,
+                seed=seed,
+                extra_kwargs=a2_split_kwargs,
+                created_paths=created_publish_paths,
+                created_dirs=created_publish_dirs,
+            )
+            for rid, run in list(trained_runs.items()):
+                split_ref = split_artifact_refs[rid]
+                trained_runs[rid] = TrainedRun(
+                    run_id=run.run_id,
+                    model=run.model,
+                    pipeline=run.pipeline,
+                    metadata=run.metadata.model_copy(update={"split_artifact_ref": split_ref}),
+                    experiment_record=run.experiment_record.model_copy(
+                        update={"split_artifact_ref": split_ref}
+                    ),
+                    calibrator=run.calibrator,
+                )
+
+        for summary in model_summaries:
+            run_id = summary.get("run_id")
+            if (
+                summary.get("status") == "ok"
+                and isinstance(run_id, str)
+                and run_id in split_artifact_refs
+            ):
+                summary["split_artifact_ref"] = split_artifact_refs[run_id]
+
+        for run in trained_runs.values():
+            run_dir = session_store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id)
+            run_dir_preexisted = run_dir.exists()
+            run_artifact_paths = [
+                session_store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id, fname)
+                for fname in (
+                    MODEL_FILENAME,
+                    PIPELINE_FILENAME,
+                    CALIBRATOR_FILENAME,
+                    METADATA_FILENAME,
+                    EXPERIMENT_RECORD_FILENAME,
+                )
+            ]
+            preexisting = {p for p in run_artifact_paths if p.exists()}
+            try:
+                save_run_artifacts(
+                    session_store,
+                    session_id,
+                    run.run_id,
+                    model=run.model,
+                    pipeline=run.pipeline,
+                    metadata=run.metadata,
+                    experiment_record=run.experiment_record,
+                    calibrator=run.calibrator,
+                )
+            finally:
+                if (
+                    not run_dir_preexisted
+                    and run_dir.is_dir()
+                    and run_dir not in created_publish_dirs
+                ):
+                    created_publish_dirs.append(run_dir)
+                for p in run_artifact_paths:
+                    if p not in preexisting and p.exists():
+                        created_publish_paths.append(p)
+
+        _verify_dataset_unchanged(session_store, session_id, fingerprint)
+
+        serialized_baselines = [b.model_dump(mode="json") for b in baselines]
+        prior_baselines_bytes = baselines_path.read_bytes() if baselines_path.is_file() else None
+        baselines_preexisted = prior_baselines_bytes is not None
+        baselines_attempted = True
+        try:
+            save_baselines_record(
+                session_store,
+                session_id,
+                {
+                    "schema_version": 1,
+                    "seed": seed,
+                    "primary_metric": config.primary_metric.value,
+                    "k": config.k,
+                    "split_strategy": prepared.split_strategy,
+                    "selection_basis": SELECTION_BASIS,
+                    "baselines": serialized_baselines,
+                },
+            )
+        finally:
+            if not baselines_preexisted and baselines_path.exists():
+                created_publish_paths.append(baselines_path)
+
+        evaluation_summary: dict[str, Any] = {
             "schema_version": 1,
-            "seed": seed,
             "primary_metric": config.primary_metric.value,
             "k": config.k,
+            "seed": seed,
             "split_strategy": prepared.split_strategy,
             "selection_basis": SELECTION_BASIS,
+            "selected_model": selected_model,
+            "selected_run_id": selected_run_id,
+            "test_evaluation_count": test_evaluation_count,
+            "run_ids": run_ids,
+            "models": model_summaries,
             "baselines": serialized_baselines,
-        },
-    )
-    evaluation_summary: dict[str, Any] = {
-        "schema_version": 1,
-        "primary_metric": config.primary_metric.value,
-        "k": config.k,
-        "seed": seed,
-        "split_strategy": prepared.split_strategy,
-        "selection_basis": SELECTION_BASIS,
-        "selected_model": selected_model,
-        "selected_run_id": selected_run_id,
-        "test_evaluation_count": test_evaluation_count,
-        "run_ids": run_ids,
-        "models": model_summaries,
-        "baselines": serialized_baselines,
-    }
-    save_evaluation_record(session_store, session_id, evaluation_summary)
+        }
+        evaluation_path = session_store.resolve_in_session(
+            session_id, RUNS_DIRNAME, EVALUATION_FILENAME
+        )
+        evaluation_preexisted = evaluation_path.exists()
+        try:
+            save_evaluation_record(session_store, session_id, evaluation_summary)
+        finally:
+            if not evaluation_preexisted and evaluation_path.exists():
+                created_publish_paths.append(evaluation_path)
+    except BaseException:
+        best_effort_remove_paths(created_publish_paths, empty_dirs=created_publish_dirs)
+        if baselines_attempted and prior_baselines_bytes is not None:
+            best_effort_restore_bytes(baselines_path, prior_baselines_bytes)
+        raise
 
     return {
         "run_ids": run_ids,

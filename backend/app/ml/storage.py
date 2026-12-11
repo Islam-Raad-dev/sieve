@@ -15,10 +15,12 @@ Baselines for the latest training job are persisted atomically at:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import secrets
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +28,13 @@ import joblib
 from pydantic import ValidationError
 
 from app.core.errors import SessionCorrupted, ValidationFailed
-from app.core.session_store import SessionStore, atomic_write_json
+from app.core.session_store import SessionStore, atomic_write_bytes, atomic_write_json
 from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName
+
+logger = logging.getLogger(__name__)
 
 RUN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{7,63}$")
 RUNS_DIRNAME = "runs"
@@ -39,6 +43,7 @@ PIPELINE_FILENAME = "pipeline.joblib"
 CALIBRATOR_FILENAME = "calibrator.joblib"
 METADATA_FILENAME = "metadata.json"
 EXPERIMENT_RECORD_FILENAME = "experiment_record.json"
+SPLIT_FILENAME = "split.json"
 BASELINES_FILENAME = "baselines.json"
 EVALUATION_FILENAME = "evaluation.json"
 
@@ -72,9 +77,47 @@ def atomic_write_joblib(path: Path, obj: Any) -> None:
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            logger.warning("Best-effort cleanup could not remove a temporary artifact file.")
         raise
+
+
+def best_effort_remove_paths(
+    paths: list[Path],
+    *,
+    empty_dirs: list[Path] | None = None,
+    remove_empty_parents: bool = True,
+) -> None:
+    """Remove newly created artifact files and empty directories without masking errors."""
+    parents: list[Path] = []
+    for path in reversed(paths):
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:
+            logger.warning("Best-effort artifact cleanup could not remove a newly created file.")
+            continue
+        if remove_empty_parents and path.parent not in parents:
+            parents.append(path.parent)
+    for directory in reversed(empty_dirs or []):
+        if directory not in parents:
+            parents.append(directory)
+    for parent in parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            pass
+
+
+def best_effort_restore_bytes(path: Path, data: bytes) -> None:
+    """Restore previous file bytes atomically without masking the triggering exception."""
+    try:
+        atomic_write_bytes(path, data)
+    except OSError:
+        logger.warning("Best-effort artifact rollback could not restore a previous file.")
 
 
 def save_run_artifacts(
@@ -93,12 +136,22 @@ def save_run_artifacts(
     store.load(session_id)
     run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id)
 
-    atomic_write_joblib(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME), model
-    )
-    atomic_write_joblib(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME), pipeline
-    )
+    if metadata.split_artifact_ref != experiment_record.split_artifact_ref:
+        raise ValidationFailed(
+            "Run metadata and experiment record must agree on split_artifact_ref."
+        )
+    if metadata.split_artifact_ref is not None:
+        expected_ref = f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
+        if metadata.split_artifact_ref != expected_ref:
+            raise ValidationFailed(
+                "split_artifact_ref must reference this run's persisted split.json."
+            )
+        split_path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, SPLIT_FILENAME)
+        if not split_path.is_file():
+            raise ValidationFailed(
+                "The declared split_artifact_ref file must exist before saving run artifacts."
+            )
+
     if calibrator is not None:
         if not isinstance(calibrator, ProbabilityCalibrator):
             raise ValidationFailed("Calibrator artifact must be a ProbabilityCalibrator.")
@@ -111,18 +164,55 @@ def save_run_artifacts(
             raise ValidationFailed("Calibrator run_id must match the target training run.")
         if calibrator.method != metadata.calibration_method:
             raise ValidationFailed("Calibrator method must match run metadata.")
-        atomic_write_joblib(
-            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
-            calibrator,
+
+    writes: list[tuple[Path, Callable[[Path], None]]] = [
+        (
+            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, MODEL_FILENAME),
+            lambda p: atomic_write_joblib(p, model),
+        ),
+        (
+            store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, PIPELINE_FILENAME),
+            lambda p: atomic_write_joblib(p, pipeline),
+        ),
+    ]
+    if calibrator is not None:
+        writes.append(
+            (
+                store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, CALIBRATOR_FILENAME),
+                lambda p: atomic_write_joblib(p, calibrator),
+            )
         )
-    atomic_write_json(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME),
-        metadata.model_dump(mode="json"),
+    writes.extend(
+        [
+            (
+                store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME),
+                lambda p: atomic_write_json(p, metadata.model_dump(mode="json")),
+            ),
+            (
+                store.resolve_in_session(
+                    session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME
+                ),
+                lambda p: atomic_write_json(p, experiment_record.model_dump(mode="json")),
+            ),
+        ]
     )
-    atomic_write_json(
-        store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME),
-        experiment_record.model_dump(mode="json"),
-    )
+
+    run_dir_preexisted = run_dir.exists()
+    created_paths: list[Path] = []
+    created_dirs: list[Path] = []
+    try:
+        for path, writer in writes:
+            preexisted = path.exists()
+            try:
+                writer(path)
+            finally:
+                if not preexisted and path.exists():
+                    created_paths.append(path)
+                if not run_dir_preexisted and run_dir.is_dir() and run_dir not in created_dirs:
+                    created_dirs.append(run_dir)
+    except BaseException:
+        best_effort_remove_paths(created_paths, empty_dirs=created_dirs)
+        raise
     return run_dir
 
 
