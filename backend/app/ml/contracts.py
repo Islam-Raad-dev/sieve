@@ -1,9 +1,17 @@
-"""Typed A2<->A3 ML contracts and temporary A2 adapter (A3, T-019).
+"""Typed A2<->A3 ML contracts and remaining temporary A2 adapters (A3, T-019).
 
-A3 never re-implements A2's splitting or preprocessing inside A2's folder. Until T-015
-(preprocessing) and T-016 (leakage-aware splitting) are merged on `main`, the temporary
-adapter functions below build a stratified split and per-model scikit-learn pipeline behind
-the typed `PreparedSplit` and `PreprocessorBundle` interfaces.
+A3 never re-implements A2's splitting or preprocessing inside A2's folder. Production
+training in `backend/app/ml/train.py` uses A2's merged T-016 leakage-aware split
+(`app.data.split_prepared.prepare_split` and `prepare_run_split`, persisting
+`runs/<run_id>/split.json` with schema v2 provenance).
+
+What remains `# TEMPORARY` here:
+- `temporary_build_preprocessor`: awaits A2 T-015 (`backend/app/data/preprocess.py` stub).
+- `temporary_partition_validation_split`: awaits A2 T-016 adding the D2 50/50
+  calibration/selection validation partition.
+- `temporary_prepare_split`: retired from production A3 training (`train.py`), retained
+  only so A4's `app/scoring/loader.py` and `tests/helpers/model_fixture.py` keep working
+  until A4 switches `rebuild_split` to A2's `load_validation_rows`.
 """
 
 from __future__ import annotations
@@ -56,6 +64,7 @@ class RunMetadata(BaseModel):
     feature_names_out: list[str]
     feature_groups: dict[str, str]
     seed: int
+    split_artifact_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,14 +180,14 @@ def _parse_time_keys(series: pd.Series) -> np.ndarray:
         if not np.all(np.isfinite(values)):
             raise ValidationFailed("The configured time_column contains non-finite values.")
         return values
-    parsed = pd.to_datetime(series, errors="coerce", format="mixed")
+    parsed = pd.to_datetime(series, errors="coerce", utc=True, format="mixed")
     if parsed.isna().any():
         raise ValidationFailed("The configured time_column contains unparseable timestamps.")
     return parsed.astype("int64").to_numpy()
 
 
 def _validate_group_series(series: pd.Series) -> np.ndarray:
-    if series.isna().any():
+    if series.isna().any() or series.astype(str).str.strip().eq("").any():
         raise ValidationFailed("The configured group_column contains missing values.")
     return series.astype(str).to_numpy()
 
@@ -553,7 +562,9 @@ def _split_outer_chronological(
     return order[:best_c1], order[best_c1:best_c2], order[best_c2:]
 
 
-# TEMPORARY: replace with A2 code when T-015/T-016 are merged
+# TEMPORARY: retired from production A3 training (train.py now uses A2's prepare_split /
+# prepare_run_split); retained ONLY until A4 switches app/scoring/loader.py and
+# tests/helpers/model_fixture.py to A2's load_validation_rows.
 def temporary_prepare_split(
     df: pd.DataFrame,
     *,
@@ -564,10 +575,10 @@ def temporary_prepare_split(
     group_column: str | None = None,
     time_column: str | None = None,
 ) -> PreparedSplit:
-    """TEMPORARY: replace with A2 code when T-015/T-016 are merged.
+    """TEMPORARY: retired from production A3 training (`train.py` uses A2 T-016).
 
-    Builds a deterministic 60/20/20 train/valid/test split plus a 50/50 calibration/selection
-    validation partition following the session config rule (group, chronological, or stratified).
+    Retained only for backward compatibility with A4's `loader.py` / `model_fixture.py`
+    (which still import it until A4 adopts `load_validation_rows`) and adapter unit tests.
     """
     if group_column is not None and time_column is not None:
         raise ValidationFailed(
@@ -719,16 +730,20 @@ def temporary_prepare_split(
     )
 
 
-# TEMPORARY: replace with A2 code when T-015/T-016 are merged
+# TEMPORARY: replace with A2 code when T-015 (backend/app/data/preprocess.py) is merged
 def temporary_build_preprocessor(
     model_type: ModelName,
     numeric_columns: list[str],
     categorical_columns: list[str],
 ) -> PreprocessorBundle:
-    """TEMPORARY: replace with A2 code when T-015/T-016 are merged.
+    """TEMPORARY: replace with A2 code when T-015 is merged.
 
     Returns an unfitted per-model preprocessing pipeline (numeric scaling enabled for
-    logistic_regression only; tree models such as random_forest and xgboost stay unscaled).
+    logistic_regression only; tree models such as random_forest and xgboost, and currently
+    tabpfn, stay unscaled). Passing tabpfn through shared median/constant imputation and
+    one-hot encoding is a temporary methodological choice to keep all models behind the
+    same schema_version = 1 pipeline contract until A2 T-015 merges, after which
+    TabPFN-native categorical and missing-value handling should be revisited with A2.
     """
     transformers: list[tuple[str, Any, list[str]]] = []
     scale_numeric = model_type == "logistic_regression"

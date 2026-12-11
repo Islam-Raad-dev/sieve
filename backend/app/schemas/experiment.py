@@ -45,6 +45,13 @@ class ExperimentRecord(BaseModel):
     split_strategy: str = Field(description="chronological | group | stratified")
     seed: int
     split_class_balance: dict[str, dict[str, int]] = Field(default_factory=dict)
+    split_artifact_ref: str | None = Field(
+        default=None,
+        description=(
+            "Session-relative reference to the persisted A2 split artifact "
+            "(runs/<run_id>/split.json) when mandatory for this run; null for legacy runs."
+        ),
+    )
     class_imbalance: ClassImbalanceRecord | None = None
     preprocessing_config: dict[str, Any]
     model_name: str
@@ -63,3 +70,6 @@ class ExperimentRecord(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     user_overrides: list[str] = Field(default_factory=list)
     library_versions: dict[str, str]
+    model_license: str | None = None
+    model_limits: dict[str, Any] | None = None
+    skipped_models: dict[str, str] = Field(default_factory=dict)

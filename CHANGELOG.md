@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10: Refresh implementation status and export findings
+- Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
+- Fixed: `/export` includes findings from the shared quality service (T-034).
+- Verified: backend API tests 42 passed; changed-file Ruff passed; frontend lint, 75 tests, and build passed.
+
 ## 2026-12-09: Chat assistant answers with the LangGraph agent (T-031)
 - Added: LangGraph agent (`app/agent/graph.py`): the LLM picks allowlisted tools, Sieve validates
   and runs them through the tool registry with the user's own session, and the LLM explains the
@@ -10,6 +15,7 @@
   tool results ends with a warning note.
 - Changed: `POST /chat` now answers with the agent when an LLM is configured (one `message`
   event per answer until T-032 adds streaming).
+
 ## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
 - Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
   no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-9).
@@ -17,12 +23,30 @@
   `LLM_API_KEY`, `LLM_MODEL`; update your `backend/.env` from `.env.example`.
 - Removed: the `ollama` package from `requirements-agent.txt` (Groq is called with `httpx`).
 - Updated: chat cloud notice, LLM-unavailable message, README, AGENTS.md, BRD and Architecture.
+
+## 2026-12-09: Production wiring of A3 training to A2 T-016 split artifacts (T-019, T-020, T-024, T-046)
+- Updated: `train_models_job` in `backend/app/ml/train.py` now uses A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`) by default instead of `temporary_prepare_split`, persisting `<session>/runs/<run_id>/split.json` (schema v2 provenance) for every trained model run after sufficiency checks pass so A4 can recover exact validation rows via `load_validation_rows` (with zero orphan artifacts on failed gates, skipped models, or cross-partition duplicates).
+- Added: durable additive per-run marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) on both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change) with producer-side consistency and on-disk existence enforcement in `save_run_artifacts` (`backend/app/ml/storage.py`).
+- Added: raw-byte dataset fingerprint consistency verification in `_persist_and_verify_a2_splits` (`backend/app/ml/train.py`), checking raw CSV SHA-256 before persistence and reloading each persisted `split.json` via `load_split_artifact` to verify `artifact.dataset == experiment_record.dataset` (catching blank-line modifications and TOCTOU races, cleaning up newly written `split.json` files before rejecting).
+- Updated: `backend/app/ml/contracts.py` aligns UTC mixed-timezone parsing and blank-group validation in `temporary_partition_validation_split` with A2 and marks remaining `# TEMPORARY` adapters explicitly (`temporary_build_preprocessor` pending A2 T-015, `temporary_partition_validation_split` pending A2 D2 50/50 validation partition, and `temporary_prepare_split` retired from `train.py` and kept only for A4's `loader.py` / `model_fixture.py` legacy compatibility).
+- Added: `backend/tests/test_ml_split_wiring.py` (11 tests) covering shared A2 split reuse across all 4 core models, stratified/group/chronological v2 split persistence, `split_artifact_ref` strict-JSON & legacy compatibility + `save_run_artifacts` guards, blank-line CSV modifications (fit-time & TOCTOU), infeasible inner-partition safe rejection, mixed-timezone UTC ordering, zero orphan artifacts on failures/skips/duplicates, and end-to-end A3->A2 `load_validation_rows`->A4 scoring & grouped SHAP verification.
+- Updated: Islam's `TASKS.md` rows (`T-019`, `T-020`, `T-024`, `T-046` kept `IN_PROGRESS` pending A2 T-015/D2; `T-021` stays `NEEDS_REVIEW`; `T-022`/`T-023`/`T-047` `COMPLETED`).
+
+## 2026-12-08: TabPFN v2 core model integration and PR-5 task closeout (T-024, D9)
+- Added: TabPFN v2 (`ModelVersion.V2`, `Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, Prior Labs License v1.1 = Apache 2.0 + `"Built with PriorLabs-TabPFN"` attribution) as a core model alongside Logistic Regression, Random Forest, and XGBoost (`backend/app/ml/tabpfn_support.py`, `train_tabpfn_run` in `backend/app/ml/train.py`), sharing the same split, seed, temporary unscaled preprocessing pipeline, sufficiency gate, shared calibration, comparison, and `schema_version = 1` run artifacts (`classes_ == [0, 1]`).
+- Added: graceful skip handling whenever TabPFN is uninstalled, local v2 weights are absent (CI stays weights-free), data exceeds real v2 limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), or memory/runtime fails, recording clear reasons in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while other models still train; `ExperimentRecord` adds optional `model_license`, `model_limits`, and `skipped_models` fields and records honest `ClassImbalanceRecord(strategy="none_unsupported")`.
+- Updated: `TrainRequest` defaults and `ModelsPage.jsx` check all four core models by default and display the required `"Built with PriorLabs-TabPFN"` attribution and license link; `backend/requirements.txt` adds `tabpfn==10.3.0`; `.github/workflows/ci.yml` pre-installs CPU-only PyTorch on `ubuntu-latest`; `scripts/setup.py` removes `--with-tabpfn` and pre-installs CPU-only PyTorch on Linux without NVIDIA GPU.
+- Documented: TabPFN v2 license facts, limits, and CPU latency/memory measurements in `docs/PROJECT_CONTEXT.md` ("Spike notes"); updated `TASKS.md` (`T-047 -> COMPLETED`, `T-046 -> IN_PROGRESS` pending A2 T-015, `T-024 -> NEEDS_REVIEW`).
+- Added: `THIRD_PARTY_NOTICES.md` with verbatim Prior Labs License v1.1 copy and `"Built with PriorLabs-TabPFN"` attribution in `README.md`; documented CPU-limit vs. default sufficiency-gate feasibility envelope (verified with an 800-row / 30%-positive default-gate end-to-end run), offline/empty-cache subprocess `predict_proba` reload test (`tests/test_ml_tabpfn.py`) + GPU-to-CPU portability limitation, and temporary unscaled one-hot preprocessing note (to revisit with A2 after `T-015`).
+
 ## 2026-12-08: Accepting data-quality warnings (T-014)
 - Updated: training is refused while the dataset has blockers (422 `QUALITY_BLOCKED`) or warnings
   the user has not accepted (422 `WARNINGS_NOT_ACKNOWLEDGED`). Blockers can never be accepted.
 - Added: the "I understand" ticks on the Data quality page are saved, and reset when the outcome or
   the prediction moment changes.
 - Updated: each training run and the export record only the warnings accepted for that training.
+- Fixed: the dashboard's data-quality card counts only warnings that are not accepted yet.
+- Fixed: the dashboard's Models card says "Not trained yet" instead of showing an error.
 
 ## 2026-12-08: Random Forest model, split sufficiency gate, and class-imbalance handling (T-046, T-047)
 - Added: deterministic `RandomForestClassifier` (`random_forest`, unscaled numeric pipeline via temporary `contracts.py` adapter, centralized conservative defaults in `backend/app/ml/train.py`, `schema_version = 1`, positive class last) wired into `ModelName`, `train_models_job`, `compare_models`, shared calibration, `docs/openapi.json` (additive enum value), and the Models page checkboxes (unchecked by default).
@@ -30,6 +54,17 @@
 - Fixed: closed the outer-split vs inner-partition 2-per-class validation gap in `backend/app/ml/contracts.py` across stratified, group, and chronological splits, using an old-first group-split path that preserves exact `origin/main` row membership and ordering for every previously valid run and verifies inner 50/50 group partitionability (>= 2 groups per class in validation and passing `_partition_validation_group`) before accepting fallback splits.
 - Added: train-only class-imbalance weighting (`class_weight="balanced"` for Logistic Regression and Random Forest; `scale_pos_weight` for XGBoost; no SMOTE/resampling) recorded in `ExperimentRecord.class_imbalance` and `hyperparameters`.
 - Verified: backend `pytest` 654 passed, 1 skipped; `ruff check . ../scripts` and changed-file `ruff format --check` clean; `scripts/export_openapi.py` 14 paths; frontend `npm run lint`, 71 Vitest tests, and `npm run build` passed.
+
+## 2026-12-06: Include quality findings in export (T-034)
+- Fixed: `/export` now includes findings from the same quality, leakage, and personal-data service
+  used by `/quality`; removed the obsolete limitation that these findings may be unavailable.
+- Verified: API tests 42 passed; changed-file Ruff passed.
+
+## 2026-12-06: Sync project status and workspace header
+- Updated: README and project context now distinguish implemented workflows from pending integration.
+- Updated: removed the redundant monogram beside the Sieve logo in the workspace header.
+- Verified: backend 478 passed, 1 xfailed; frontend lint passed, 59 tests passed, and production
+  build passed with the existing Plotly chunk-size warning.
 
 ## 2026-12-07: Saved setup is shown again (T-011, T-012)
 - Added: `config` in the session response (`GET` and `POST /sessions`): the saved setup, or null
@@ -123,6 +158,11 @@
   session with a message instead of showing an error.
 - Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
   59 passed; lint, ruff check, and build passed.
+
+## 2026-11-29: Clarify current implementation status
+- Updated: README now distinguishes working backend capabilities from mock-only demonstrations and
+  lists the major workflow features that are still incomplete on `main`.
+- Verified: documentation-only change; no tests run.
 
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and

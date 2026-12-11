@@ -1,16 +1,18 @@
-"""Model training (A3, T-019, T-020, T-021, T-022, T-046, T-047).
+"""Model training (A3, T-019, T-020, T-021, T-022, T-024, T-046, T-047).
 
-Implements Logistic Regression, Random Forest, XGBoost, random-ranking and prior-rate
-baselines, shared probability calibration (Platt/isotonic fitted on the calibration split),
-selection-set-only model selection, single-touch test-set evaluation, per-run
-ExperimentRecord + atomic run-folder persistence, and background training job execution.
-TODO(T-024): TabPFN (optional; skipped with reason when unavailable).
+Implements Logistic Regression, Random Forest, XGBoost, TabPFN v2 (core model, skipped
+with a clear reason when weights/limits/hardware prevent execution), random-ranking and
+prior-rate baselines, shared probability calibration (Platt/isotonic fitted on the
+calibration split), selection-set-only model selection, single-touch test-set evaluation,
+per-run ExperimentRecord + atomic run-folder persistence, and background training job
+execution.
 """
 
 from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import logging
 import platform
 import time
 from collections.abc import Callable
@@ -28,6 +30,8 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
+from app.data.split_artifacts import load_split_artifact
+from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.calibration import (
@@ -45,7 +49,6 @@ from app.ml.contracts import (
     extract_feature_metadata,
     temporary_build_preprocessor,
     temporary_partition_validation_split,
-    temporary_prepare_split,
 )
 from app.ml.evaluate import (
     SelectionCandidate,
@@ -56,13 +59,24 @@ from app.ml.evaluate import (
     validate_metric_config,
 )
 from app.ml.storage import (
+    RUNS_DIRNAME,
+    SPLIT_FILENAME,
     new_run_id,
     save_baselines_record,
     save_evaluation_record,
     save_run_artifacts,
 )
 from app.ml.sufficiency import calibration_size_warning, check_split_sufficiency
-from app.ml.tabpfn_support import tabpfn_status
+from app.ml.tabpfn_support import (
+    TABPFN_LICENSE_NOTE,
+    TABPFN_MODEL_VERSION,
+    TabPFNSkippedError,
+    check_tabpfn_limits,
+    create_tabpfn_v2_classifier,
+    resolve_tabpfn_device,
+    tabpfn_limits_metadata,
+    tabpfn_status,
+)
 from app.schemas.experiment import (
     ClassImbalanceRecord,
     DatasetFingerprint,
@@ -76,12 +90,22 @@ from app.schemas.workflow import (
     SessionConfigResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 TRAIN_JOB_KIND = "train"
 LR_MODEL_VERSION = "1.0"
 RF_MODEL_VERSION = "1.0"
 XGB_MODEL_VERSION = "1.0"
 SELECTION_BASIS = "validation_selection"
-_TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost")
+_TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "joblib", "xgboost", "tabpfn", "torch")
+TABPFN_IMBALANCE_NOTE = (
+    "TabPFN v2 does not support class_weight; class imbalance was not reweighted during "
+    "fitting (calibration is applied on the held-out calibration split)."
+)
+TABPFN_DETERMINISM_NOTE = (
+    "TabPFN v2 is seeded with random_state and torch.manual_seed; minor floating-point "
+    "differences may occur across hardware or PyTorch backends."
+)
 
 # Single source for conservative default hyperparameters per model (seed added per run).
 DEFAULT_LR_HYPERPARAMETERS: dict[str, Any] = {
@@ -187,6 +211,18 @@ def compute_class_imbalance(
         )
         return record, {"scale_pos_weight": scale_pos_weight}
 
+    if model_name == "tabpfn":
+        record = ClassImbalanceRecord(
+            strategy="none_unsupported",
+            computed_on="train",
+            train_class_counts=counts,
+            train_positive_rate=positive_rate,
+            class_weight=None,
+            effective_weights={},
+            scale_pos_weight=None,
+        )
+        return record, {}
+
     raise ValidationFailed(f"Unsupported model for class-imbalance weighting: {model_name}.")
 
 
@@ -208,6 +244,9 @@ def _fit_and_build_run(
     run_id: str | None = None,
     calibrate: bool = False,
     isotonic_min_rows: int = 1000,
+    model_license: str | None = None,
+    model_limits: dict[str, Any] | None = None,
+    pre_fit_check: Callable[[Any, Any], None] | None = None,
 ) -> TrainedRun:
     """Fit preprocessing + model on train only, calibrate on cal only, evaluate on selection only.
 
@@ -246,6 +285,8 @@ def _fit_and_build_run(
     )
     if len(feature_names_out) != X_train_t.shape[1]:
         raise RuntimeError("Transformed feature count does not match extracted feature names.")
+    if pre_fit_check is not None:
+        pre_fit_check(X_train_t, split.y_train)
 
     train_start = time.perf_counter()
     model.fit(X_train_t, split.y_train)
@@ -290,9 +331,9 @@ def _fit_and_build_run(
         if cal_outcome.limitation_note:
             cal_warnings.append(cal_outcome.limitation_note)
         if calibrator is not None:
-            infer_start = time.perf_counter()
-            apply_calibrator(model.predict_proba(X_eval_t)[:, -1], calibrator)
-            inference_time_s = max(0.0, time.perf_counter() - infer_start)
+            cal_infer_start = time.perf_counter()
+            apply_calibrator(raw_eval_scores, calibrator)
+            inference_time_s += max(0.0, time.perf_counter() - cal_infer_start)
 
     validation_metrics = compute_metrics(eval_y, eval_scores, k=k)
 
@@ -351,6 +392,8 @@ def _fit_and_build_run(
         warnings=all_warnings,
         user_overrides=list(user_overrides or []),
         library_versions=collect_library_versions(),
+        model_license=model_license,
+        model_limits=model_limits,
     )
     return TrainedRun(
         run_id=resolved_run_id,
@@ -489,6 +532,99 @@ def train_xgboost_run(
     )
 
 
+def train_tabpfn_run(
+    prepared: PreparedSplit,
+    preprocessor: PreprocessorBundle,
+    *,
+    dataset: DatasetFingerprint,
+    prediction_moment: str,
+    primary_metric: str,
+    k: int | None,
+    user_overrides: list[str] | None = None,
+    extra_warnings: list[str] | None = None,
+    run_id: str | None = None,
+    calibrate: bool = False,
+    isotonic_min_rows: int = 1000,
+    model_factory: Callable[..., tuple[Any, dict[str, Any]]] | None = None,
+    device: str | None = None,
+) -> TrainedRun:
+    """Fit per-model unscaled preprocessing + TabPFN v2 on train only (T-024, D9).
+
+    Raises `TabPFNSkippedError` with a user-safe reason whenever TabPFN is unavailable,
+    weights are missing locally, dataset dimensions exceed v2/CPU limits, or execution
+    fails due to resource/runtime constraints.
+    """
+    class_imbalance, _ = compute_class_imbalance(prepared.y_train, "tabpfn")
+    resolved_device = (
+        device if device is not None else ("cpu" if model_factory is not None else None)
+    )
+    if model_factory is None:
+        available, reason = tabpfn_status()
+        if not available:
+            raise TabPFNSkippedError(reason or "TabPFN v2 is not available.")
+    if resolved_device is None:
+        resolved_device = resolve_tabpfn_device()
+
+    raw_limit_reason = check_tabpfn_limits(
+        n_train_rows=len(prepared.y_train),
+        n_features=len(prepared.input_columns),
+        n_classes=len(np.unique(prepared.y_train)),
+        device=resolved_device,
+    )
+    if raw_limit_reason is not None:
+        raise TabPFNSkippedError(raw_limit_reason)
+
+    factory = model_factory or create_tabpfn_v2_classifier
+    model, hyperparameters = factory(seed=prepared.seed, device=resolved_device)
+
+    def _check_encoded_limits(X_train_t: Any, y_train: Any) -> None:
+        encoded_limit_reason = check_tabpfn_limits(
+            n_train_rows=len(y_train),
+            n_features=int(X_train_t.shape[1]),
+            n_classes=len(np.unique(y_train)),
+            device=resolved_device,
+        )
+        if encoded_limit_reason is not None:
+            raise TabPFNSkippedError(encoded_limit_reason)
+
+    tabpfn_warnings = [*(extra_warnings or []), TABPFN_IMBALANCE_NOTE, TABPFN_DETERMINISM_NOTE]
+    try:
+        return _fit_and_build_run(
+            model_name="tabpfn",
+            model_version=TABPFN_MODEL_VERSION,
+            model=model,
+            hyperparameters=hyperparameters,
+            prepared=prepared,
+            preprocessor=preprocessor,
+            dataset=dataset,
+            prediction_moment=prediction_moment,
+            primary_metric=primary_metric,
+            k=k,
+            class_imbalance=class_imbalance,
+            user_overrides=user_overrides,
+            extra_warnings=tabpfn_warnings,
+            run_id=run_id,
+            calibrate=calibrate,
+            isotonic_min_rows=isotonic_min_rows,
+            model_license=TABPFN_LICENSE_NOTE,
+            model_limits=tabpfn_limits_metadata(device=resolved_device),
+            pre_fit_check=_check_encoded_limits,
+        )
+    except (TabPFNSkippedError, ValidationFailed, AssertionError):
+        raise
+    except MemoryError as exc:
+        logger.warning("TabPFN v2 skipped due to memory limit: %s", type(exc).__name__)
+        raise TabPFNSkippedError(
+            "TabPFN v2 skipped: insufficient memory on this machine to complete training."
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - isolate runtime/torch failures without crashing job
+        logger.warning("TabPFN v2 skipped due to runtime error: %s", type(exc).__name__)
+        raise TabPFNSkippedError(
+            "TabPFN v2 skipped: the model could not complete training or inference in this "
+            "environment."
+        ) from exc
+
+
 _MODEL_TRAINERS: dict[ModelName, Callable[..., TrainedRun]] = {
     "logistic_regression": train_logistic_regression_run,
     "random_forest": train_random_forest_run,
@@ -520,24 +656,119 @@ def _load_session_config(store: SessionStore, session_id: str) -> SessionConfigR
     return config
 
 
+def _persist_and_verify_a2_splits(
+    *,
+    store: SessionStore,
+    session_id: str,
+    df: Any,
+    config: SessionConfigResponse,
+    raw_prepared: PreparedSplit,
+    trained_runs: dict[str, TrainedRun],
+    expected_dataset: DatasetFingerprint,
+    seed: int,
+) -> dict[str, str]:
+    """Persist A2 v2 split artifacts per trained run and verify exact provenance & fingerprint.
+
+    Verifies raw CSV bytes before persisting and reloads each persisted `split.json` to
+    confirm its dataset fingerprint (`sha256`, `rows`, `columns`) matches the fitted
+    `ExperimentRecord.dataset` (catching raw-byte edits such as appended blank lines that
+    preserve parsed-frame identity). Cleans up newly written `split.json` files on failure.
+    """
+    current_bytes = store.dataset_path(session_id).read_bytes()
+    if hashlib.sha256(current_bytes).hexdigest() != expected_dataset.sha256:
+        raise ValidationFailed(
+            "The session dataset changed during training; results were not published."
+        )
+
+    split_artifact_refs: dict[str, str] = {}
+    created_paths: list[Path] = []
+    try:
+        for run in trained_runs.values():
+            split_path = store.resolve_in_session(
+                session_id, RUNS_DIRNAME, run.run_id, SPLIT_FILENAME
+            )
+            preexisted = split_path.exists()
+            try:
+                persisted_split, split_ref = prepare_run_split(
+                    df,
+                    config,
+                    store=store,
+                    session_id=session_id,
+                    run_id=run.run_id,
+                    seed=seed,
+                )
+            finally:
+                if not preexisted and split_path.exists():
+                    created_paths.append(split_path)
+
+            expected_ref = f"{RUNS_DIRNAME}/{run.run_id}/{SPLIT_FILENAME}"
+            if split_ref != expected_ref:
+                raise RuntimeError("Persisted A2 split reference does not match the run ID.")
+            if (
+                persisted_split.split_strategy != raw_prepared.split_strategy
+                or persisted_split.train_indices != raw_prepared.train_indices
+                or persisted_split.valid_indices != raw_prepared.valid_indices
+                or persisted_split.test_indices != raw_prepared.test_indices
+            ):
+                raise RuntimeError(
+                    "Persisted A2 split artifact does not match the shared training split."
+                )
+
+            artifact = load_split_artifact(store, session_id, run.run_id)
+            if (
+                artifact.schema_version != 2
+                or artifact.run_id != run.run_id
+                or artifact.dataset != expected_dataset
+                or artifact.dataset != run.experiment_record.dataset
+            ):
+                raise ValidationFailed(
+                    "The persisted split dataset fingerprint does not match the trained "
+                    "experiment record; results were not published."
+                )
+            if (
+                artifact.split_strategy != raw_prepared.split_strategy
+                or artifact.train != raw_prepared.train_indices
+                or artifact.valid != raw_prepared.valid_indices
+                or artifact.test != raw_prepared.test_indices
+            ):
+                raise RuntimeError(
+                    "Reloaded A2 split artifact does not match the shared training split."
+                )
+            split_artifact_refs[run.run_id] = split_ref
+    except BaseException:
+        for path in created_paths:
+            try:
+                if path.exists():
+                    path.unlink()
+                path.parent.rmdir()
+            except OSError:
+                pass
+        raise
+    return split_artifact_refs
+
+
 def train_models_job(
     params: dict[str, Any],
     progress: ProgressFn,
     *,
     store: SessionStore | None = None,
-    split_builder: SplitBuilder = temporary_prepare_split,
+    split_builder: SplitBuilder = prepare_split,
     preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
     isotonic_min_rows: int | None = None,
     thresholds: Thresholds | None = None,
     enforce_sufficiency_gate: bool | None = None,
+    tabpfn_factory: Callable[..., tuple[Any, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared split and seed, enforces per-split data
-    sufficiency in all runtime paths (and whenever `thresholds` or
-    `enforce_sufficiency_gate=True` is provided), fits calibrators strictly on the
-    calibration split, selects the winner strictly on selection-set primary_metric, and
-    evaluates the test set once for the winning model only.
+    Trains requested models on one shared A2 leakage-aware split (`prepare_split` /
+    `prepare_run_split`, persisting v2 `runs/<run_id>/split.json` per trained run) and
+    seed, applies the temporary D2 50/50 calibration/selection validation partition until
+    A2 T-016 provides it, enforces per-split data sufficiency in all runtime paths (and
+    whenever `thresholds` or `enforce_sufficiency_gate=True` is provided), fits
+    calibrators strictly on the calibration split, selects the winner strictly on
+    selection-set primary_metric, and evaluates the test set once for the winning model
+    only.
     """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
@@ -618,6 +849,7 @@ def train_models_job(
     trained_runs: dict[str, TrainedRun] = {}
     run_ids: list[str] = []
     model_summaries: list[dict[str, Any]] = []
+    skipped_models: dict[str, str] = {}
     total_models = len(raw_models)
 
     for idx, model_name in enumerate(raw_models, start=1):
@@ -653,20 +885,47 @@ def train_models_job(
                 }
             )
         elif model_name == "tabpfn":
-            available, reason = tabpfn_status()
-            skip_reason = (
-                "TabPFN training is not implemented yet (T-024)."
-                if available
-                else (reason or "TabPFN is not available.")
+            progress(step_progress - 0.1, "Training and calibrating tabpfn")
+            preprocessor = preprocessor_builder(
+                model_name, prepared.numeric_columns, prepared.categorical_columns
             )
-            model_summaries.append(
-                {
-                    "model_name": model_name,
-                    "status": "skipped",
-                    "run_id": None,
-                    "reason": skip_reason,
-                }
-            )
+            try:
+                trained = train_tabpfn_run(
+                    prepared,
+                    preprocessor,
+                    dataset=fingerprint,
+                    prediction_moment=config.prediction_moment,
+                    primary_metric=config.primary_metric.value,
+                    k=config.k,
+                    user_overrides=user_overrides,
+                    extra_warnings=sufficiency_warnings,
+                    calibrate=True,
+                    isotonic_min_rows=resolved_isotonic_min_rows,
+                    model_factory=tabpfn_factory,
+                )
+            except TabPFNSkippedError as exc:
+                skipped_models["tabpfn"] = exc.reason
+                model_summaries.append(
+                    {
+                        "model_name": model_name,
+                        "status": "skipped",
+                        "run_id": None,
+                        "reason": exc.reason,
+                    }
+                )
+            else:
+                trained_runs[trained.run_id] = trained
+                run_ids.append(trained.run_id)
+                model_summaries.append(
+                    {
+                        "model_name": model_name,
+                        "status": "ok",
+                        "run_id": trained.run_id,
+                        "reason": None,
+                        "score_type": trained.metadata.score_type,
+                        "calibration_method": trained.metadata.calibration_method,
+                    }
+                )
         progress(step_progress, f"Finished {model_name}")
 
     selected_model: ModelName | None = None
@@ -722,7 +981,55 @@ def train_models_job(
             baselines, prepared.y_train, prepared.y_test, seed=seed, k=config.k
         )
 
-    progress(0.95, "Saving model artifacts, calibrators, records, and evaluation summary")
+    progress(0.95, "Saving model artifacts, split provenance, calibrators, and evaluation summary")
+    if skipped_models:
+        for rid, run in list(trained_runs.items()):
+            trained_runs[rid] = TrainedRun(
+                run_id=run.run_id,
+                model=run.model,
+                pipeline=run.pipeline,
+                metadata=run.metadata,
+                experiment_record=run.experiment_record.model_copy(
+                    update={"skipped_models": dict(skipped_models)}
+                ),
+                calibrator=run.calibrator,
+            )
+
+    split_artifact_refs: dict[str, str] = {}
+    persist_a2_split = split_builder is prepare_split
+    if persist_a2_split and trained_runs:
+        split_artifact_refs = _persist_and_verify_a2_splits(
+            store=session_store,
+            session_id=session_id,
+            df=df,
+            config=config,
+            raw_prepared=raw_prepared,
+            trained_runs=trained_runs,
+            expected_dataset=fingerprint,
+            seed=seed,
+        )
+        for rid, run in list(trained_runs.items()):
+            split_ref = split_artifact_refs[rid]
+            trained_runs[rid] = TrainedRun(
+                run_id=run.run_id,
+                model=run.model,
+                pipeline=run.pipeline,
+                metadata=run.metadata.model_copy(update={"split_artifact_ref": split_ref}),
+                experiment_record=run.experiment_record.model_copy(
+                    update={"split_artifact_ref": split_ref}
+                ),
+                calibrator=run.calibrator,
+            )
+
+    for summary in model_summaries:
+        run_id = summary.get("run_id")
+        if (
+            summary.get("status") == "ok"
+            and isinstance(run_id, str)
+            and run_id in split_artifact_refs
+        ):
+            summary["split_artifact_ref"] = split_artifact_refs[run_id]
+
     for run in trained_runs.values():
         save_run_artifacts(
             session_store,
