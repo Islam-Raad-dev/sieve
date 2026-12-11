@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11: Team decisions on A3 tasks and thresholds
+- Docs: BRD §8 lists the four A3 training thresholds (`calibration_isotonic_min_rows`,
+  `min_split_class_count`, `min_split_groups`, `min_calibration_rows_warning`).
+- Docs: BRD FR-012 is now MUST: TabPFN is a core model, still skipped with a reason when it is
+  unavailable or over its limits. T-024 is MUST. AGENTS.md no longer calls it optional,
+  lists Random Forest, and says the chat LLM runs in the cloud on Groq.
+- Docs: T-021 is COMPLETED; T-037 and T-038 are deferred until
+  after the 17 Dec submission.
+
 ## 2026-12-11: Widen TabPFN AppError re-raise and refresh A3/project status docs (T-019, T-020, T-024, T-046)
 - Fixed: widened `train_tabpfn_run` exception re-raise in `backend/app/ml/train.py` from `ValidationFailed` to `AppError` so `SessionCorrupted` and `SessionExpired` propagate instead of being swallowed as `TabPFNSkippedError`; added unit test coverage in `backend/tests/test_ml_tabpfn.py`.
 - Updated: refreshed stale status summary and A3 task rows in `TASKS.md` (recording PR #27, exact remaining PR #25/PR #26/joint A3-A4 compatibility checks, accurate `kareem.dev` A4 status and Legacy LR Replay retention of `temporary_prepare_split`, and `proposed: defer, pending team confirmation` notes on T-037/T-038) and refreshed the top `Current status` and `Last session` blocks in `docs/PROJECT_CONTEXT.md`.
