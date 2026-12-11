@@ -2,10 +2,27 @@
 
 ## Current status
 
-As of 2026-12-08, upload, setup, quality/leakage checks, training, model comparison, dashboard
-and export work. Not connected yet: EDA, explanations, new-lead scoring and the chat agent (see
-the endpoint table in `docs/ARCHITECTURE.md` §3). Training still uses the temporary stratified
-split (KI-6). Task status lives in `TASKS.md`.
+As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
+with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
+implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
+preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
+and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
+This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
+`TASKS.md`.
+
+## Last session
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
+- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
+  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
+  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
+  → all checks passed.
+- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
+  notes; merged changes from `origin/main`.
+- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
+- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
+  remaining work.
 
 ## Repo map
 ```
@@ -219,17 +236,12 @@ jobs, and Explain and Score page integration are pending.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
-  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
-  motion; marked merged T-033/T-034 complete.
-- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
-  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
-  `git diff --check` passed.
-- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
-  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
-  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Done:** Clarified in the README and project context which capabilities are on `main`, which
+  workflow features remain incomplete, and that mock fixture results are not real model results.
+- **Tests:** Documentation-only update; tests not run.
+- **Files changed:** `README.md`, `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
-  T-028, while T-040 awaits the WBS template.
+  T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 - **Date / author:** 2026-12-09, Islam (area A3, branch `islam.dev`).
 - **Done:** Synced `islam.dev` with `origin/main` after PR #20 (`3a60554`, T-024 merged), wired production A3 training (`backend/app/ml/train.py`) to A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`), and addressed Kareem's PR #23 review findings: (1) every trained run (`logistic_regression`, `random_forest`, `xgboost`, `tabpfn`) shares one A2 outer 60/20/20 split and persists `<session>/runs/<run_id>/split.json` (schema v2) after sufficiency checks pass and only for non-skipped runs; (2) added durable additive per-run provenance marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) to both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change, `strict=True` legacy-compatible) and enforced cross-record/on-disk consistency in `save_run_artifacts` (`backend/app/ml/storage.py`); (3) added `_persist_and_verify_a2_splits` in `train.py` verifying raw CSV SHA-256 before persistence and reloading each persisted `split.json` via `load_split_artifact` to confirm `artifact.dataset == experiment_record.dataset` (catching raw-byte edits such as appended blank lines that preserve parsed-frame identity, including TOCTOU races) and cleaning up newly written `split.json` files on failure before publishing any run artifacts; (4) removed `temporary_prepare_split` from `train.py` while keeping `# TEMPORARY` adapters in `contracts.py` (`temporary_build_preprocessor` pending A2 T-015, `temporary_partition_validation_split` pending A2 D2 50/50 with UTC/blank-group alignment, and `temporary_prepare_split` retained for A4 legacy compatibility). Added 11 tests in `backend/tests/test_ml_split_wiring.py`; updated Islam's `TASKS.md` rows.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10: Refresh implementation status and export findings
+- Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
+- Fixed: `/export` includes findings from the shared quality service (T-034).
+- Verified: backend API tests 42 passed; changed-file Ruff passed; frontend lint, 75 tests, and build passed.
 ## 2026-12-09: Production wiring of A3 training to A2 T-016 split artifacts (T-019, T-020, T-024, T-046)
 - Updated: `train_models_job` in `backend/app/ml/train.py` now uses A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`) by default instead of `temporary_prepare_split`, persisting `<session>/runs/<run_id>/split.json` (schema v2 provenance) for every trained model run after sufficiency checks pass so A4 can recover exact validation rows via `load_validation_rows` (with zero orphan artifacts on failed gates, skipped models, or cross-partition duplicates).
 - Added: durable additive per-run marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) on both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change) with producer-side consistency and on-disk existence enforcement in `save_run_artifacts` (`backend/app/ml/storage.py`).
@@ -30,6 +34,17 @@
 - Fixed: closed the outer-split vs inner-partition 2-per-class validation gap in `backend/app/ml/contracts.py` across stratified, group, and chronological splits, using an old-first group-split path that preserves exact `origin/main` row membership and ordering for every previously valid run and verifies inner 50/50 group partitionability (>= 2 groups per class in validation and passing `_partition_validation_group`) before accepting fallback splits.
 - Added: train-only class-imbalance weighting (`class_weight="balanced"` for Logistic Regression and Random Forest; `scale_pos_weight` for XGBoost; no SMOTE/resampling) recorded in `ExperimentRecord.class_imbalance` and `hyperparameters`.
 - Verified: backend `pytest` 654 passed, 1 skipped; `ruff check . ../scripts` and changed-file `ruff format --check` clean; `scripts/export_openapi.py` 14 paths; frontend `npm run lint`, 71 Vitest tests, and `npm run build` passed.
+
+## 2026-12-06: Include quality findings in export (T-034)
+- Fixed: `/export` now includes findings from the same quality, leakage, and personal-data service
+  used by `/quality`; removed the obsolete limitation that these findings may be unavailable.
+- Verified: API tests 42 passed; changed-file Ruff passed.
+
+## 2026-12-06: Sync project status and workspace header
+- Updated: README and project context now distinguish implemented workflows from pending integration.
+- Updated: removed the redundant monogram beside the Sieve logo in the workspace header.
+- Verified: backend 478 passed, 1 xfailed; frontend lint passed, 59 tests passed, and production
+  build passed with the existing Plotly chunk-size warning.
 
 ## 2026-12-07: Saved setup is shown again (T-011, T-012)
 - Added: `config` in the session response (`GET` and `POST /sessions`): the saved setup, or null
@@ -123,6 +138,11 @@
   session with a message instead of showing an error.
 - Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
   59 passed; lint, ruff check, and build passed.
+
+## 2026-11-29: Clarify current implementation status
+- Updated: README now distinguishes working backend capabilities from mock-only demonstrations and
+  lists the major workflow features that are still incomplete on `main`.
+- Verified: documentation-only change; no tests run.
 
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and
