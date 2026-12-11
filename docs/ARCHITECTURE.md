@@ -106,6 +106,8 @@ stateDiagram-v2
 Jobs run in daemon threads (`JobManager.submit`). Kinds are registered with
 `register_kind(kind, fn)`; `fn(params, progress)` returns a JSON-able result. On startup the app
 calls `mark_interrupted()`. Interrupted jobs are never resumed; the user restarts them.
+Kinds registered with `heavy=True` share one process-local execution lock. Direct expensive work
+such as SHAP must use `JobManager.heavy_operation()` too, so it cannot overlap heavy jobs.
 
 ## 6. Chat streaming
 `POST /sessions/{id}/chat` returns `text/event-stream` with events:
