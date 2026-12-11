@@ -17,7 +17,7 @@ describe('ChatPanel', () => {
       </SessionProvider>,
     );
     expect(await screen.findByText('LLM unavailable')).toBeInTheDocument();
-    expect(screen.getByText(/no Ollama Cloud API key/)).toBeInTheDocument();
+    expect(screen.getByText(/no cloud LLM API key/)).toBeInTheDocument();
     expect(screen.getByText(/processed by a cloud LLM/)).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toBeDisabled();
   });

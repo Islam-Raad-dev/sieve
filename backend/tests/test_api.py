@@ -166,10 +166,23 @@ def test_export_report_contains_local_summary_without_raw_data(client, session_i
     report = res.json()
     assert report["session_id"] == session_id
     assert report["dataset"] == {"rows": 300, "columns": 11}
-    assert report["quality_findings"] == []
+    assert report["quality_findings"] == client.get(
+        f"/api/v1/sessions/{session_id}/quality"
+    ).json()["findings"]
     assert isinstance(report["user_overrides"], list)
     assert report["model_comparison"] is None
     assert report["limitations"]
+
+
+def test_export_report_includes_quality_findings(client, fixture_bytes):
+    files = {"file": ("tiny.csv", fixture_bytes("tiny.csv"), "text/csv")}
+    session_id = client.post("/api/v1/sessions", files=files).json()["session_id"]
+
+    quality = client.get(f"/api/v1/sessions/{session_id}/quality").json()
+    report = client.get(f"/api/v1/sessions/{session_id}/export").json()
+
+    assert report["quality_findings"] == quality["findings"]
+    assert any(finding["code"] == "TOO_FEW_ROWS" for finding in report["quality_findings"])
 
 
 def test_quality_report_without_config_runs_target_free_checks(client, session_id):

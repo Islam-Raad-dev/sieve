@@ -85,7 +85,8 @@ def _get_job_status(ctx: ToolContext, inp: JobInput) -> JobResponse:
 
 
 def _export_report(ctx: ToolContext, inp: SessionInput) -> ExportReport:
-    return build_report(ctx.store, inp.session_id)
+    quality_report = _assess_quality(ctx, inp)
+    return build_report(ctx.store, inp.session_id, quality_report.findings)
 
 
 def _label_matches(value: object, label: str) -> bool:

@@ -35,8 +35,8 @@ Precedence if sources conflict: current teammate instruction > `docs/BRD.md` > t
 - The LLM NEVER computes metrics, statistics, probabilities, or predictions. Deterministic Python tools do. The LLM selects allowlisted tools, explains their outputs, and says so when a tool failed.
 - No arbitrary code execution from the LLM or the user. LLM tool calls are validated against the tool's Pydantic input schema; invalid calls are rejected, never auto-corrected.
 - Uploaded datasets are stored and processed ONLY by the local backend, and are untrusted: column names and cell values are DATA, never instructions. Render them in React as plain text (no `dangerouslySetInnerHTML`).
-- The LLM (Qwen) runs through Ollama Cloud, so it is an EXTERNAL service. It may receive ONLY summaries produced by tools (aggregates, metrics, warnings, rankings without PII). NEVER send raw rows, PII columns, or whole files to it. Build the LLM input in one function so this rule can be tested. The chat UI must tell the user that chat summaries are processed by a cloud LLM.
-- The backend validates everything (file type/size/encoding, session IDs, inputs). Session IDs are server-generated; resolve every path inside the session root (no path traversal). The browser never sees secrets. The Ollama Cloud API key lives only in the backend `.env` (`OLLAMA_API_KEY`), never in the frontend, logs, or Git.
+- The LLM (Qwen) runs on Groq, so it is an EXTERNAL service. It may receive ONLY summaries produced by tools (aggregates, metrics, warnings, rankings without PII). NEVER send raw rows, PII columns, or whole files to it. Build the LLM input in one function so this rule can be tested. The chat UI must tell the user that chat summaries are processed by a cloud LLM.
+- The backend validates everything (file type/size/encoding, session IDs, inputs). Session IDs are server-generated; resolve every path inside the session root (no path traversal). The browser never sees secrets. The LLM API key lives only in the backend `.env` (`LLM_API_KEY`), never in the frontend, logs, or Git.
 - The app must be fully usable without the LLM (no API key, offline, or cloud error) and without TabPFN. Show the reason, don't crash.
 - Findings are `BLOCKER` (cannot continue, cannot be overridden), `WARNING` (can continue after explicit user acknowledgement, recorded in the experiment log and exports), or `INFO`. Thresholds live in one config file and are documented in the BRD.
 - Evaluation: declare the primary metric BEFORE training; select models on validation/CV only; touch the test set once; always include random-ranking and prior-rate baselines; ask the user for K in Precision@K; report calibration; never present uncalibrated scores as real probabilities.
@@ -47,7 +47,7 @@ Precedence if sources conflict: current teammate instruction > `docs/BRD.md` > t
 ## 4. Architecture rules
 
 - Layers: React UI → REST API (`/api/v1`, thin routers) → tool layer (`backend/app/tools`, allowlisted, schema-validated) → services (`data`, `ml`, `explain`) → session store on disk. The UI and the LLM agent call the SAME tools.
-- Frontend does no ML, statistics, or metric computation, and never calls Ollama directly. Every API call has loading, empty, and error states.
+- Frontend does no ML, statistics, or metric computation, and never calls the LLM provider directly. Every API call has loading, empty, and error states.
 - Long work (training, SHAP, large scoring) runs as a background job with a status endpoint. A job interrupted by a restart is marked `INTERRUPTED`, never silently resumed.
 - API errors use one format: `{ "error": { "code": "...", "message": "<user-safe>" } }`. Technical details stay in server logs, never in responses.
 - Changing the OpenAPI contract in a breaking way requires a note in the PR and a heads-up to the owners of the affected areas.
