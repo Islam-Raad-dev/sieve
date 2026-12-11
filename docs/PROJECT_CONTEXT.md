@@ -2,10 +2,27 @@
 
 ## Current status
 
-As of 2026-12-08, upload, setup, quality/leakage checks, training, model comparison, dashboard
-and export work. Not connected yet: EDA, explanations, new-lead scoring and the chat agent (see
-the endpoint table in `docs/ARCHITECTURE.md` §3). Training still uses the temporary stratified
-split (KI-6). Task status lives in `TASKS.md`.
+As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
+with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
+implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
+preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
+and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
+This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
+`TASKS.md`.
+
+## Last session
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
+- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
+  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
+  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
+  → all checks passed.
+- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
+  notes; merged changes from `origin/main`.
+- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
+- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
+  remaining work.
 
 ## Repo map
 ```
@@ -219,17 +236,12 @@ jobs, and Explain and Score page integration are pending.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
-  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
-  motion; marked merged T-033/T-034 complete.
-- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
-  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
-  `git diff --check` passed.
-- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
-  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
-  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Done:** Clarified in the README and project context which capabilities are on `main`, which
+  workflow features remain incomplete, and that mock fixture results are not real model results.
+- **Tests:** Documentation-only update; tests not run.
+- **Files changed:** `README.md`, `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
-  T-028, while T-040 awaits the WBS template.
+  T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 - **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
 - **Done:** Synced `islam.dev` with `origin/main` after PR #23 (`9923612`, A2 T-016 split wiring merged) and hardened the A3 publish phase in PR #27 (including fixes for Kareem's review findings): (1) replaced bare callable identity (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` layers while forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and set `split_artifact_ref`; (2) added a final raw-byte dataset fingerprint recheck (`_verify_dataset_unchanged`) right after model/pipeline/calibrator serialization and before publishing `baselines.json`/`evaluation.json`; (3) added `best_effort_remove_paths` (with explicit empty-dir tracking) and `best_effort_restore_bytes` in `backend/app/ml/storage.py`, guarded temp-file unlink errors inside `atomic_write_joblib` so original write errors are never masked, moved `calibrator` validation before binary writes in `save_run_artifacts`, and wrapped the `train_models_job` publish phase so failures remove newly created files and empty run directories (including after a failed first `split.json` replace) and atomically restore previous `baselines.json` contents if retraining fails while publishing `evaluation.json` (or remove newly created `baselines.json` if none existed before) without touching prior runs or masking the triggering exception. Added 9 focused tests (12 test cases, 23 total) in `backend/tests/test_ml_split_wiring.py`. No schema/contract or OpenAPI changes; did not touch `full_level=True` or `split_artifact_ref` contract (waiting on A2 PR #25).

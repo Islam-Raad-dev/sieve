@@ -66,7 +66,7 @@ Not started: preprocessing (T-015), one real chat tool call (T-030/T-031).
 | T-031 | LangGraph agent with at least one real tool | A5 | NOT_STARTED | MUST | T-030 | FR-020, NFR-001, NFR-002 | 5 | UNASSIGNED | UNASSIGNED | Mocked-LLM tests: invalid calls rejected, numbers only from tools | pytest |
 | T-032 | Chat UI + SSE streaming | A5 | NOT_STARTED | MUST | T-031 | FR-020, AC-009 | 3 | UNASSIGNED | UNASSIGNED | Streams; unavailable state; cloud notice | Vitest |
 | T-033 | Dashboard assembly | A6 | COMPLETED | SHOULD | T-023, T-028 | FR-018 | 3 | Kefah | UNASSIGNED | Overview, quality, models, features, ranking, warnings | Merged in PR #6; responsive workflow design verified; lint passed; 31 Vitest tests passed; production build passed |
-| T-034 | Export/report | A6 | COMPLETED | SHOULD | T-023 | FR-019 | 3 | Kefah | UNASSIGNED | Includes warnings, overrides, limitations | Merged in PR #6; API tests 26 passed; frontend 30 passed; Ruff/lint/build passed |
+| T-034 | Export/report | A6 | COMPLETED | SHOULD | T-023 | FR-019 | 3 | Kefah | UNASSIGNED | Includes warnings, overrides, limitations | Merged in PR #6; API tests 26 passed; frontend 30 passed; Ruff/lint/build passed. 2026-12-06: export now includes findings from the shared quality service; `tests/test_api.py`: 42 passed; changed-file Ruff passed. |
 | T-035 | Session auto-expiry cleanup + UI | A6 | COMPLETED | COULD | T-003 | FR-022 | 2 | Kefah | UNASSIGNED | Expired sessions deleted on start; stale browser session IDs are cleared | Targeted pytest 2 passed; frontend 26 passed; Ruff and frontend lint passed |
 | T-036 | Playwright end-to-end test | A6 | NOT_STARTED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Playwright |
 | T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest |
@@ -86,7 +86,7 @@ Not started: preprocessing (T-015), one real chat tool call (T-030/T-031).
   by T-010 on 2026-11-29.
 - KI-4 (the Setup page could not show a saved setup, and saving again lost
   `acknowledged_warnings`): resolved by T-011/T-012 on 2026-12-07 and T-014 on 2026-12-08.
-- KI-5: `/export` still returns `quality_findings: []` (T-034).
+- KI-5: RESOLVED 2026-12-06 — `/export` now includes the shared quality service findings (T-034).
 - KI-6: `backend/app/ml/contracts.py` is a temporary A2 adapter until T-015/T-016 merge (T-019).
 - KI-7: quality, leakage, and PII severities the BRD does not specify, and the two T-013
   thresholds, are `[ASSUMPTION]`; the team must confirm them (BRD section 8).
