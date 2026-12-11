@@ -1760,7 +1760,7 @@ function main(D) {
     {id: "store", shape: "database", x: 1230, y: 250, w: 150, h: 150, label: "Session store\n(on disk)", area: "A6", tasks: "T-003"},
     {id: "agentA", shape: "predefined", x: 710, y: 470, w: 170, h: 70, label: "Agent\n(LangGraph)", area: "A5", tasks: "T-031"},
     {id: "builder", shape: "process", x: 960, y: 520, w: 180, h: 64, label: "LLM input builder", area: "A5", tasks: "T-030"},
-    {id: "cloudA", shape: "cloud", x: 1230, y: 600, w: 190, h: 100, label: "Qwen via\nOllama Cloud", area: "A5"}
+    {id: "cloudA", shape: "cloud", x: 1230, y: 600, w: 190, h: 100, label: "Qwen via\nGroq", area: "A5"}
   ].map(function (c) { return Object.assign(c, D.comps[c.id]); });
   var arch = document.getElementById('arch');
   var AW = 1360, AH = 690;

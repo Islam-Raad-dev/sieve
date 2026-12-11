@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)
+- Fixed: replaced bare callable-identity detection (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` wrappers and forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and record `split_artifact_ref`.
+- Added: final raw-byte dataset fingerprint recheck (`_verify_dataset_unchanged`) in `train_models_job` right after run artifact serialization and before publishing `baselines.json` and `evaluation.json`, rejecting mid-publish dataset edits before any evaluation summary is written.
+- Added: best-effort rollback (`best_effort_remove_paths` with explicit newly created directory tracking and `best_effort_restore_bytes` in `backend/app/ml/storage.py`) across `save_run_artifacts` and the `train_models_job` publish phase (plus pre-write calibrator validation in `save_run_artifacts` and non-masking temp-file cleanup in `atomic_write_joblib`), removing newly created files and newly created empty run directories (including after a failed first `split.json` replace) and restoring prior `baselines.json` bytes if retraining fails while publishing `evaluation.json` (or removing new `baselines.json` when none existed before) without touching pre-existing runs or masking the original exception.
+- Added: 9 focused regression tests (12 test cases; 23 total) in `backend/tests/test_ml_split_wiring.py` covering `functools.partial` (plain and with `ratios`), `functools.wraps`, `Mock(wraps=prepare_split)`, non-A2 `partial`, post-serialization dataset mutation, binary/evaluation write-failure cleanup, failed retrain `baselines.json` restoration, failed first `split.json` empty run-dir removal + export health, `atomic_write_joblib` temp-unlink non-masking, pre-write calibrator validation, and cleanup `OSError` non-masking.
+
+## 2026-12-10: Refresh implementation status and export findings
+- Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
+- Fixed: `/export` includes findings from the shared quality service (T-034).
+- Verified: backend API tests 42 passed; changed-file Ruff passed; frontend lint, 75 tests, and build passed.
+
+## 2026-12-09: Chat assistant answers with the LangGraph agent (T-031)
+- Added: LangGraph agent (`app/agent/graph.py`): the LLM picks allowlisted tools, Sieve validates
+  and runs them through the tool registry with the user's own session, and the LLM explains the
+  filtered results. Invalid calls are rejected and reported, never corrected.
+- Added: Groq client (`app/agent/llm_client.py`) with user-safe errors for a wrong key, the
+  free-tier rate limit, timeouts and no internet; the rest of the app keeps working.
+- Added: numeric check (`app/agent/faithfulness.py`): an answer whose numbers do not match the
+  tool results ends with a warning note.
+- Changed: `POST /chat` now answers with the agent when an LLM is configured (one `message`
+  event per answer until T-032 adds streaming).
+- Fixed (review): email addresses and phone numbers typed into a question are removed before
+  anything is sent to Groq, and the chat notice now says that questions are processed by Groq.
+- Fixed (review): tool calls with missing or blank arguments are rejected instead of being run
+  with `{}`; the number check no longer accepts "5000" for a source value of 50.
+
+## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
+- Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
+  no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-9).
+- Changed: settings `OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL` renamed to `LLM_BASE_URL`,
+  `LLM_API_KEY`, `LLM_MODEL`; update your `backend/.env` from `.env.example`.
+- Removed: the `ollama` package from `requirements-agent.txt` (Groq is called with `httpx`).
+- Updated: chat cloud notice, LLM-unavailable message, README, AGENTS.md, BRD and Architecture.
+
 ## 2026-12-09: Production wiring of A3 training to A2 T-016 split artifacts (T-019, T-020, T-024, T-046)
 - Updated: `train_models_job` in `backend/app/ml/train.py` now uses A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`) by default instead of `temporary_prepare_split`, persisting `<session>/runs/<run_id>/split.json` (schema v2 provenance) for every trained model run after sufficiency checks pass so A4 can recover exact validation rows via `load_validation_rows` (with zero orphan artifacts on failed gates, skipped models, or cross-partition duplicates).
 - Added: durable additive per-run marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) on both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change) with producer-side consistency and on-disk existence enforcement in `save_run_artifacts` (`backend/app/ml/storage.py`).
@@ -30,6 +64,17 @@
 - Fixed: closed the outer-split vs inner-partition 2-per-class validation gap in `backend/app/ml/contracts.py` across stratified, group, and chronological splits, using an old-first group-split path that preserves exact `origin/main` row membership and ordering for every previously valid run and verifies inner 50/50 group partitionability (>= 2 groups per class in validation and passing `_partition_validation_group`) before accepting fallback splits.
 - Added: train-only class-imbalance weighting (`class_weight="balanced"` for Logistic Regression and Random Forest; `scale_pos_weight` for XGBoost; no SMOTE/resampling) recorded in `ExperimentRecord.class_imbalance` and `hyperparameters`.
 - Verified: backend `pytest` 654 passed, 1 skipped; `ruff check . ../scripts` and changed-file `ruff format --check` clean; `scripts/export_openapi.py` 14 paths; frontend `npm run lint`, 71 Vitest tests, and `npm run build` passed.
+
+## 2026-12-06: Include quality findings in export (T-034)
+- Fixed: `/export` now includes findings from the same quality, leakage, and personal-data service
+  used by `/quality`; removed the obsolete limitation that these findings may be unavailable.
+- Verified: API tests 42 passed; changed-file Ruff passed.
+
+## 2026-12-06: Sync project status and workspace header
+- Updated: README and project context now distinguish implemented workflows from pending integration.
+- Updated: removed the redundant monogram beside the Sieve logo in the workspace header.
+- Verified: backend 478 passed, 1 xfailed; frontend lint passed, 59 tests passed, and production
+  build passed with the existing Plotly chunk-size warning.
 
 ## 2026-12-07: Saved setup is shown again (T-011, T-012)
 - Added: `config` in the session response (`GET` and `POST /sessions`): the saved setup, or null
@@ -123,6 +168,11 @@
   session with a message instead of showing an error.
 - Verified (after syncing with `main` on 2026-12-05): backend 398 passed, 2 xfailed; frontend
   59 passed; lint, ruff check, and build passed.
+
+## 2026-11-29: Clarify current implementation status
+- Updated: README now distinguishes working backend capabilities from mock-only demonstrations and
+  lists the major workflow features that are still incomplete on `main`.
+- Verified: documentation-only change; no tests run.
 
 ## 2026-11-29: Workspace shell refinement
 - Updated: app navigation now uses a compact numbered workflow rail on smaller screens and

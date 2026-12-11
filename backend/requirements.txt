@@ -12,3 +12,5 @@ xgboost==3.2.0
 shap==0.51.0
 plotly==6.9.0
 tabpfn==10.3.0
+# HTTP client for the cloud LLM (chat, app/agent/llm_client.py); the app imports it at startup.
+httpx==0.29.0
