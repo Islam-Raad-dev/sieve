@@ -22,7 +22,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.core.errors import AppError, InvalidJobId, JobNotFound, SessionCorrupted
+from app.core.errors import (
+    AppError,
+    HeavyJobInProgress,
+    InvalidJobId,
+    JobNotFound,
+    SessionCorrupted,
+)
 from app.core.logging import get_logger
 from app.core.session_store import SessionStore, atomic_write_json, now_utc
 
@@ -80,7 +86,8 @@ class JobManager:
         self.store = store
         self._kinds: dict[str, JobFn] = {"demo_noop": demo_noop_job}
         self._heavy_kinds: set[str] = set()
-        self._lock = threading.Lock()
+        self._active_heavy: dict[tuple[str, str, str], str] = {}
+        self._lock = threading.RLock()
         self._threads: dict[str, threading.Thread] = {}
 
     def register_kind(self, kind: str, fn: JobFn, *, heavy: bool = False) -> None:
@@ -123,6 +130,24 @@ class JobManager:
         if kind not in self._kinds:
             raise ValueError(f"Unknown job kind: {kind}")
         self.store.load(session_id)
+        normalized_params = dict(params or {})
+        heavy_key: tuple[str, str, str] | None = None
+        if kind in self._heavy_kinds:
+            try:
+                canonical_params = json.dumps(
+                    normalized_params,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Job parameters must be JSON-serializable.") from exc
+            heavy_key = (session_id, kind, canonical_params)
+            with self._lock:
+                active_job_id = self._active_heavy.get(heavy_key)
+                if active_job_id is not None:
+                    raise HeavyJobInProgress()
         record = JobRecord(
             job_id=secrets.token_hex(16),
             session_id=session_id,
@@ -131,9 +156,12 @@ class JobManager:
             created_at=now_utc(),
         )
         self._save(record)
+        if heavy_key is not None:
+            with self._lock:
+                self._active_heavy[heavy_key] = record.job_id
         thread = threading.Thread(
             target=self._run,
-            args=(record, dict(params or {})),
+            args=(record, normalized_params),
             daemon=True,
             name=f"job-{record.job_id[:8]}",
         )
@@ -148,11 +176,25 @@ class JobManager:
             thread.join(timeout)
 
     def _run(self, record: JobRecord, params: dict[str, Any]) -> None:
-        if record.kind in self._heavy_kinds:
-            with self.heavy_operation():
-                self._execute(record, params)
-            return
-        self._execute(record, params)
+        try:
+            if record.kind in self._heavy_kinds:
+                with self.heavy_operation():
+                    self._execute(record, params)
+                return
+            self._execute(record, params)
+        finally:
+            if record.kind in self._heavy_kinds:
+                canonical_params = json.dumps(
+                    params,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+                heavy_key = (record.session_id, record.kind, canonical_params)
+                with self._lock:
+                    if self._active_heavy.get(heavy_key) == record.job_id:
+                        del self._active_heavy[heavy_key]
 
     def _execute(self, record: JobRecord, params: dict[str, Any]) -> None:
         fn = self._kinds[record.kind]

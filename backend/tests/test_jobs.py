@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from app.core.errors import InvalidJobId, JobNotFound
+from app.core.errors import HeavyJobInProgress, InvalidJobId, JobNotFound
 from app.core.jobs import JobManager, JobRecord, JobStatus
 from app.core.session_store import atomic_write_json, now_utc
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
@@ -135,3 +135,24 @@ def test_training_job_waits_for_direct_heavy_operation(store, jobs):
 
     jobs.wait(record.job_id, timeout=5)
     assert jobs.get(session.session_id, record.job_id).status == JobStatus.FAILED
+
+
+def test_duplicate_heavy_submission_is_rejected(store, jobs):
+    session = store.create(b"a\n1\n")
+
+    def heavy_job(params, progress):
+        progress(0.5)
+        import time
+        time.sleep(0.2)
+        return None
+
+    jobs.register_kind("heavy", heavy_job, heavy=True)
+    first = jobs.submit(session.session_id, "heavy", {"seed": 42})
+
+    with pytest.raises(HeavyJobInProgress):
+        jobs.submit(session.session_id, "heavy", {"seed": 42})
+
+    jobs.wait(first.job_id, timeout=5)
+    replacement = jobs.submit(session.session_id, "heavy", {"seed": 42})
+    jobs.wait(replacement.job_id, timeout=5)
+    assert jobs.get(session.session_id, replacement.job_id).status == JobStatus.SUCCEEDED

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12: A6 export and independent EDA integration work
+- Fixed: report export now uses saved `evaluation.json` model selection and selection basis, and does
+  not infer a selected model when authoritative evaluation is missing.
+- Added: Random Forest to the frontend mock model contract.
+- Added: independent aggregate EDA calculations, Plotly chart specifications, explicit cohort/provenance
+  fields, PII exclusion, and missing-value/small-group handling hooks. API wiring remains blocked on
+  the team-approved split/cohort and config-hash contracts.
+
 ## 2026-12-12: Serialize heavy backend operations (T-048)
 - Added: heavy job kinds share a process-wide lock; training is registered as heavy, and direct
   expensive operations can use `JobManager.heavy_operation()` to share the same lock.

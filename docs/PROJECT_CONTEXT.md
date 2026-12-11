@@ -38,6 +38,10 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
   and `CHANGELOG.md`. No dependencies or API schemas changed.
 - **Next step:** Have A4 wrap SHAP/scoring work in the shared guard; unblock A6 E2E/demo/usability
   after T-028, then complete report/slides/rehearsal when verified evidence and team availability arrive.
+- **Additional 2026-12-12 work:** Inspection and implementation completed locally for export authority,
+  mock Random Forest parity, independent T-017 aggregate EDA components, and duplicate heavy-job
+  rejection. PR #25 was not changed. The effective config/config hash and full EDA API wiring remain
+  awaiting the team decisions documented in this task handoff.
 - **Open issues:** PRs #25, #26 and #29 remain open. T-036/T-039/T-042 depend on T-028; T-042 needs
   participants. T-043–T-045 need verified evidence and team inputs.
 
