@@ -2,7 +2,7 @@
 
 ## 2026-12-11: Widen TabPFN AppError re-raise and refresh A3/project status docs (T-019, T-020, T-024, T-046)
 - Fixed: widened `train_tabpfn_run` exception re-raise in `backend/app/ml/train.py` from `ValidationFailed` to `AppError` so `SessionCorrupted` and `SessionExpired` propagate instead of being swallowed as `TabPFNSkippedError`; added unit test coverage in `backend/tests/test_ml_tabpfn.py`.
-- Updated: refreshed stale status summary and A3 task rows in `TASKS.md` (recording PR #27, exact remaining PR #25/PR #26/A4 dependencies, and `proposed: defer, pending team confirmation` notes on T-037/T-038) and refreshed the top `Current status` and `Last session` blocks in `docs/PROJECT_CONTEXT.md`.
+- Updated: refreshed stale status summary and A3 task rows in `TASKS.md` (recording PR #27, exact remaining PR #25/PR #26/joint A3-A4 compatibility checks, accurate `kareem.dev` A4 status and Legacy LR Replay retention of `temporary_prepare_split`, and `proposed: defer, pending team confirmation` notes on T-037/T-038) and refreshed the top `Current status` and `Last session` blocks in `docs/PROJECT_CONTEXT.md`.
 - Verified: backend `pytest` 749 passed, 12 skipped (`tests/test_ml_tabpfn.py` 14 passed); `ruff check . ../scripts` and `ruff format --check` clean; `scripts/export_openapi.py` zero diff (14 paths); frontend `npm run lint`, `npm test` (11 files, 82 passed), and `npm run build` passed.
 
 ## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)

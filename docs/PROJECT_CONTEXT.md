@@ -9,10 +9,14 @@ and publish-phase rollback hardening (PR #23, PR #27), calibration reporting, da
 with shared quality findings (PR #24), and the Groq-backed LangGraph chat agent (T-031, PR #22)
 are merged on `main`. Production training still uses temporary adapters in `backend/app/ml/contracts.py`
 for preprocessing (`T-015`, open in PR #26) and the 50/50 calibration/selection validation partition
-(`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6). EDA core is open in
-PR #29; EDA/Explain/Score API/UI wiring and SSE chat streaming (T-032) remain unfinished, while
-local LR scoring and SHAP services are present. Mock-mode results are sample fixtures, not analysis
-of uploaded data. Task status lives in `TASKS.md`.
+(`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6); `temporary_prepare_split`
+is retained only for Legacy LR Replay of older runs (removal to be coordinated with A4 later).
+Explain page, Global/Local SHAP, and Score page (`T-025`/`T-027`) are implemented and tested on
+`kareem.dev` (with `load_validation_rows` already integrated in `explain/history.py` for persisted
+split artifacts) but not yet merged to `main`, which is the only reason `main` still returns 501
+for those endpoints. EDA core is open in PR #29; EDA API/UI wiring and SSE chat streaming (`T-032`)
+remain pending. Mock-mode results are sample fixtures, not analysis of uploaded data. Task status
+lives in `TASKS.md`.
 
 ## Last session
 - **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
@@ -21,23 +25,26 @@ of uploaded data. Task status lives in `TASKS.md`.
   `ValidationFailed` to `AppError` so `SessionCorrupted`/`SessionExpired` propagate instead of
   becoming TabPFN skips, with a new regression test in `backend/tests/test_ml_tabpfn.py`; refreshed
   stale status summary and A3 rows in `TASKS.md`, top status blocks in `docs/PROJECT_CONTEXT.md`,
-  and `CHANGELOG.md`.
+  and `CHANGELOG.md` (reflecting A4 `kareem.dev` integration state accurately).
 - **Tests:** `cd backend && .venv/bin/python -m pytest` → **749 passed, 12 skipped, 7 warnings**
-  in `208.62s` (161 A3 backend tests passed; 11 skips for optional `langgraph`, 1 skip for local UCI
-  data); `cd backend && .venv/bin/ruff check . ../scripts` → `All checks passed!`;
+  (161 A3 backend tests passed; 11 skips for optional `langgraph`, 1 skip for local UCI data);
+  `cd backend && .venv/bin/ruff check . ../scripts` → `All checks passed!`;
   `cd backend && .venv/bin/ruff format --check app/ml/train.py tests/test_ml_tabpfn.py` →
   `2 files already formatted`; `backend/.venv/bin/python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` →
   `14 paths`, zero diff; `cd frontend && npm run lint && npm test && npm run build` → lint passed,
-  **11 files / 82 passed** (`22.74s`), Vite build passed (`58.30s`).
+  **11 files / 82 passed**, Vite build passed.
 - **Files changed:** `backend/app/ml/train.py`, `backend/tests/test_ml_tabpfn.py`, `TASKS.md`,
   `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`. Zero new dependencies or OpenAPI changes.
 - **Next step:** Review/merge this small PR from `islam.dev` into `main`; once A2 PR #25 (`full_level`)
-  and PR #26 (`T-015`) merge, wire `full_level=True` and A2 preprocessing into A3 and retire the
-  remaining `# TEMPORARY` adapters in `backend/app/ml/contracts.py`.
+  and PR #26 (`T-015`) merge, adopt `full_level=True` and A2 preprocessing in A3, then run final
+  compatibility checks and the TabPFN re-benchmark jointly with A4.
 - **Open issues:** PR #25 (`codex/a2-t016-full-level`) and PR #26 (`codex/a2-t015-preprocessing`) are
-  open and CI-green, awaiting review/merge; A4 retains `temporary_prepare_split` until legacy LR
-  compatibility switches to `load_validation_rows`; `T-021` awaits team confirmation, `T-024` `MUST`
-  priority stays `[ASSUMPTION]`, and `T-037`/`T-038` are proposed for deferral.
+  open and CI-green, awaiting review/merge; Explain page, Global/Local SHAP, and Score page
+  (`T-025`/`T-027`) are implemented and tested on `kareem.dev` (with `load_validation_rows` in
+  `explain/history.py`) and await merge to `main`; `temporary_prepare_split` is retained only for
+  Legacy LR Replay of older runs (removal to be coordinated with A4 later); `T-021` awaits team
+  confirmation, `T-024` `MUST` priority stays `[ASSUMPTION]`, and `T-037`/`T-038` are proposed for
+  deferral.
 
 ### Previous session (preserved)
 - **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`, merged in PR #24 `6c0c77f`).
