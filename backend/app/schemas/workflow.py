@@ -99,6 +99,11 @@ class EdaReport(BaseModel):
     target_distribution: dict[str, int]
     charts: list[ChartSpec]
     insights: list[str] = Field(description="Descriptive, non-causal statements.")
+    analyzed_cohort: dict[str, Any] | None = None
+    dataset_fingerprint: dict[str, Any] | None = None
+    provenance: dict[str, Any] | None = None
+    summary: dict[str, Any] | None = None
+    limitations: list[str] = Field(default_factory=list)
 
 
 # --- training & jobs (T-019..T-024) --------------------------------------------------

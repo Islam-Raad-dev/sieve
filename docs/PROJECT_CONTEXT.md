@@ -2,27 +2,81 @@
 
 ## Current status
 
-As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
-with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
-implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
-preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
-and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
-This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
-Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
-`TASKS.md`.
+As of 2026-12-12 (`main` through PR #28), upload, saved setup,
+quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
+four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
+and publish-phase rollback hardening (PR #23, PR #27), calibration reporting, dashboard, export
+with shared quality findings (PR #24), and the Groq-backed LangGraph chat agent (T-031, PR #22)
+are merged on `main`; PR #28 adds the data-driven project map and its refresh tooling. T-040's
+generic Excel export of `TASKS.md` is complete on `kefah.dev`, with template-specific formatting
+explicitly skipped; its focused tests passed.
+Production training still uses temporary adapters in `backend/app/ml/contracts.py`
+for preprocessing (`T-015`, open in PR #26) and the 50/50 calibration/selection validation partition
+(`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6); `temporary_prepare_split`
+is retained only for Legacy LR Replay of older runs (removal to be coordinated with A4 later).
+Explain page, Global/Local SHAP, and Score page (`T-025`/`T-027`) are implemented and tested on
+`kareem.dev` (with `load_validation_rows` already integrated in `explain/history.py` for persisted
+split artifacts) but not yet merged to `main`, which is the only reason `main` still returns 501
+for those endpoints. EDA core is open in PR #29; EDA API/UI wiring and SSE chat streaming (`T-032`)
+remain pending. On `kefah.dev`, T-048 adds a process-wide heavy-operation lock for registered jobs
+and direct callers; training is guarded, while future SHAP/scoring integrations must use the same
+context manager.
+T-036/T-039/T-042 are blocked on the Score page (T-028), and T-042 also needs actual participants.
+Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified evidence and team inputs.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
-- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
-- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
-  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
-  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
-  → all checks passed.
-- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
-  notes; merged changes from `origin/main`.
-- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
-- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
-  remaining work.
+- **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Added T-048 heavy-operation serialization: training jobs acquire a shared process lock;
+  direct expensive work can use `JobManager.heavy_operation()`. Updated A6/shared task statuses
+  and refreshed the stale PR list after PR #28 merged.
+- **Tests:** `backend\.venv\Scripts\python.exe -m pytest -q --basetemp=test-temp\full-a6-2026-12-12`
+  → **751 passed, 15 skipped, 2 warnings**. `backend\.venv\Scripts\ruff.exe check .` passed;
+  changed-file `ruff format --check` passed.
+- **Files changed:** `backend/app/core/jobs.py`, `backend/app/ml/train.py`,
+  `backend/tests/test_jobs.py`, `docs/ARCHITECTURE.md`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`,
+  and `CHANGELOG.md`. No dependencies or API schemas changed.
+- **Next step:** Have A4 wrap SHAP/scoring work in the shared guard; unblock A6 E2E/demo/usability
+  after T-028, then complete report/slides/rehearsal when verified evidence and team availability arrive.
+- **Additional 2026-12-12 work:** Inspection and implementation completed locally for export authority,
+  mock Random Forest parity, independent T-017 aggregate EDA components, and duplicate heavy-job
+  rejection. PR #25 was not changed. The effective config/config hash and full EDA API wiring remain
+  awaiting the team decisions documented in this task handoff.
+- **Open issues:** PRs #25, #26 and #29 remain open. T-036/T-039/T-042 depend on T-028; T-042 needs
+  participants. T-043–T-045 need verified evidence and team inputs.
+
+### Previous session (A3, 2026-12-11; preserved)
+- **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
+- **Done:** Synced `islam.dev` with `origin/main` (`9faca2a`, containing merged PR #27 `8cecff5` and
+  PR #22 `9faca2a`); widened `train_tabpfn_run` error re-raise in `backend/app/ml/train.py` from
+  `ValidationFailed` to `AppError` so `SessionCorrupted`/`SessionExpired` propagate instead of
+  becoming TabPFN skips, with a new regression test in `backend/tests/test_ml_tabpfn.py`; refreshed
+  stale status summary and A3 rows in `TASKS.md`, top status blocks in `docs/PROJECT_CONTEXT.md`,
+  and `CHANGELOG.md` (reflecting A4 `kareem.dev` integration state accurately).
+- **Tests:** `cd backend && .venv/bin/python -m pytest` → **749 passed, 12 skipped, 7 warnings**
+  (161 A3 backend tests passed; 11 skips for optional `langgraph`, 1 skip for local UCI data);
+  `cd backend && .venv/bin/ruff check . ../scripts` → `All checks passed!`;
+  `cd backend && .venv/bin/ruff format --check app/ml/train.py tests/test_ml_tabpfn.py` →
+  `2 files already formatted`; `backend/.venv/bin/python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` →
+  `14 paths`, zero diff; `cd frontend && npm run lint && npm test && npm run build` → lint passed,
+  **11 files / 82 passed**, Vite build passed.
+- **Files changed:** `backend/app/ml/train.py`, `backend/tests/test_ml_tabpfn.py`, `TASKS.md`,
+  `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`. Zero new dependencies or OpenAPI changes.
+- **Next step:** Review/merge this small PR from `islam.dev` into `main`; once A2 PR #25 (`full_level`)
+  and PR #26 (`T-015`) merge, adopt `full_level=True` and A2 preprocessing in A3, then run final
+  compatibility checks and the TabPFN re-benchmark jointly with A4.
+- **Open issues:** PR #25 (`codex/a2-t016-full-level`) and PR #26 (`codex/a2-t015-preprocessing`) are
+  open and CI-green, awaiting review/merge; Explain page, Global/Local SHAP, and Score page
+  (`T-025`/`T-027`) are implemented and tested on `kareem.dev` (with `load_validation_rows` in
+  `explain/history.py`) and await merge to `main`; `temporary_prepare_split` is retained only for
+  Legacy LR Replay of older runs (removal to be coordinated with A4 later); `T-021` awaits team
+  confirmation, `T-024` `MUST` priority stays `[ASSUMPTION]`, and `T-037`/`T-038` are proposed for
+  deferral.
+
+### Previous session (preserved)
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`, merged in PR #24 `6c0c77f`).
+- **Done:** Synced `origin/main` through PR #20 and landed the T-034 export-findings fix (`export.py`,
+  `builtin.py`, `tests/test_api.py`: 42 passed, Ruff clean).
 
 ## Repo map
 ```
@@ -54,7 +108,7 @@ storage/    session data at runtime (gitignored, created on first run)
 
 ## Environment variables
 Backend (`backend/.env`): `SIEVE_STORAGE_ROOT`, `SIEVE_CORS_ORIGINS`, `SIEVE_LOG_LEVEL`,
-`OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL`. Frontend (`frontend/.env.local`):
+`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (Qwen on Groq). Frontend (`frontend/.env.local`):
 `VITE_API_BASE_URL`, `VITE_USE_MOCKS`. Template: `.env.example`. Never commit real values.
 
 ## Detected versions
@@ -89,6 +143,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ### Dependency & config setup
 - Pinned direct backend dependencies in `backend/requirements.txt` and `backend/requirements-dev.txt` (verified on Python 3.11.9).
+- 2026-12-09 (T-031): `httpx==0.29.0` moved from `requirements-dev.txt` to `requirements.txt`, because the chat endpoint imports the LLM client (`app/agent/llm_client.py`) at startup.
 - Updated Vitest to `^4.1.12` and generated `frontend/package-lock.json` (lockfileVersion 3).
 - Updated `.github/workflows/ci.yml` from `npm install` to `npm ci` with npm caching.
 - Added `"endOfLine": "auto"` to `frontend/.prettierrc.json` so Prettier passes across Windows CRLF and Linux LF checkouts.
@@ -243,12 +298,12 @@ jobs, and Explain and Score page integration are pending.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
   T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
-- **Date / author:** 2026-12-09, Islam (area A3, branch `islam.dev`).
-- **Done:** Synced `islam.dev` with `origin/main` after PR #20 (`3a60554`, T-024 merged), wired production A3 training (`backend/app/ml/train.py`) to A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`), and addressed Kareem's PR #23 review findings: (1) every trained run (`logistic_regression`, `random_forest`, `xgboost`, `tabpfn`) shares one A2 outer 60/20/20 split and persists `<session>/runs/<run_id>/split.json` (schema v2) after sufficiency checks pass and only for non-skipped runs; (2) added durable additive per-run provenance marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) to both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change, `strict=True` legacy-compatible) and enforced cross-record/on-disk consistency in `save_run_artifacts` (`backend/app/ml/storage.py`); (3) added `_persist_and_verify_a2_splits` in `train.py` verifying raw CSV SHA-256 before persistence and reloading each persisted `split.json` via `load_split_artifact` to confirm `artifact.dataset == experiment_record.dataset` (catching raw-byte edits such as appended blank lines that preserve parsed-frame identity, including TOCTOU races) and cleaning up newly written `split.json` files on failure before publishing any run artifacts; (4) removed `temporary_prepare_split` from `train.py` while keeping `# TEMPORARY` adapters in `contracts.py` (`temporary_build_preprocessor` pending A2 T-015, `temporary_partition_validation_split` pending A2 D2 50/50 with UTC/blank-group alignment, and `temporary_prepare_split` retained for A4 legacy compatibility). Added 11 tests in `backend/tests/test_ml_split_wiring.py`; updated Islam's `TASKS.md` rows.
-- **Tests:** Backend `cd backend && .venv/bin/python -m pytest` (with local TabPFN v2 weights): `683 passed, 1 skipped, 7 warnings in 405.15s` (`tests/test_ml_split_wiring.py`: `11 passed in 21.74s`, including `split_artifact_ref` strict-JSON/legacy checks, `save_run_artifacts` guards, blank-line CSV modification during fit and inside `prepare_run_split` TOCTOU window, infeasible inner-partition safe rejection, and A3->A2 `load_validation_rows`->A4 scoring/grouped SHAP); `cd backend && .venv/bin/ruff check . ../scripts` and changed-file `ruff format --check` (5 files) clean; `backend/.venv/bin/python scripts/export_openapi.py` (`14 paths`, no diff); frontend `cd frontend && npm run lint && npm test && npm run build` passed (`11 files`, `75 passed`, Vite build `1m 49s`).
-- **Files changed:** A3: `backend/app/ml/{train,contracts,storage}.py`, `backend/tests/test_ml_split_wiring.py`; shared schema (additive non-breaking, no OpenAPI change): `backend/app/schemas/experiment.py`; docs: `TASKS.md` (Islam's rows only), `docs/PROJECT_CONTEXT.md` (Islam's block only), `CHANGELOG.md`. Zero new dependencies.
-- **Next step:** Re-review and merge PR #23 (`islam.dev` -> `main`) with Kareem (`kareemAL-Harkeh`) and Azzahraa (`AzzahraaAdra`); after merge, Kareem enforces mandatory `split.json` in A4 whenever `split_artifact_ref` is set (keeping full outer `valid` = calibration + selection as the historical SHAP cohort), and A3 awaits A2 T-015 preprocessing + D2 50/50 partitioning to retire the remaining `contracts.py` adapters.
-- **Open issues:** Documented A2/A3 follow-up: A2's current 3-way `split_dataset` can choose an outer group or chronological validation split that is infeasible for inner 50/50 calibration/selection partitioning (safely rejected with HTTP 422 `VALIDATION_ERROR`, zero leakage, zero orphan artifacts, sufficiency gate unchanged; to be resolved jointly once A2 implements D2 50/50 partitioning in T-016); A2 T-015 (`preprocess.py` stub) remains pending; A4 retains `temporary_prepare_split` until legacy LR compatibility is secured and still needs `load_calibrator`, `TreeExplainer` for RF/XGB, and a SHAP plan for `tabpfn`; `T-021` awaits team confirmation and `T-024` `MUST` priority stays `[ASSUMPTION: to confirm with the team]`.
+- **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
+- **Done:** Synced `islam.dev` with `origin/main` after PR #23 (`9923612`, A2 T-016 split wiring merged) and hardened the A3 publish phase in PR #27 (including fixes for Kareem's review findings): (1) replaced bare callable identity (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` layers while forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and set `split_artifact_ref`; (2) added a final raw-byte dataset fingerprint recheck (`_verify_dataset_unchanged`) right after model/pipeline/calibrator serialization and before publishing `baselines.json`/`evaluation.json`; (3) added `best_effort_remove_paths` (with explicit empty-dir tracking) and `best_effort_restore_bytes` in `backend/app/ml/storage.py`, guarded temp-file unlink errors inside `atomic_write_joblib` so original write errors are never masked, moved `calibrator` validation before binary writes in `save_run_artifacts`, and wrapped the `train_models_job` publish phase so failures remove newly created files and empty run directories (including after a failed first `split.json` replace) and atomically restore previous `baselines.json` contents if retraining fails while publishing `evaluation.json` (or remove newly created `baselines.json` if none existed before) without touching prior runs or masking the triggering exception. Added 9 focused tests (12 test cases, 23 total) in `backend/tests/test_ml_split_wiring.py`. No schema/contract or OpenAPI changes; did not touch `full_level=True` or `split_artifact_ref` contract (waiting on A2 PR #25).
+- **Tests:** `cd backend && .venv/bin/ruff check . ../scripts` (`All checks passed!`) and `cd backend && .venv/bin/ruff format --check app/ml/storage.py app/ml/train.py tests/test_ml_split_wiring.py` (`3 files already formatted`); `cd backend && .venv/bin/python -m pytest tests/test_ml_split_wiring.py -v` (`23 passed in 39.04s`, including wrapped `partial`/`wraps`/`Mock` builders, post-serialization dataset mutation, failed retrain `baselines.json` restoration, failed first `split.json` empty-dir cleanup + export health, `atomic_write_joblib` temp-unlink non-masking, and cleanup `OSError` non-masking); `backend/.venv/bin/python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` (`Wrote docs/openapi.json (14 paths)`, zero diff); full `cd backend && .venv/bin/python -m pytest` (`695 passed, 1 skipped, 7 warnings in 238.70s (0:03:58)`); `cd frontend && npm run lint && npm test && npm run build` (ESLint/Prettier passed, `11 files`, `82 passed` in `20.87s`, Vite build `1m 4s`).
+- **Files changed:** A3: `backend/app/ml/storage.py`, `backend/app/ml/train.py`, `backend/tests/test_ml_split_wiring.py`; docs: `docs/PROJECT_CONTEXT.md` (Islam's block only), `CHANGELOG.md`. Zero new dependencies.
+- **Next step:** Re-review PR #27 (`islam.dev` -> `main`) with Kareem (`kareemAL-Harkeh`) and Azzahraa (`AzzahraaAdra`) and merge with "Create a merge commit"; monitor A2 PR #25 (`codex/a2-t016-full-level`) and A2 T-015 (`preprocess.py`) so A3 can retire the remaining `# TEMPORARY` adapters in `backend/app/ml/contracts.py`.
+- **Open issues:** A2 T-015 (`preprocess.py` stub) remains `NOT_STARTED`/`UNASSIGNED` on `main`; A2 PR #25 (`codex/a2-t016-full-level`) for persisted 50/50 calibration/selection partitions is open and unmerged; A4 retains `temporary_prepare_split` until legacy LR compatibility is secured; `T-021` awaits team confirmation and `T-024` `MUST` priority stays `[ASSUMPTION: to confirm with the team]`.
 
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
@@ -372,10 +427,9 @@ jobs, and Explain and Score page integration are pending.
 - **Skip behavior & weights-free CI:** Whenever `tabpfn` is not installed, local v2 weights are not cached (`~/.cache/tabpfn/tabpfn-v2-classifier-finetuned-zk73skhh.ckpt` or `TABPFN_MODEL_CACHE_DIR`), dataset dimensions exceed v2/CPU limits (>1,000 train rows on CPU, >10,000 on GPU, >500 raw or encoded features, >10 classes), or an OOM/runtime error occurs, TabPFN is skipped cleanly with a clear user-safe reason recorded in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while all other core models still train. CI never downloads weights and skips the guarded real-model tests when weights are absent.
 
 ## Open questions
-- `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
+- Resolved 2026-12-09: Ollama Cloud has no free usage, so the team switched to Groq's free tier (`qwen/qwen3.8-27b`). Still open: Groq data-retention terms.
 - `TBD(reviewers)`: reviewers per area (area roles are in `TASKS.md`).
 - `TBD(threshold values)`: confirm or change the defaults in BRD §8.
-- `TBD(WBS template)`: needed for T-040.
 - LeadForge license: the dataset card says MIT; confirm for the version downloaded (T-041).
 - Should the old `Sieve_SYSTEM_PROMPT_v0.md` be retired or updated? It still says the LLM is
   local and puts the docs in the repo root, which conflicts with AGENTS.md.

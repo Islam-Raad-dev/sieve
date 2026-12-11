@@ -23,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config.thresholds import get_thresholds
+from app.core.errors import SessionCorrupted, SessionExpired
 from app.main import create_app
 from app.ml.compare import compare_models
 from app.ml.contracts import temporary_build_preprocessor, temporary_prepare_split
@@ -591,6 +592,37 @@ def test_cpu_limit_vs_default_sufficiency_gate_feasibility_envelope():
             )
             is None
         )
+
+
+def test_train_tabpfn_run_propagates_app_error_subclasses_instead_of_skipping():
+    """AppError subclasses (e.g. SessionCorrupted, SessionExpired) propagate rather than skip."""
+    df = _build_imbalanced_leads_df(n_rows=200, pos_rate=0.30, seed=11)
+    features = ["pages_visited", "emails_opened", "lead_source"]
+    split = temporary_prepare_split(
+        df, target_column="converted", positive_label="1", confirmed_features=features, seed=11
+    )
+    fp = DatasetFingerprint(sha256="f" * 64, rows=len(df), columns=df.shape[1])
+
+    for err_cls, message in (
+        (SessionCorrupted, "session artifacts are damaged"),
+        (SessionExpired, "session has expired"),
+    ):
+        with pytest.raises(err_cls, match=message):
+            train_tabpfn_run(
+                split,
+                temporary_build_preprocessor(
+                    "tabpfn", split.numeric_columns, split.categorical_columns
+                ),
+                dataset=fp,
+                prediction_moment="before first call",
+                primary_metric="pr_auc",
+                k=10,
+                model_factory=lambda *, seed, device="cpu", _cls=err_cls, _msg=message: (
+                    _DeterministicFakeTabPFN(seed=seed, fail_with=_cls(_msg)),
+                    {"model_version": "v2", "device": device, "random_state": seed},
+                ),
+                device="cpu",
+            )
 
 
 @pytest.mark.skipif(

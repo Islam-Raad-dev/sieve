@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "llm": {
     "available": false,
-    "reason": "The chat assistant is not configured: no Ollama Cloud API key, URL, or model is set on the backend. Everything else works without it."
+    "reason": "The chat assistant is not configured: no cloud LLM API key, URL, or model is set on the backend. Everything else works without it."
   },
   "tabpfn": {
     "available": false,
