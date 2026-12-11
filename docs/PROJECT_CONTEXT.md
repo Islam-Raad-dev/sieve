@@ -54,7 +54,7 @@ storage/    session data at runtime (gitignored, created on first run)
 
 ## Environment variables
 Backend (`backend/.env`): `SIEVE_STORAGE_ROOT`, `SIEVE_CORS_ORIGINS`, `SIEVE_LOG_LEVEL`,
-`OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL`. Frontend (`frontend/.env.local`):
+`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (Qwen on Groq). Frontend (`frontend/.env.local`):
 `VITE_API_BASE_URL`, `VITE_USE_MOCKS`. Template: `.env.example`. Never commit real values.
 
 ## Detected versions
@@ -89,6 +89,7 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ### Dependency & config setup
 - Pinned direct backend dependencies in `backend/requirements.txt` and `backend/requirements-dev.txt` (verified on Python 3.11.9).
+- 2026-12-09 (T-031): `httpx==0.29.0` moved from `requirements-dev.txt` to `requirements.txt`, because the chat endpoint imports the LLM client (`app/agent/llm_client.py`) at startup.
 - Updated Vitest to `^4.1.12` and generated `frontend/package-lock.json` (lockfileVersion 3).
 - Updated `.github/workflows/ci.yml` from `npm install` to `npm ci` with npm caching.
 - Added `"endOfLine": "auto"` to `frontend/.prettierrc.json` so Prettier passes across Windows CRLF and Linux LF checkouts.
@@ -372,7 +373,7 @@ jobs, and Explain and Score page integration are pending.
 - **Skip behavior & weights-free CI:** Whenever `tabpfn` is not installed, local v2 weights are not cached (`~/.cache/tabpfn/tabpfn-v2-classifier-finetuned-zk73skhh.ckpt` or `TABPFN_MODEL_CACHE_DIR`), dataset dimensions exceed v2/CPU limits (>1,000 train rows on CPU, >10,000 on GPU, >500 raw or encoded features, >10 classes), or an OOM/runtime error occurs, TabPFN is skipped cleanly with a clear user-safe reason recorded in `ExperimentRecord.skipped_models`, `evaluation.json`, and the Models page while all other core models still train. CI never downloads weights and skips the guarded real-model tests when weights are absent.
 
 ## Open questions
-- `TBD(Ollama Cloud endpoint, exact Qwen model, rate limits, data-retention terms)`.
+- Resolved 2026-12-09: Ollama Cloud has no free usage, so the team switched to Groq's free tier (`qwen/qwen3.8-27b`). Still open: Groq data-retention terms.
 - `TBD(reviewers)`: reviewers per area (area roles are in `TASKS.md`).
 - `TBD(threshold values)`: confirm or change the defaults in BRD §8.
 - `TBD(WBS template)`: needed for T-040.

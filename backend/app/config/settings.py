@@ -1,7 +1,7 @@
 """Environment configuration.
 
 Values come from the process environment, then from `backend/.env` (never committed).
-`.env.example` in the repo root lists every variable. Secrets (OLLAMA_API_KEY) are never
+`.env.example` in the repo root lists every variable. Secrets (LLM_API_KEY) are never
 logged and never returned by the API.
 """
 
@@ -42,15 +42,14 @@ class Settings(BaseModel):
     storage_root: Path = DEFAULT_STORAGE_ROOT
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     log_level: str = "INFO"
-    ollama_base_url: str = ""
-    ollama_api_key: SecretStr = SecretStr("")
-    ollama_model: str = ""
+    # Cloud LLM (Qwen on Groq, OpenAI-compatible API). Empty means the chat is unavailable.
+    llm_base_url: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = ""
 
     @property
     def llm_configured(self) -> bool:
-        return bool(
-            self.ollama_base_url and self.ollama_model and self.ollama_api_key.get_secret_value()
-        )
+        return bool(self.llm_base_url and self.llm_model and self.llm_api_key.get_secret_value())
 
 
 def load_settings(env: dict[str, str] | None = None, env_file: Path = ENV_FILE) -> Settings:
@@ -68,9 +67,9 @@ def load_settings(env: dict[str, str] | None = None, env_file: Path = ENV_FILE) 
         ]
     if merged.get("SIEVE_LOG_LEVEL"):
         kwargs["log_level"] = merged["SIEVE_LOG_LEVEL"].upper()
-    kwargs["ollama_base_url"] = merged.get("OLLAMA_BASE_URL", "")
-    kwargs["ollama_api_key"] = SecretStr(merged.get("OLLAMA_API_KEY", ""))
-    kwargs["ollama_model"] = merged.get("OLLAMA_MODEL", "")
+    kwargs["llm_base_url"] = merged.get("LLM_BASE_URL", "")
+    kwargs["llm_api_key"] = SecretStr(merged.get("LLM_API_KEY", ""))
+    kwargs["llm_model"] = merged.get("LLM_MODEL", "")
     return Settings(**kwargs)
 
 

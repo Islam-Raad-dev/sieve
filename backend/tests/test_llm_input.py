@@ -14,9 +14,13 @@ import pytest
 from app.agent.llm_input import (
     BLOCK_END,
     BLOCK_START,
+    EMAIL_PLACEHOLDER,
     MAX_DATA_TEXT_CHARS,
     MIN_GROUP_SIZE,
+    PHONE_PLACEHOLDER,
     build_llm_input,
+    build_tool_choice_input,
+    redact_contact_details,
     tool_error_record,
     tool_result_record,
 )
@@ -193,6 +197,31 @@ def test_non_finite_and_boolean_numbers_are_not_sent_as_metrics():
     }
     [model] = _payload(build_llm_input("q", [record]))[0]["result"]["models"]
     assert model["validation_metrics"] == {"f1": 0.5123}
+
+
+@pytest.mark.parametrize("builder", [build_tool_choice_input, lambda q: build_llm_input(q, [])])
+def test_contact_details_in_the_question_never_leave_the_machine(builder):
+    question = (
+        "Should I call jane.doe@example.com at +1-555-0100, or Omar on (555) 123 4567 "
+        "or 555.987.6543 first?"
+    )
+    text = _text(builder(question))
+    for secret in ("jane.doe@example.com", "example.com", "555-0100", "123 4567", "987.6543"):
+        assert secret not in text
+    assert text.count(EMAIL_PLACEHOLDER) == 1
+    assert text.count(PHONE_PLACEHOLDER) == 3
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Leads from 2025-01-01 to 2025-02-01",
+        "I have 300 leads and 1,234 rows",
+        "Is a PR-AUC of 0.51 good for K = 50?",
+    ],
+)
+def test_ordinary_numbers_and_dates_are_kept(question):
+    assert redact_contact_details(question) == question
 
 
 def test_output_is_deterministic(pii_df):

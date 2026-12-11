@@ -767,7 +767,7 @@ details.dec summary { align-items: center; font-weight: 500; }
       what: 'Turns a chat question into tool calls, then asks the LLM to explain the tool results in plain words.' },
     { id: 'builder', shape: 'process', x: 960, y: 520, w: 180, h: 64, label: 'LLM input builder', st: 'todo', area: 'A5', tasks: 'T-030',
       what: 'The single function that decides what may leave the computer: summaries only, no rows, no personal data. One place, so one test can prove the rule.' },
-    { id: 'cloudA', shape: 'cloud', x: 1230, y: 600, w: 190, h: 100, label: 'Qwen via\nOllama Cloud', st: 'none', area: 'A5',
+    { id: 'cloudA', shape: 'cloud', x: 1230, y: 600, w: 190, h: 100, label: 'Qwen via\nGroq', st: 'none', area: 'A5',
       what: 'External service. The API key lives only in the backend .env. If it is missing or offline, the app still works without chat.' }
   ];
   var arch = document.getElementById('arch');

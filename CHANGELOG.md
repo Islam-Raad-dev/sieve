@@ -10,6 +10,30 @@
 - Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
 - Fixed: `/export` includes findings from the shared quality service (T-034).
 - Verified: backend API tests 42 passed; changed-file Ruff passed; frontend lint, 75 tests, and build passed.
+
+## 2026-12-09: Chat assistant answers with the LangGraph agent (T-031)
+- Added: LangGraph agent (`app/agent/graph.py`): the LLM picks allowlisted tools, Sieve validates
+  and runs them through the tool registry with the user's own session, and the LLM explains the
+  filtered results. Invalid calls are rejected and reported, never corrected.
+- Added: Groq client (`app/agent/llm_client.py`) with user-safe errors for a wrong key, the
+  free-tier rate limit, timeouts and no internet; the rest of the app keeps working.
+- Added: numeric check (`app/agent/faithfulness.py`): an answer whose numbers do not match the
+  tool results ends with a warning note.
+- Changed: `POST /chat` now answers with the agent when an LLM is configured (one `message`
+  event per answer until T-032 adds streaming).
+- Fixed (review): email addresses and phone numbers typed into a question are removed before
+  anything is sent to Groq, and the chat notice now says that questions are processed by Groq.
+- Fixed (review): tool calls with missing or blank arguments are rejected instead of being run
+  with `{}`; the number check no longer accepts "5000" for a source value of 50.
+
+## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
+- Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud
+  no longer has free usage and offered no Qwen model (team decision, docs/ARCHITECTURE.md D-9).
+- Changed: settings `OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL` renamed to `LLM_BASE_URL`,
+  `LLM_API_KEY`, `LLM_MODEL`; update your `backend/.env` from `.env.example`.
+- Removed: the `ollama` package from `requirements-agent.txt` (Groq is called with `httpx`).
+- Updated: chat cloud notice, LLM-unavailable message, README, AGENTS.md, BRD and Architecture.
+
 ## 2026-12-09: Production wiring of A3 training to A2 T-016 split artifacts (T-019, T-020, T-024, T-046)
 - Updated: `train_models_job` in `backend/app/ml/train.py` now uses A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`) by default instead of `temporary_prepare_split`, persisting `<session>/runs/<run_id>/split.json` (schema v2 provenance) for every trained model run after sufficiency checks pass so A4 can recover exact validation rows via `load_validation_rows` (with zero orphan artifacts on failed gates, skipped models, or cross-partition duplicates).
 - Added: durable additive per-run marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) on both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change) with producer-side consistency and on-disk existence enforcement in `save_run_artifacts` (`backend/app/ml/storage.py`).
