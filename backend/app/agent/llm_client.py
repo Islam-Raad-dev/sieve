@@ -25,7 +25,11 @@ _THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
 
 @dataclass(frozen=True)
 class ToolCall:
-    """One tool the model asked for. `arguments` is None when they were not valid JSON."""
+    """One tool the model asked for.
+
+    `arguments` is None when they are missing, blank or not a JSON object; the agent then rejects
+    the call (NFR-001: invalid calls are never corrected, not even to `{}`).
+    """
 
     name: str
     arguments: dict[str, Any] | None
@@ -84,11 +88,9 @@ def _tool_calls(message: dict[str, Any]) -> list[ToolCall]:
             continue
         name = function.get("name")
         args: Any = function.get("arguments")
-        if args is None or args == "":
-            args = {}
-        elif isinstance(args, str):
+        if isinstance(args, str):
             try:
-                args = json.loads(args)
+                args = json.loads(args) if args.strip() else None
             except ValueError:
                 args = None
         calls.append(

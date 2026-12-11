@@ -56,6 +56,20 @@ def test_request_format_and_tool_call_parsing():
     ]
 
 
+@pytest.mark.parametrize("raw_arguments", ["", "   ", None, "[1, 2]", '"text"'])
+def test_missing_blank_or_non_object_arguments_are_not_corrected(raw_arguments):
+    function = {"name": "inspect_dataset"}
+    if raw_arguments is not None:
+        function["arguments"] = raw_arguments
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return reply({"content": "", "tool_calls": [{"function": function}]})
+
+    [call] = client_for(handler).chat([]).tool_calls
+    assert call.name == "inspect_dataset"
+    assert call.arguments is None  # rejected by the agent, never replaced by {}
+
+
 def test_no_tools_means_no_tool_fields_and_reasoning_is_stripped():
     def handler(request: httpx.Request) -> httpx.Response:
         assert "tools" not in json.loads(request.content)
@@ -106,6 +120,9 @@ def test_strip_reasoning_handles_unclosed_think_block():
         ("PR-AUC is 0.60.", '"pr_auc": 0.5123', ["0.60"]),
         ("There are 3 warnings and 1,234 rows.", '"rows": 1234', []),
         ("You have 999 leads.", '"rows": 300', ["999"]),
+        ("Your file has 5000 rows.", '"rows": 50', ["5000"]),
+        ("About 43 leads convert.", '"conversion_rate": 0.43', ["43"]),
+        ("About 43% convert.", '"conversion_rate": 0.43', []),
         ("Step 1 then step 2.", "", []),
     ],
 )

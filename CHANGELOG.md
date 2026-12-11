@@ -15,6 +15,10 @@
   tool results ends with a warning note.
 - Changed: `POST /chat` now answers with the agent when an LLM is configured (one `message`
   event per answer until T-032 adds streaming).
+- Fixed (review): email addresses and phone numbers typed into a question are removed before
+  anything is sent to Groq, and the chat notice now says that questions are processed by Groq.
+- Fixed (review): tool calls with missing or blank arguments are rejected instead of being run
+  with `{}`; the number check no longer accepts "5000" for a source value of 50.
 
 ## 2026-12-09: Cloud LLM switched from Ollama Cloud to Groq (T-031 preparation)
 - Changed: the chat LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, because Ollama Cloud

@@ -11,6 +11,8 @@ How this module enforces that:
   reaches the LLM by accident. Outputs of tools with no filter are withheld (fail closed).
 * Small-group suppression. Row counts that describe a small group (below `MIN_GROUP_SIZE`) are
   replaced with the text "<MIN_GROUP_SIZE", and the matching percentage is dropped.
+* The user's question. Recognizable contact details (email addresses, phone numbers) are
+  replaced locally before either request leaves the machine (`redact_contact_details`).
 * Untrusted dataset text. Column names, feature names and category labels come from the
   uploaded file. They are cleaned (control and markup characters removed, whitespace
   collapsed), length-capped, and sent as JSON string values inside a delimited block. The
@@ -66,6 +68,15 @@ SYSTEM_PROMPT = (
     f'- A count shown as "<{MIN_GROUP_SIZE}" was hidden to protect privacy; do not try to '
     "work out the exact value."
 )
+
+EMAIL_PLACEHOLDER = "[email removed]"
+PHONE_PLACEHOLDER = "[phone removed]"
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_PHONE_RE = re.compile(r"(?<![\w+(])[+(]?\d[\d\s().-]{5,}\d(?!\w)")
+# [ASSUMPTION] A phone number has at least 9 digits, or starts with + and has at least 7, so
+# counts, years and ISO dates ("2025-01-01") in a question are kept.
+MIN_PHONE_DIGITS = 9
+MIN_INTERNATIONAL_PHONE_DIGITS = 7
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f​-‏ -‮⁠-⁤﻿]")
 _MARKUP_RE = re.compile(r"[<>`{}\[\]\\]")
@@ -320,6 +331,22 @@ def _summarize(record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # --- public API --------------------------------------------------------------------------
+def redact_contact_details(text: str) -> str:
+    """Replace email addresses and phone numbers typed by the user with placeholders."""
+
+    def phone(match: re.Match[str]) -> str:
+        found = match.group(0)
+        digits = sum(ch.isdigit() for ch in found)
+        international = found.startswith("+") and digits >= MIN_INTERNATIONAL_PHONE_DIGITS
+        return PHONE_PLACEHOLDER if digits >= MIN_PHONE_DIGITS or international else found
+
+    return _PHONE_RE.sub(phone, _EMAIL_RE.sub(EMAIL_PLACEHOLDER, text))
+
+
+def _question(user_message: str) -> str:
+    return redact_contact_details((user_message or "").strip()[:MAX_USER_MESSAGE_CHARS])
+
+
 TOOL_CHOICE_PROMPT = (
     "You are the planner of the Sieve assistant. Sieve helps a sales user predict which leads "
     "will convert. Choose the Sieve tools whose results answer the user's question.\n"
@@ -334,7 +361,7 @@ TOOL_CHOICE_PROMPT = (
 
 def build_tool_choice_input(user_message: str) -> list[dict[str, str]]:
     """Messages for the tool-choosing call: the user's question and the planner rules only."""
-    question = (user_message or "").strip()[:MAX_USER_MESSAGE_CHARS]
+    question = _question(user_message)
     return [
         {"role": "system", "content": TOOL_CHOICE_PROMPT},
         {"role": "user", "content": question},
@@ -357,7 +384,7 @@ def build_llm_input(user_message: str, tool_outputs: list[dict[str, Any]]) -> li
     `tool_outputs` holds one record per tool call: `{"tool": name, **output fields}` (see
     `tool_result_record`) or `{"tool": name, "error": {"code", "message"}}`.
     """
-    question = (user_message or "").strip()[:MAX_USER_MESSAGE_CHARS]
+    question = _question(user_message)
     summaries = [_summarize(r) for r in _items(tool_outputs) if isinstance(r, Mapping)]
     payload = json.dumps(summaries, ensure_ascii=False, indent=1, sort_keys=True)
     content = f"Question from the user:\n{question}\n\n{BLOCK_START}\n{payload}\n{BLOCK_END}"

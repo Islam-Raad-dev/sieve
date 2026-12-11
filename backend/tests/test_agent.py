@@ -22,7 +22,7 @@ from app.agent.graph import (
     build_graph,
     tool_definitions,
 )
-from app.agent.llm_client import LLMError, LLMReply, ToolCall
+from app.agent.llm_client import LLMError, LLMReply, ToolCall, _tool_calls
 from app.agent.llm_input import BLOCK_END, BLOCK_START
 from app.api.v1.chat import AGENT_FAILED, get_llm_client
 from app.config.settings import Settings
@@ -75,6 +75,30 @@ def ctx(store, jobs, settings):
 @pytest.fixture
 def session_id(store, fixture_bytes):
     return store.create(fixture_bytes("pii_leads.csv")).session_id
+
+
+@pytest.fixture(params=["fallback", "langgraph"])
+def graph_mode(request, monkeypatch):
+    """Run a test on both paths: the same nodes in order, and the compiled LangGraph graph."""
+    if request.param == "langgraph":
+        pytest.importorskip("langgraph")
+    else:
+        monkeypatch.setattr(agent_graph, "build_graph", lambda agent: None)
+    return request.param
+
+
+@pytest.fixture
+def dispatch_spy(registry, monkeypatch):
+    """Records every input that reaches `ToolRegistry.dispatch`."""
+    ran: list[dict[str, Any]] = []
+    real_dispatch = registry.dispatch
+
+    def spy(tool, raw, tool_ctx):
+        ran.append(raw)
+        return real_dispatch(tool, raw, tool_ctx)
+
+    monkeypatch.setattr(registry, "dispatch", spy)
+    return ran
 
 
 def run(registry, ctx, session_id, llm, question="Is my data good enough?") -> str:
@@ -140,16 +164,9 @@ def test_langgraph_and_fallback_runner_give_the_same_answer(
     ],
 )
 def test_invalid_calls_are_rejected_and_reported(
-    registry, ctx, session_id, monkeypatch, name, args, code
+    registry, ctx, session_id, graph_mode, dispatch_spy, name, args, code
 ):
-    ran: list[dict[str, Any]] = []
-    real_dispatch = registry.dispatch
-
-    def spy(tool, raw, tool_ctx):
-        ran.append(raw)
-        return real_dispatch(tool, raw, tool_ctx)
-
-    monkeypatch.setattr(registry, "dispatch", spy)
+    ran = dispatch_spy
     llm = FakeLLM(choose((name, args)), say("That call was rejected."))
     run(registry, ctx, session_id, llm)
 
@@ -160,6 +177,46 @@ def test_invalid_calls_are_rejected_and_reported(
         assert ran == []  # rejected before anything ran
     for raw in ran:  # never "fixed": the model's arguments are passed through unchanged
         assert raw == {**args, "session_id": session_id}
+
+
+@pytest.mark.parametrize("raw_arguments", ["", None])
+def test_blank_or_missing_arguments_from_the_model_never_reach_dispatch(
+    registry, ctx, session_id, graph_mode, dispatch_spy, raw_arguments
+):
+    function = {"name": "inspect_dataset"}
+    if raw_arguments is not None:
+        function["arguments"] = raw_arguments
+    calls = _tool_calls({"tool_calls": [{"function": function}]})
+    llm = FakeLLM(LLMReply(content="", tool_calls=calls), say("That call was rejected."))
+    run(registry, ctx, session_id, llm)
+
+    assert dispatch_spy == []
+    [result] = explained_results(llm)
+    assert result["error"]["code"] == "TOOL_INPUT_INVALID"
+
+
+def test_contact_details_in_the_question_reach_neither_llm_request(
+    registry, ctx, session_id, graph_mode
+):
+    llm = FakeLLM(choose(("inspect_dataset", {})), say("Here is a summary."))
+    question = "Can you email the summary to jane.doe@example.com or call +1-555-0100?"
+    run(registry, ctx, session_id, llm, question)
+
+    assert len(llm.calls) == 2  # the tool-choosing request and the explain request
+    sent = json.dumps(llm.calls)
+    assert "jane.doe@example.com" not in sent and "555-0100" not in sent
+    assert "[email removed]" in sent and "[phone removed]" in sent
+
+
+def test_ui_only_tools_stay_blocked_on_both_paths(
+    registry, ctx, session_id, graph_mode, dispatch_spy
+):
+    blocked = [s for s in registry.names() if not registry.get(s).llm_allowed]
+    assert "set_session_config" in blocked and "score_leads" in blocked
+    llm = FakeLLM(choose(*[(name, {}) for name in blocked[:3]]), say("Rejected."))
+    run(registry, ctx, session_id, llm)
+    assert dispatch_spy == []
+    assert all(r["error"]["code"] == "TOOL_NOT_ALLOWED" for r in explained_results(llm))
 
 
 def test_stub_tool_reports_not_implemented(registry, ctx, session_id):

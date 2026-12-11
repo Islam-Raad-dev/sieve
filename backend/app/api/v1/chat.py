@@ -27,8 +27,9 @@ router = APIRouter(prefix="/sessions/{session_id}", tags=["chat"])
 log = get_logger("chat")
 
 CLOUD_NOTICE = (
-    "Chat summaries are processed by a cloud LLM (Qwen on Groq). "
-    "Your raw data and personal details are never sent."
+    "Your questions and summaries of Sieve's results are processed by a cloud LLM (Qwen on "
+    "Groq). Your uploaded data is never sent, and email addresses and phone numbers in your "
+    "questions are removed first."
 )
 
 
