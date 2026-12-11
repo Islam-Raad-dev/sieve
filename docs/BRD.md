@@ -129,6 +129,10 @@ until the team confirms them.
 | `leakage_unusual_auc` | 0.80 | Single-column ROC-AUC at or above this (below the line above) → medium-risk leakage WARNING |
 | `leakage_fill_pattern_auc` | 0.70 | Whether a column is filled in separates the classes with ROC-AUC at or above this → medium-risk leakage WARNING |
 | `leakage_fill_pattern_high_auc` | 0.85 | Same fill-in check at or above this → high-risk leakage WARNING |
+| `calibration_isotonic_min_rows` | 1000 | Fewer calibration rows → isotonic calibration is skipped and only Platt scaling is tried |
+| `min_split_class_count` | 20 | Any split part (train, calibration, selection, test) with fewer converted or fewer not-converted leads → training refused |
+| `min_split_groups` | 5 | Group split: any split part with fewer distinct groups → training refused |
+| `min_calibration_rows_warning` | 1000 | Fewer calibration rows → a warning saved with the run (training continues) |
 | `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like a phone number → likely PII |
 | `pii_email_match_fraction` | 0.05 | Text column where at least this share of values are email addresses → likely PII |
 | `pii_email_min_count` | 3 | …and at least this many email addresses |

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11: Team decisions on A3 tasks and thresholds
+- Docs: BRD §8 lists the four A3 training thresholds (`calibration_isotonic_min_rows`,
+  `min_split_class_count`, `min_split_groups`, `min_calibration_rows_warning`).
+- Docs: T-021 is COMPLETED; T-024 stays SHOULD (BRD FR-012); T-037 and T-038 are deferred until
+  after the 17 Dec submission.
+
 ## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)
 - Fixed: replaced bare callable-identity detection (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` wrappers and forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and record `split_artifact_ref`.
 - Added: final raw-byte dataset fingerprint recheck (`_verify_dataset_unchanged`) in `train_models_job` right after run artifact serialization and before publishing `baselines.json` and `evaluation.json`, rejecting mid-publish dataset edits before any evaluation summary is written.
