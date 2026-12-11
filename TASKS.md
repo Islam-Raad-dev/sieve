@@ -5,15 +5,16 @@ Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
 Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 
 ## Status Summary
-Updated 2026-12-11.
+Updated 2026-12-12.
 - M0 foundation is merged into `main` and verified (T-010).
-- `main` through PR #27 (A3 publish hardening) and PR #22 (A5 T-031 Groq chat agent), plus this branch's TabPFN `AppError` fix: backend `pytest` 749 passed, 12 skipped (11 optional `langgraph`, 1 local UCI dataset); frontend `npm test` 82 passed.
-- Status counts (47 tasks): 20 COMPLETED, 4 NEEDS_REVIEW, 8 IN_PROGRESS, 15 NOT_STARTED.
+- PR #28 (project map refresh) is merged; its CI passed 5/5. Latest local backend verification after T-048: `pytest` 751 passed, 15 skipped; Ruff passed. Frontend lint, 82 tests, and build passed on the current UI.
+- Status counts (48 tasks): 20 COMPLETED, 4 NEEDS_REVIEW, 8 IN_PROGRESS, 10 NOT_STARTED, 6 BLOCKED.
 - Area roles (Action Plan, capstone report Table 2): A1 Heba (team leader), A2 Azzahraa,
   A3 Islam, A4 Kareem, A5 Nataly, A6 Kefah. Task owners are in the table below.
 - Open PRs on GitHub: #25 (`codex/a2-t016-full-level`), #26 (`codex/a2-t015-preprocessing`),
-  #28 (`heba.dev`, project map), #29 (`azzahraa.dev`, T-017 EDA).
-  T-002 and T-007 still say tests NOT RUN, although T-010 later ran them.
+  and #29 (`azzahraa.dev`, T-017 EDA). PR #28 is merged.
+- T-002 and T-007 remain `NEEDS_REVIEW`; their rows now include current test evidence.
+- T-040 is complete on `kefah.dev`; T-048's manager guard is implemented, with SHAP caller adoption pending.
 
 ## Current Milestone
 `[PROPOSED]` milestones:
@@ -41,12 +42,12 @@ final compatibility checks + TabPFN re-benchmark.
 | ID | Task | Area | Status | Priority | Depends on | Requirement IDs | Points | Owner | Reviewer | Acceptance criteria | Verification |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | T-001 | Repo layout, docs, backlog | A6 | COMPLETED | MUST | none | all | 3 | UNASSIGNED | UNASSIGNED | Docs exist and match the repo | Read-through on 2026-11-25 |
-| T-002 | Backend foundation: settings, thresholds, error format, logging, app factory, CORS | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-006, NFR-007, NFR-012 | 3 | UNASSIGNED | UNASSIGNED | Every error uses the standard format; no key in logs/responses | `test_config.py` passed; `test_api.py` NOT RUN (FastAPI not installable) |
+| T-002 | Backend foundation: settings, thresholds, error format, logging, app factory, CORS | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-006, NFR-007, NFR-012 | 3 | UNASSIGNED | UNASSIGNED | Every error uses the standard format; no key in logs/responses | 2026-12-12 full backend `pytest`: 751 passed, 15 skipped (includes API tests); Ruff passed. Awaiting teammate review. |
 | T-003 | Session store on disk | A6 | COMPLETED | MUST | T-002 | FR-022, NFR-005 | 3 | UNASSIGNED | UNASSIGNED | Random IDs, traversal blocked, atomic writes, schema_version, clear corrupt/missing/expired errors | `pytest tests/test_session_store.py`: 20 passed |
 | T-004 | Background job manager | A6 | COMPLETED | MUST | T-003 | FR-023 | 3 | UNASSIGNED | UNASSIGNED | Demo job runs; failures safe; restart → INTERRUPTED | `pytest tests/test_jobs.py`: 4 passed |
 | T-005 | Tool registry + `inspect_dataset`, `get_job_status`; other tools as stubs | A5 | COMPLETED | MUST | T-003 | NFR-001 | 3 | UNASSIGNED | UNASSIGNED | Allowlist; invalid calls rejected; stubs → NOT_IMPLEMENTED with task ID | `pytest tests/test_tool_registry.py`: 9 passed |
 | T-006 | Upload, get, delete session endpoints + 501 stubs + SSE chat stub | A1 | COMPLETED | MUST | T-002..T-005 | FR-001, FR-002, FR-022, AC-001..AC-003 | 3 | Heba | UNASSIGNED | Uploading `clean_leads.csv` returns its inspection; `empty.csv`, `malformed.csv`, non-CSV, binary, non-UTF-8 and one-column files return the standard error format; a session ID like `../x` is rejected; get/delete return 404/410/409 for missing/expired/damaged sessions; every stub endpoint returns 501 `NOT_IMPLEMENTED` | 2026-12-02 audit: one-column files now rejected (`TOO_FEW_COLUMNS`); a damaged stored dataset returns 409 `SESSION_CORRUPTED` on get, config and quality; API tests added for expired, damaged and missing sessions, binary and non-UTF-8 files. `pytest` 273 passed, 2 xfailed; ruff clean. Manual upload/error checks against the real backend passed 2026-12-02 (Heba). After syncing with `main` (PR #10, #12) on 2026-12-05: `pytest` 398 passed, 2 xfailed; `ruff check` clean. Merged in PR #15 (2026-12-06). |
-| T-007 | Frontend shell, routes, API client + mock mode, shared state components, chat panel | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-004, NFR-011, AC-009 | 5 | UNASSIGNED | UNASSIGNED | Every page reachable in mock mode; LLM-unavailable state shown | esbuild bundle OK; Prettier OK; `npm run lint/test/build` NOT RUN |
+| T-007 | Frontend shell, routes, API client + mock mode, shared state components, chat panel | A6 | NEEDS_REVIEW | MUST | T-001 | NFR-004, NFR-011, AC-009 | 5 | UNASSIGNED | UNASSIGNED | Every page reachable in mock mode; LLM-unavailable state shown | `npm.cmd run lint` passed; `npm.cmd test`: 82 passed; `npm.cmd run build` passed; PR #28 CI frontend passed. Awaiting teammate review. |
 | T-008 | Upload page + inspection view + delete action | A1 | COMPLETED | MUST | T-006, T-007 | FR-001, FR-002, FR-022 | 3 | Heba | UNASSIGNED | Works against the real backend; dataset text shown as plain text; delete asks for confirmation and clears the session; an expired or deleted session is forgotten with a message | 2026-12-02 audit: delete now asks for confirmation; an expired or missing session ID is cleared with the backend message. `UploadPage.test.jsx` (9 tests); `npm test` 51 passed, lint and build passed. Manual check against the real backend passed 2026-12-02 (Heba: upload, reload, delete, error messages, plain-text `<script>`); confirmation dialog (cancel and OK), expired and deleted session messages, and one-column rejection re-checked by hand 2026-12-02 (Heba), all passed. After syncing with `main` on 2026-12-05: `npm test` 59 passed, lint and build passed. Merged in PR #15 (2026-12-06). |
 | T-009 | Scripts, fixtures, CI, PR template, CODEOWNERS fallback | A6 | COMPLETED | MUST | T-001 | NFR-010 | 3 | Kefah | UNASSIGNED | `setup.py`, `dev.py`, `export_openapi.py` work on Windows/macOS/Linux; CI green | Merged through PR #5; CI and merge commit verified |
 | T-010 | First real install and full verification of M0; pin versions; commit `docs/openapi.json` and `package-lock.json` | A6 | COMPLETED | MUST | T-002..T-009 | NFR-008, NFR-010 | 3 | Kefah | UNASSIGNED | All 9 BOOTSTRAP_PROMPT success criteria pass; exact pins in requirements; CI uses `npm ci` | `.venv311` `pip check` clean, `pytest`: 110 passed, 6 xfailed; `ruff check . ../scripts` clean; `export_openapi.py` 14 paths; `npm ci --dry-run`, `npm run lint` (ESLint + Prettier w/ `endOfLine: auto`), `npm test` (26 passed), `npm run build` passed; recorded in `PROJECT_CONTEXT.md` |
@@ -75,18 +76,19 @@ final compatibility checks + TabPFN re-benchmark.
 | T-033 | Dashboard assembly | A6 | COMPLETED | SHOULD | T-023, T-028 | FR-018 | 3 | Kefah | UNASSIGNED | Overview, quality, models, features, ranking, warnings | Merged in PR #6; responsive workflow design verified; lint passed; 31 Vitest tests passed; production build passed |
 | T-034 | Export/report | A6 | COMPLETED | SHOULD | T-023 | FR-019 | 3 | Kefah | UNASSIGNED | Includes warnings, overrides, limitations | Merged in PR #6; API tests 26 passed; frontend 30 passed; Ruff/lint/build passed. 2026-12-06: export now includes findings from the shared quality service; `tests/test_api.py`: 42 passed; changed-file Ruff passed. |
 | T-035 | Session auto-expiry cleanup + UI | A6 | COMPLETED | COULD | T-003 | FR-022 | 2 | Kefah | UNASSIGNED | Expired sessions deleted on start; stale browser session IDs are cleared | Targeted pytest 2 passed; frontend 26 passed; Ruff and frontend lint passed |
-| T-036 | Playwright end-to-end test | A6 | NOT_STARTED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Playwright |
+| T-036 | Playwright end-to-end test | A6 | BLOCKED | COULD | T-028 | NFR-011 | 3 | UNASSIGNED | UNASSIGNED | Full workflow on fixture | Blocked: T-028 Score page is not merged to `main`; implement and run the full workflow test after integration. |
 | T-037 | Bootstrap confidence intervals on test metrics | A3 | NOT_STARTED | COULD | T-021 | FR-013 | 2 | UNASSIGNED | UNASSIGNED | CIs reported | pytest; deferred on 2026-12-11: not part of the 17 Dec submission |
 | T-038 | MLflow tracking | A3 | NOT_STARTED | COULD | T-019 | NFR-008 | 2 | UNASSIGNED | UNASSIGNED | Runs logged locally | manual; deferred on 2026-12-11: not part of the 17 Dec submission |
-| T-039 | Demo dataset + demo fallback session | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Demo works offline | manual |
+| T-039 | Demo dataset + demo fallback session | A6 | BLOCKED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Demo works offline | Blocked: T-028 is not merged and A3's proposed 800–1,600-row demo dataset is not available here; coordinate dataset ownership before building the fallback. |
 | T-040 | `export_wbs` script for the team's WBS Excel template | A6 | COMPLETED | SHOULD | T-001 | none | 2 | Kefah | UNASSIGNED | Export the task table from `TASKS.md` to an Excel workbook; template-specific formatting skipped per user instruction | `backend\.venv\Scripts\python.exe -m pytest backend\tests\test_export_wbs.py -q --basetemp=test-temp\t040`: 2 passed; Ruff check/format clean; real task table exported (47 tasks, 12 columns). |
 | T-041 | Dataset download + license verification (LeadForge, UCI) | A2 | NOT_STARTED | MUST | T-001 | BRD §13 | 2 | UNASSIGNED | UNASSIGNED | Licenses verified and recorded | BRD updated |
-| T-042 | Usability check with non-technical users (research question 3) | A6 | NOT_STARTED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Report section |
-| T-043 | Capstone report | all | IN_PROGRESS | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Draft in `report/SIC_AI_Capstone_Project_Final_Report_DataHolics.docx`: cover page, sections 1 and 2 filled (Heba, 2026-12-06); sections 3–6 blank; yellow highlights must be updated or confirmed before submission |
-| T-044 | Slides | all | NOT_STARTED | MUST | M3 | none | 3 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Submitted |
-| T-045 | Demo rehearsal | all | NOT_STARTED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Rehearsed twice |
+| T-042 | Usability check with non-technical users (research question 3) | A6 | BLOCKED | SHOULD | T-028 | BR-001 | 2 | UNASSIGNED | UNASSIGNED | Short protocol + results | Blocked: T-028 is not merged and no non-technical participants/availability were provided; do not fabricate results. |
+| T-043 | Capstone report | all | BLOCKED | MUST | M3 | none | 5 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Blocked pending delivery of the prepared A4 evidence package and team confirmation of evidence for sections 3–6; current draft has sections 1–2 and unresolved highlights. |
+| T-044 | Slides | all | BLOCKED | MUST | M3 | none | 3 | UNASSIGNED | UNASSIGNED | Due 2026-12-17 | Blocked pending finalized report content and verified model/EDA/SHAP results; do not invent metrics. |
+| T-045 | Demo rehearsal | all | BLOCKED | MUST | T-044 | none | 2 | UNASSIGNED | UNASSIGNED | Pitch 18–19 Dec | Blocked pending finished slides, integrated Score/Explain/EDA flows, and team rehearsal availability. |
 | T-046 | Random Forest model (`random_forest`, unscaled numeric pipeline) | A3 | IN_PROGRESS | MUST | T-019 | FR-011, FR-015 | 3 | Islam | UNASSIGNED | Deterministic `RandomForestClassifier` on shared split/seed, unscaled numeric pipeline, `class_weight="balanced"`, saved artifacts | PR #18 (`e700c7b`), PR #23 (`9923612`), and PR #27 (`8cecff5`) merged on `main` (CI green): deterministic `RandomForestClassifier` (`random_forest`, centralized conservative defaults in `train.py`, `schema_version = 1`, positive class last, shared calibration/comparison, A2 T-016 split wiring & publish hardening). Remains `IN_PROGRESS` pending PR #25 (`full_level=True`), PR #26 (A2 T-015 preprocessing to retire temporary adapter in `backend/app/ml/contracts.py`), and joint A3/A4 final compatibility checks. |
 | T-047 | Training-data sufficiency gate and class-imbalance handling | A3 | COMPLETED | MUST | T-021 | FR-004, FR-011, FR-013 | 3 | Islam | UNASSIGNED | Each of train/cal/sel/test >= 20 pos & 20 neg and >= 5 distinct groups per part for group splits (else blocked with standard error); <1000 cal warning; thresholds in config; `class_weight="balanced"` (LR/RF) & `scale_pos_weight` (XGBoost), no SMOTE; ~10% positive synthetic test | Merged through PR #18 (`e700c7b`, CI green: backend, frontend, GitGuardian). `[ASSUMPTION]` thresholds (`min_split_class_count=20`, `min_split_groups=5`, `min_calibration_rows_warning=1000`) in `thresholds.json`/`thresholds.py`; pure `check_split_sufficiency` in `app/ml/sufficiency.py` enforced across all runtime paths; train-only imbalance weights (`class_weight="balanced"` LR/RF, `scale_pos_weight` XGBoost, no SMOTE) in `ExperimentRecord.class_imbalance`; PR-AUC next to Precision@K verified. Clean-sync backend `pytest` 654 passed, 1 skipped; Ruff clean; frontend 71 passed. |
+| T-048 | Heavy-operation concurrency guard | A6 | IN_PROGRESS | SHOULD | T-004 | none | 2 | Kefah | UNASSIGNED | Registered heavy jobs and direct heavy operations share one process-wide lock; queued jobs do not overlap; no API/schema changes | Training is registered as heavy; JobManager exposes `heavy_operation()` for direct SHAP/scoring callers. `tests/test_jobs.py`: 7 passed; full backend `pytest`: 751 passed, 15 skipped; Ruff check/format passed. Pending: A4 must wrap direct SHAP operations with the shared guard after integration. |
 
 ## Known Issues
 - KI-1, KI-2, KI-3 (packages not installable, no `docs/openapi.json`, no exact pins): resolved
@@ -101,12 +103,11 @@ final compatibility checks + TabPFN re-benchmark.
   follow-up on 2026-12-06. The real-file tests are skipped when the dataset is absent (CI).
 
 ## Immediate Next Steps
-1. Review PR #20 (T-024) and the T-014 dashboard follow-up.
-2. T-013: a teammate reviews the held-out leakage set.
-3. T-015/T-016: preprocessing and leakage-aware split, then retire the T-019 adapter (KI-6).
-4. T-027 scoring, then T-030/T-031 for the first real chat tool call to close M1.
-5. Assign owners and reviewers for the remaining `UNASSIGNED` rows.
-6. T-043: write report sections 3–6 and clear the yellow highlights in sections 1–2.
+1. Review/merge A2 PRs #25 and #26; complete A3/A4 production integration and TabPFN re-benchmark.
+2. Merge PR #29, agree the shared training-cohort artifact and additive EDA provenance schema, then wire EDA API/UI.
+3. Merge A4 Explain/Score work; then unblock T-036, T-039 and T-042 (the last requires actual participants).
+4. Deliver the A4 evidence package and team-confirmed report facts; finish T-043, then T-044 and T-045.
+5. Have a teammate review T-002, T-007 and T-048; integrate the shared heavy-operation guard into SHAP.
 
 ## Change Log
 | Date | Change |
@@ -120,3 +121,4 @@ final compatibility checks + TabPFN re-benchmark.
 | 2026-12-08 | T-014 COMPLETED (PR #19); status summary, milestone, known issues, and next steps refreshed. |
 | 2026-12-11 | Status summary and A3 rows refreshed through PR #27 (`8cecff5`) and PR #22 (`9faca2a`); TabPFN `AppError` re-raise fix verified; T-037/T-038 marked proposed: defer pending team confirmation. |
 | 2026-12-11 | Team leader decisions: T-021 COMPLETED; T-024 MUST (team changed BRD FR-012); T-037 and T-038 deferred after 17 Dec; four A3 thresholds added to BRD §8. |
+| 2026-12-12 | PR #28 merged; A6 status and open-PR list refreshed. Added T-048 for the heavy-operation guard; blocked T-036/T-039/T-042 and shared T-043–T-045 on their actual dependencies/evidence. |

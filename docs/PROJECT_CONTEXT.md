@@ -2,13 +2,14 @@
 
 ## Current status
 
-As of 2026-12-11 (`main` through PR #27 `8cecff5` and PR #22 `9faca2a`), upload, saved setup,
+As of 2026-12-12 (`main` through PR #28), upload, saved setup,
 quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
 four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
 and publish-phase rollback hardening (PR #23, PR #27), calibration reporting, dashboard, export
 with shared quality findings (PR #24), and the Groq-backed LangGraph chat agent (T-031, PR #22)
-are merged on `main`. T-040 also provides a generic Excel export of `TASKS.md` on `kefah.dev`,
-with template-specific formatting explicitly skipped; the local implementation has 2 passing tests.
+are merged on `main`; PR #28 adds the data-driven project map and its refresh tooling. T-040's
+generic Excel export of `TASKS.md` is complete on `kefah.dev`, with template-specific formatting
+explicitly skipped; its focused tests passed.
 Production training still uses temporary adapters in `backend/app/ml/contracts.py`
 for preprocessing (`T-015`, open in PR #26) and the 50/50 calibration/selection validation partition
 (`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6); `temporary_prepare_split`
@@ -17,10 +18,30 @@ Explain page, Global/Local SHAP, and Score page (`T-025`/`T-027`) are implemente
 `kareem.dev` (with `load_validation_rows` already integrated in `explain/history.py` for persisted
 split artifacts) but not yet merged to `main`, which is the only reason `main` still returns 501
 for those endpoints. EDA core is open in PR #29; EDA API/UI wiring and SSE chat streaming (`T-032`)
-remain pending. Mock-mode results are sample fixtures, not analysis of uploaded data. Task status
-lives in `TASKS.md`.
+remain pending. On `kefah.dev`, T-048 adds a process-wide heavy-operation lock for registered jobs
+and direct callers; training is guarded, while future SHAP/scoring integrations must use the same
+context manager.
+T-036/T-039/T-042 are blocked on the Score page (T-028), and T-042 also needs actual participants.
+Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified evidence and team inputs.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Added T-048 heavy-operation serialization: training jobs acquire a shared process lock;
+  direct expensive work can use `JobManager.heavy_operation()`. Updated A6/shared task statuses
+  and refreshed the stale PR list after PR #28 merged.
+- **Tests:** `backend\.venv\Scripts\python.exe -m pytest -q --basetemp=test-temp\full-a6-2026-12-12`
+  → **751 passed, 15 skipped, 2 warnings**. `backend\.venv\Scripts\ruff.exe check .` passed;
+  changed-file `ruff format --check` passed.
+- **Files changed:** `backend/app/core/jobs.py`, `backend/app/ml/train.py`,
+  `backend/tests/test_jobs.py`, `docs/ARCHITECTURE.md`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`,
+  and `CHANGELOG.md`. No dependencies or API schemas changed.
+- **Next step:** Have A4 wrap SHAP/scoring work in the shared guard; unblock A6 E2E/demo/usability
+  after T-028, then complete report/slides/rehearsal when verified evidence and team availability arrive.
+- **Open issues:** PRs #25, #26 and #29 remain open. T-036/T-039/T-042 depend on T-028; T-042 needs
+  participants. T-043–T-045 need verified evidence and team inputs.
+
+### Previous session (A3, 2026-12-11; preserved)
 - **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
 - **Done:** Synced `islam.dev` with `origin/main` (`9faca2a`, containing merged PR #27 `8cecff5` and
   PR #22 `9faca2a`); widened `train_tabpfn_run` error re-raise in `backend/app/ml/train.py` from

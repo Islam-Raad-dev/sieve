@@ -1263,4 +1263,4 @@ def register_train_job(
     thresholds: Thresholds | None = None,
 ) -> None:
     """Register the 'train' job kind on the given JobManager."""
-    jobs.register_kind(TRAIN_JOB_KIND, make_train_job(store, thresholds=thresholds))
+    jobs.register_kind(TRAIN_JOB_KIND, make_train_job(store, thresholds=thresholds), heavy=True)

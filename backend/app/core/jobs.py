@@ -14,7 +14,8 @@ import json
 import re
 import secrets
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -28,6 +29,7 @@ from app.core.session_store import SessionStore, atomic_write_json, now_utc
 JOB_SCHEMA_VERSION = 1
 JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 log = get_logger("jobs")
+_HEAVY_OPERATION_LOCK = threading.Lock()
 
 
 class JobStatus(StrEnum):
@@ -77,11 +79,22 @@ class JobManager:
     def __init__(self, store: SessionStore) -> None:
         self.store = store
         self._kinds: dict[str, JobFn] = {"demo_noop": demo_noop_job}
+        self._heavy_kinds: set[str] = set()
         self._lock = threading.Lock()
         self._threads: dict[str, threading.Thread] = {}
 
-    def register_kind(self, kind: str, fn: JobFn) -> None:
+    def register_kind(self, kind: str, fn: JobFn, *, heavy: bool = False) -> None:
         self._kinds[kind] = fn
+        if heavy:
+            self._heavy_kinds.add(kind)
+        else:
+            self._heavy_kinds.discard(kind)
+
+    @contextmanager
+    def heavy_operation(self) -> Iterator[None]:
+        """Serialize direct heavy work with registered heavy jobs in this process."""
+        with _HEAVY_OPERATION_LOCK:
+            yield
 
     # --- persistence -----------------------------------------------------------------
     def _path(self, session_id: str, job_id: str):
@@ -135,6 +148,13 @@ class JobManager:
             thread.join(timeout)
 
     def _run(self, record: JobRecord, params: dict[str, Any]) -> None:
+        if record.kind in self._heavy_kinds:
+            with self.heavy_operation():
+                self._execute(record, params)
+            return
+        self._execute(record, params)
+
+    def _execute(self, record: JobRecord, params: dict[str, Any]) -> None:
         fn = self._kinds[record.kind]
         record = record.model_copy(update={"status": JobStatus.RUNNING, "started_at": now_utc()})
         self._save(record)

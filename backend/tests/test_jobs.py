@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import secrets
+import threading
 
 import pytest
 
 from app.core.errors import InvalidJobId, JobNotFound
-from app.core.jobs import JobRecord, JobStatus
+from app.core.jobs import JobManager, JobRecord, JobStatus
 from app.core.session_store import atomic_write_json, now_utc
+from app.ml.train import TRAIN_JOB_KIND, register_train_job
 
 
 def test_demo_job_succeeds_and_is_persisted(store, jobs):
@@ -61,3 +63,75 @@ def test_job_id_validation(store, jobs):
         jobs.get(session.session_id, "../../x")
     with pytest.raises(JobNotFound):
         jobs.get(session.session_id, "0" * 32)
+
+
+def test_heavy_jobs_run_one_at_a_time(store, jobs):
+    session = store.create(b"a\n1\n")
+    first_entered = threading.Event()
+    second_entered = threading.Event()
+    release_first = threading.Event()
+    active = 0
+    peak_active = 0
+    active_lock = threading.Lock()
+
+    def heavy_job(params, progress):
+        nonlocal active, peak_active
+        with active_lock:
+            active += 1
+            peak_active = max(peak_active, active)
+        if params["first"]:
+            first_entered.set()
+            assert release_first.wait(timeout=5)
+        else:
+            second_entered.set()
+        with active_lock:
+            active -= 1
+        return None
+
+    jobs.register_kind("heavy", heavy_job, heavy=True)
+    first = jobs.submit(session.session_id, "heavy", {"first": True})
+    assert first_entered.wait(timeout=5)
+    second = jobs.submit(session.session_id, "heavy", {"first": False})
+
+    try:
+        assert not second_entered.wait(timeout=0.1)
+    finally:
+        release_first.set()
+
+    jobs.wait(first.job_id, timeout=5)
+    jobs.wait(second.job_id, timeout=5)
+    assert jobs.get(session.session_id, first.job_id).status == JobStatus.SUCCEEDED
+    assert jobs.get(session.session_id, second.job_id).status == JobStatus.SUCCEEDED
+    assert peak_active == 1
+
+
+def test_direct_heavy_operation_serializes_with_heavy_jobs(store, jobs):
+    session = store.create(b"a\n1\n")
+    job_entered = threading.Event()
+    other_jobs = JobManager(store)
+
+    def heavy_job(params, progress):
+        job_entered.set()
+        return None
+
+    other_jobs.register_kind("heavy", heavy_job, heavy=True)
+    with jobs.heavy_operation():
+        record = other_jobs.submit(session.session_id, "heavy")
+        assert not job_entered.wait(timeout=0.1)
+
+    other_jobs.wait(record.job_id, timeout=5)
+    assert job_entered.is_set()
+    assert other_jobs.get(session.session_id, record.job_id).status == JobStatus.SUCCEEDED
+
+
+def test_training_job_waits_for_direct_heavy_operation(store, jobs):
+    session = store.create(b"a\n1\n")
+    register_train_job(jobs, store)
+
+    with jobs.heavy_operation():
+        record = jobs.submit(session.session_id, TRAIN_JOB_KIND)
+        jobs.wait(record.job_id, timeout=0.1)
+        assert jobs.get(session.session_id, record.job_id).status == JobStatus.QUEUED
+
+    jobs.wait(record.job_id, timeout=5)
+    assert jobs.get(session.session_id, record.job_id).status == JobStatus.FAILED
