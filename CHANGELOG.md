@@ -4,7 +4,7 @@
 - Docs: BRD §8 lists the four A3 training thresholds (`calibration_isotonic_min_rows`,
   `min_split_class_count`, `min_split_groups`, `min_calibration_rows_warning`).
 - Docs: BRD FR-012 is now MUST: TabPFN is a core model, still skipped with a reason when it is
-  unavailable or over its limits. T-024 is MUST.
+  unavailable or over its limits. T-024 is MUST. AGENTS.md no longer calls it optional.
 - Docs: T-021 is COMPLETED; T-037 and T-038 are deferred until
   after the 17 Dec submission.
 
