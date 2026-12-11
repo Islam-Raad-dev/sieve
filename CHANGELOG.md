@@ -3,7 +3,9 @@
 ## 2026-12-11: Team decisions on A3 tasks and thresholds
 - Docs: BRD §8 lists the four A3 training thresholds (`calibration_isotonic_min_rows`,
   `min_split_class_count`, `min_split_groups`, `min_calibration_rows_warning`).
-- Docs: T-021 is COMPLETED; T-024 stays SHOULD (BRD FR-012); T-037 and T-038 are deferred until
+- Docs: BRD FR-012 is now MUST: TabPFN is a core model, still skipped with a reason when it is
+  unavailable or over its limits. T-024 is MUST.
+- Docs: T-021 is COMPLETED; T-037 and T-038 are deferred until
   after the 17 Dec submission.
 
 ## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)
