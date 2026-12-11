@@ -5,9 +5,24 @@ leads, check data quality and leakage, compare Logistic Regression, Random Fores
 TabPFN, understand the results, and rank new leads. One task only: binary lead-conversion
 classification. Samsung Innovation Campus capstone, team DataHolics (Group 23).
 
-> Status (2026-12-06): upload, setup, data-quality checks, training, model comparison, dashboard
-> and export work. Explore, Explain, new-lead ranking and chat are not connected yet; their
-> tasks are in [TASKS.md](TASKS.md). The frontend can also run on mock data.
+> **Implementation status (2026-12-10):** Upload, setup, data quality, model training and
+> comparison, dashboard, and export are available on `main`. The complete product is still in
+> progress; see [TASKS.md](TASKS.md) for authoritative task status.
+
+### Current implementation
+
+- **Available on `main`:** CSV upload and inspection; session management; prediction setup,
+  including target, positive label, confirmed features, primary metric, K, and optional split
+  columns; data-quality, leakage, and personal-data findings; warning acknowledgement; Logistic
+  Regression, Random Forest, XGBoost, and TabPFN training with baselines; validation-based model
+  comparison and single-touch holdout evaluation with calibration reporting; dashboard and local
+  report export.
+- **Still in progress:** Training still uses a temporary preprocessing/splitting adapter while
+  A2 integration is completed. EDA, agent-backed chat, and the user-facing Explain and Score
+  workflows are incomplete. Local Logistic Regression scoring and SHAP services exist, but their
+  API/UI integration and XGBoost support remain pending.
+- **Mock mode:** The frontend can demonstrate the workflow using sample fixtures. Model metrics,
+  rankings, and other fixture values are examples only—not results from a user's uploaded data.
 
 ## Prerequisites
 - Python 3.11 or newer

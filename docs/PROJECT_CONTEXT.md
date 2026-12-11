@@ -2,10 +2,27 @@
 
 ## Current status
 
-As of 2026-12-08, upload, setup, quality/leakage checks, training, model comparison, dashboard
-and export work. Not connected yet: EDA, explanations, new-lead scoring and the chat agent (see
-the endpoint table in `docs/ARCHITECTURE.md` §3). Training still uses the temporary stratified
-split (KI-6). Task status lives in `TASKS.md`.
+As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
+with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
+implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
+preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
+and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
+This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
+`TASKS.md`.
+
+## Last session
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
+- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
+  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
+  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
+  → all checks passed.
+- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
+  notes; merged changes from `origin/main`.
+- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
+- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
+  remaining work.
 
 ## Repo map
 ```
@@ -219,24 +236,19 @@ jobs, and Explain and Score page integration are pending.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Refined the app shell with a compact numbered mobile/tablet workflow rail that follows the
-  active route, cohesive workspace identity, responsive glass surfaces, upload styling, and reduced
-  motion; marked merged T-033/T-034 complete.
-- **Tests:** `cd frontend; npm.cmd run lint` passed; `cd frontend; npm.cmd test` passed (31 tests);
-  `cd frontend; npm.cmd run build` passed with the existing Plotly large-chunk warning;
-  `git diff --check` passed.
-- **Files changed:** `frontend/src/app/Layout.jsx`, `frontend/src/app/app.css`,
-  `frontend/src/app/App.test.jsx`, `frontend/src/pages/Upload/UploadPage.jsx`, `TASKS.md`,
-  `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
+- **Done:** Clarified in the README and project context which capabilities are on `main`, which
+  workflow features remain incomplete, and that mock fixture results are not real model results.
+- **Tests:** Documentation-only update; tests not run.
+- **Files changed:** `README.md`, `CHANGELOG.md`, and `docs/PROJECT_CONTEXT.md`.
 - **Next step:** Continue remaining A6 items from `TASKS.md`; T-036, T-039, and T-042 depend on
-  T-028, while T-040 awaits the WBS template.
+  T-028, while T-040 awaits the WBS template. PR #7 still needs another teammate's review.
 - **Open issues:** Branch protection and area owner GitHub usernames require repository administrator/team input. T-040 remains blocked by the missing WBS template.
 - **Date / author:** 2026-12-09, Islam (area A3, branch `islam.dev`).
-- **Done:** Implemented PR-6 (`T-024` TabPFN v2 core model integration per D9, plus PR-5 task closeout after PR #18 merged at `e700c7b`: `T-047 -> COMPLETED`, `T-046 -> IN_PROGRESS` pending A2 T-015), synced with `origin/main` after PR #19 (`3740da8`, T-014), and addressed Karim's 4 review clarifications without changing the TabPFN training architecture: (1) added `tabpfn==10.3.0` to `backend/requirements.txt`, pre-installed CPU-only PyTorch in `.github/workflows/ci.yml` (A6, 1 line), and removed `--with-tabpfn` from `scripts/setup.py` (A6); (2) implemented `backend/app/ml/tabpfn_support.py` and `train_tabpfn_run` in `backend/app/ml/train.py`, pinning `ModelVersion.V2` (`Prior-Labs/TabPFN-v2-clf`, 27.7 MiB, ungated, Prior Labs License v1.1 = Apache 2.0 + Section 10 `"Built with PriorLabs-TabPFN"` attribution), enforcing v2/CPU limits (`1,000` CPU rows never overridden, `10,000` GPU rows, `500` raw/encoded features, `10` classes), recording honest `ClassImbalanceRecord(strategy="none_unsupported")`, `ExperimentRecord.{model_license,model_limits,skipped_models}`, and passing validated T-014 `user_overrides` into TabPFN runs; (3) updated `TrainRequest` defaults and `ModelsPage.jsx` so all 4 core models are checked by default with skip reasons and attribution, and added `THIRD_PARTY_NOTICES.md` (verbatim Prior Labs License v1.1 copy) + prominent `"Built with PriorLabs-TabPFN"` attribution in `README.md`; (4) documented in Spike notes below: the CPU-limit vs. default sufficiency-gate interaction (feasible CPU demo envelope `N <= 1,666` rows and `p >= ~12%`) verified with a real-model end-to-end default-gate smoke run (`N = 800`, 30% pos, `480/80/80/160`, all 4 models succeeded, TabPFN won `sel_pr_auc=0.9367`, wall time `181.091s`, peak RSS `567.1 MiB`), offline/empty-cache subprocess reload proof (`model.joblib` runs `predict_proba` without refit, network, or original checkpoint cache; GPU-to-CPU portability limitation documented), and the temporary unscaled one-hot preprocessing note (to revisit with A2 after `T-015`).
-- **Tests:** Backend `cd backend && .venv/bin/python -m pytest` (with local v2 weights): `672 passed, 1 skipped, 7 warnings in 247.04s` (`tests/test_ml_tabpfn.py`: `13 passed`, including T-014 gate/override-filtering, CPU-limit vs. default-gate feasibility envelope, guarded real-model smoke run, and offline empty-cache subprocess reload without refit); CI weights-free simulation (`TABPFN_MODEL_CACHE_DIR=/tmp/nonexistent-sieve-ci-cache`): `11 passed, 2 skipped` in `tests/test_ml_tabpfn.py` (no weight downloads); `ruff check . ../scripts` and changed-file `ruff format --check` (10 files) clean; `scripts/export_openapi.py` 14 paths (no diff); frontend `npm run lint`, `npm test` (11 files, 75 passed), and `npm run build` passed.
-- **Files changed:** A3: `backend/app/ml/{contracts,tabpfn_support,train}.py`, `backend/tests/{test_ml_tabpfn,test_ml_train,test_ml_compare,test_ml_eval_and_xgboost}.py`, `frontend/src/pages/Models/{ModelsPage.jsx,ModelsPage.test.jsx}`; shared schemas/docs: `backend/app/schemas/{experiment,workflow}.py`, `README.md`, `THIRD_PARTY_NOTICES.md`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`; outside A3 (A6, approved): `backend/requirements.txt`, `.github/workflows/ci.yml`, `scripts/setup.py`.
-- **Next step:** Final review approval and merge of PR #20 (`islam.dev`); after merge, sync with `origin/main` and wire A2 T-015/T-016 once Azzahraa merges preprocessing (revisiting TabPFN preprocessing with A2) and the 50/50 validation partition (or PR-7 T-037/T-038 if Islam approves).
-- **Open issues:** A2 T-015 (`preprocess.py` stub) and A2 T-016 50/50 calibration/selection partition remain pending; A4 follow-ups (non-blocking for PR #20): `TreeExplainer` for `random_forest`/`xgboost`, a SHAP plan for `tabpfn` (`TreeExplainer` does not apply), `load_calibrator`, and GPU-to-CPU portability if CUDA-trained TabPFN artifacts are ever loaded on CPU-only hosts; `T-024` priority change (`SHOULD -> MUST` per D9) marked `[ASSUMPTION: to confirm with the team]`; two pre-existing A4 files remain unformatted and untouched.
+- **Done:** Synced `islam.dev` with `origin/main` after PR #20 (`3a60554`, T-024 merged), wired production A3 training (`backend/app/ml/train.py`) to A2's merged T-016 leakage-aware split (`app.data.split_prepared.prepare_split` and `prepare_run_split`), and addressed Kareem's PR #23 review findings: (1) every trained run (`logistic_regression`, `random_forest`, `xgboost`, `tabpfn`) shares one A2 outer 60/20/20 split and persists `<session>/runs/<run_id>/split.json` (schema v2) after sufficiency checks pass and only for non-skipped runs; (2) added durable additive per-run provenance marker `split_artifact_ref: str | None = None` (`"runs/<run_id>/split.json"` for A2-trained runs, `None` for legacy runs) to both `RunMetadata` (`backend/app/ml/contracts.py`) and `ExperimentRecord` (`backend/app/schemas/experiment.py`, no OpenAPI change, `strict=True` legacy-compatible) and enforced cross-record/on-disk consistency in `save_run_artifacts` (`backend/app/ml/storage.py`); (3) added `_persist_and_verify_a2_splits` in `train.py` verifying raw CSV SHA-256 before persistence and reloading each persisted `split.json` via `load_split_artifact` to confirm `artifact.dataset == experiment_record.dataset` (catching raw-byte edits such as appended blank lines that preserve parsed-frame identity, including TOCTOU races) and cleaning up newly written `split.json` files on failure before publishing any run artifacts; (4) removed `temporary_prepare_split` from `train.py` while keeping `# TEMPORARY` adapters in `contracts.py` (`temporary_build_preprocessor` pending A2 T-015, `temporary_partition_validation_split` pending A2 D2 50/50 with UTC/blank-group alignment, and `temporary_prepare_split` retained for A4 legacy compatibility). Added 11 tests in `backend/tests/test_ml_split_wiring.py`; updated Islam's `TASKS.md` rows.
+- **Tests:** Backend `cd backend && .venv/bin/python -m pytest` (with local TabPFN v2 weights): `683 passed, 1 skipped, 7 warnings in 405.15s` (`tests/test_ml_split_wiring.py`: `11 passed in 21.74s`, including `split_artifact_ref` strict-JSON/legacy checks, `save_run_artifacts` guards, blank-line CSV modification during fit and inside `prepare_run_split` TOCTOU window, infeasible inner-partition safe rejection, and A3->A2 `load_validation_rows`->A4 scoring/grouped SHAP); `cd backend && .venv/bin/ruff check . ../scripts` and changed-file `ruff format --check` (5 files) clean; `backend/.venv/bin/python scripts/export_openapi.py` (`14 paths`, no diff); frontend `cd frontend && npm run lint && npm test && npm run build` passed (`11 files`, `75 passed`, Vite build `1m 49s`).
+- **Files changed:** A3: `backend/app/ml/{train,contracts,storage}.py`, `backend/tests/test_ml_split_wiring.py`; shared schema (additive non-breaking, no OpenAPI change): `backend/app/schemas/experiment.py`; docs: `TASKS.md` (Islam's rows only), `docs/PROJECT_CONTEXT.md` (Islam's block only), `CHANGELOG.md`. Zero new dependencies.
+- **Next step:** Re-review and merge PR #23 (`islam.dev` -> `main`) with Kareem (`kareemAL-Harkeh`) and Azzahraa (`AzzahraaAdra`); after merge, Kareem enforces mandatory `split.json` in A4 whenever `split_artifact_ref` is set (keeping full outer `valid` = calibration + selection as the historical SHAP cohort), and A3 awaits A2 T-015 preprocessing + D2 50/50 partitioning to retire the remaining `contracts.py` adapters.
+- **Open issues:** Documented A2/A3 follow-up: A2's current 3-way `split_dataset` can choose an outer group or chronological validation split that is infeasible for inner 50/50 calibration/selection partitioning (safely rejected with HTTP 422 `VALIDATION_ERROR`, zero leakage, zero orphan artifacts, sufficiency gate unchanged; to be resolved jointly once A2 implements D2 50/50 partitioning in T-016); A2 T-015 (`preprocess.py` stub) remains pending; A4 retains `temporary_prepare_split` until legacy LR compatibility is secured and still needs `load_calibrator`, `TreeExplainer` for RF/XGB, and a SHAP plan for `tabpfn`; `T-021` awaits team confirmation and `T-024` `MUST` priority stays `[ASSUMPTION: to confirm with the team]`.
 
 - **Date / author:** 2026-12-02, Kareem (area A4, branch `kareem.dev`).
 - **Done:** Implemented, hardened, and documented local LR v1.0 scoring, ranking, and
