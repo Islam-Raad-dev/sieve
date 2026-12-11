@@ -1082,7 +1082,7 @@ def test_failed_retrain_evaluation_publish_restores_prior_baselines_and_runs(
     assert list_run_ids(store, session_id) == [first_run_id]
     assert (runs_dir / first_run_id / MODEL_FILENAME).read_bytes() == first_model_bytes
     assert compare_models(store, session_id).selected_model == "logistic_regression"
-    report = build_report(store, session_id)
+    report = build_report(store, session_id, [])
     assert report.model_comparison is not None
     assert report.model_comparison.selected_model == "logistic_regression"
 
@@ -1154,7 +1154,7 @@ def test_failed_first_split_replace_removes_empty_run_dir_and_keeps_export_healt
 
     # Previous successful run, comparison, and report export remain healthy (no SESSION_CORRUPTED).
     assert compare_models(store, session_id).selected_model == "logistic_regression"
-    report = build_report(store, session_id)
+    report = build_report(store, session_id, [])
     assert report.model_comparison is not None
     assert report.model_comparison.selected_model == "logistic_regression"
     assert len(report.model_comparison.models) == 1
