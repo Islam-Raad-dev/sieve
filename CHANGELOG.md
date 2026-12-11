@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)
+- Fixed: replaced bare callable-identity detection (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` wrappers and forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and record `split_artifact_ref`.
+- Added: final raw-byte dataset fingerprint recheck (`_verify_dataset_unchanged`) in `train_models_job` right after run artifact serialization and before publishing `baselines.json` and `evaluation.json`, rejecting mid-publish dataset edits before any evaluation summary is written.
+- Added: best-effort rollback (`best_effort_remove_paths` with explicit newly created directory tracking and `best_effort_restore_bytes` in `backend/app/ml/storage.py`) across `save_run_artifacts` and the `train_models_job` publish phase (plus pre-write calibrator validation in `save_run_artifacts` and non-masking temp-file cleanup in `atomic_write_joblib`), removing newly created files and newly created empty run directories (including after a failed first `split.json` replace) and restoring prior `baselines.json` bytes if retraining fails while publishing `evaluation.json` (or removing new `baselines.json` when none existed before) without touching pre-existing runs or masking the original exception.
+- Added: 9 focused regression tests (12 test cases; 23 total) in `backend/tests/test_ml_split_wiring.py` covering `functools.partial` (plain and with `ratios`), `functools.wraps`, `Mock(wraps=prepare_split)`, non-A2 `partial`, post-serialization dataset mutation, binary/evaluation write-failure cleanup, failed retrain `baselines.json` restoration, failed first `split.json` empty run-dir removal + export health, `atomic_write_joblib` temp-unlink non-masking, pre-write calibrator validation, and cleanup `OSError` non-masking.
+
 ## 2026-12-10: Refresh implementation status and export findings
 - Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
 - Fixed: `/export` includes findings from the shared quality service (T-034).
