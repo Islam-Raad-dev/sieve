@@ -71,6 +71,7 @@ from app.ml.storage import (
     RUNS_DIRNAME,
     SPLIT_FILENAME,
     best_effort_remove_paths,
+    best_effort_restore_bytes,
     new_run_id,
     save_baselines_record,
     save_evaluation_record,
@@ -756,27 +757,33 @@ def _persist_and_verify_a2_splits(
     seed: int,
     extra_kwargs: dict[str, Any] | None = None,
     created_paths: list[Path] | None = None,
+    created_dirs: list[Path] | None = None,
 ) -> dict[str, str]:
     """Persist A2 v2 split artifacts per trained run and verify exact provenance & fingerprint.
 
     Verifies raw CSV bytes before persisting and reloads each persisted `split.json` to
     confirm its dataset fingerprint (`sha256`, `rows`, `columns`) matches the fitted
     `ExperimentRecord.dataset` (catching raw-byte edits such as appended blank lines that
-    preserve parsed-frame identity). Cleans up newly written `split.json` files on failure
-    when invoked standalone; when `created_paths` is provided, appends created paths so the
-    caller can roll back all newly created publish artifacts together.
+    preserve parsed-frame identity). Cleans up newly written `split.json` files and newly
+    created empty run directories on failure when invoked standalone; when `created_paths`
+    / `created_dirs` are provided, appends them so the caller can roll back all newly
+    created publish artifacts together.
     """
     _verify_dataset_unchanged(store, session_id, expected_dataset)
 
     split_artifact_refs: dict[str, str] = {}
     local_created: list[Path] = []
+    local_created_dirs: list[Path] = []
     tracked_paths = local_created if created_paths is None else created_paths
+    tracked_dirs = local_created_dirs if created_dirs is None else created_dirs
     forward_kwargs = dict(extra_kwargs or {})
     try:
         for run in trained_runs.values():
+            run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id)
             split_path = store.resolve_in_session(
                 session_id, RUNS_DIRNAME, run.run_id, SPLIT_FILENAME
             )
+            run_dir_preexisted = run_dir.exists()
             preexisted = split_path.exists()
             try:
                 persisted_split, split_ref = prepare_run_split(
@@ -789,6 +796,8 @@ def _persist_and_verify_a2_splits(
                     **forward_kwargs,
                 )
             finally:
+                if not run_dir_preexisted and run_dir.is_dir() and run_dir not in tracked_dirs:
+                    tracked_dirs.append(run_dir)
                 if not preexisted and split_path.exists():
                     tracked_paths.append(split_path)
 
@@ -828,7 +837,10 @@ def _persist_and_verify_a2_splits(
             split_artifact_refs[run.run_id] = split_ref
     except BaseException:
         if created_paths is None:
-            best_effort_remove_paths(local_created)
+            best_effort_remove_paths(
+                local_created,
+                empty_dirs=local_created_dirs if created_dirs is None else None,
+            )
         raise
     return split_artifact_refs
 
@@ -1084,6 +1096,10 @@ def train_models_job(
     split_artifact_refs: dict[str, str] = {}
     persist_a2_split, a2_split_kwargs = _resolve_a2_split_builder(split_builder)
     created_publish_paths: list[Path] = []
+    created_publish_dirs: list[Path] = []
+    baselines_path = session_store.resolve_in_session(session_id, RUNS_DIRNAME, BASELINES_FILENAME)
+    prior_baselines_bytes: bytes | None = None
+    baselines_attempted = False
     try:
         if persist_a2_split and trained_runs:
             split_artifact_refs = _persist_and_verify_a2_splits(
@@ -1097,6 +1113,7 @@ def train_models_job(
                 seed=seed,
                 extra_kwargs=a2_split_kwargs,
                 created_paths=created_publish_paths,
+                created_dirs=created_publish_dirs,
             )
             for rid, run in list(trained_runs.items()):
                 split_ref = split_artifact_refs[rid]
@@ -1121,6 +1138,8 @@ def train_models_job(
                 summary["split_artifact_ref"] = split_artifact_refs[run_id]
 
         for run in trained_runs.values():
+            run_dir = session_store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id)
+            run_dir_preexisted = run_dir.exists()
             run_artifact_paths = [
                 session_store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id, fname)
                 for fname in (
@@ -1144,6 +1163,12 @@ def train_models_job(
                     calibrator=run.calibrator,
                 )
             finally:
+                if (
+                    not run_dir_preexisted
+                    and run_dir.is_dir()
+                    and run_dir not in created_publish_dirs
+                ):
+                    created_publish_dirs.append(run_dir)
                 for p in run_artifact_paths:
                     if p not in preexisting and p.exists():
                         created_publish_paths.append(p)
@@ -1151,10 +1176,9 @@ def train_models_job(
         _verify_dataset_unchanged(session_store, session_id, fingerprint)
 
         serialized_baselines = [b.model_dump(mode="json") for b in baselines]
-        baselines_path = session_store.resolve_in_session(
-            session_id, RUNS_DIRNAME, BASELINES_FILENAME
-        )
-        baselines_preexisted = baselines_path.exists()
+        prior_baselines_bytes = baselines_path.read_bytes() if baselines_path.is_file() else None
+        baselines_preexisted = prior_baselines_bytes is not None
+        baselines_attempted = True
         try:
             save_baselines_record(
                 session_store,
@@ -1197,7 +1221,9 @@ def train_models_job(
             if not evaluation_preexisted and evaluation_path.exists():
                 created_publish_paths.append(evaluation_path)
     except BaseException:
-        best_effort_remove_paths(created_publish_paths)
+        best_effort_remove_paths(created_publish_paths, empty_dirs=created_publish_dirs)
+        if baselines_attempted and prior_baselines_bytes is not None:
+            best_effort_restore_bytes(baselines_path, prior_baselines_bytes)
         raise
 
     return {

@@ -28,7 +28,7 @@ import joblib
 from pydantic import ValidationError
 
 from app.core.errors import SessionCorrupted, ValidationFailed
-from app.core.session_store import SessionStore, atomic_write_json
+from app.core.session_store import SessionStore, atomic_write_bytes, atomic_write_json
 from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata
 from app.schemas.experiment import ExperimentRecord
@@ -77,13 +77,21 @@ def atomic_write_joblib(path: Path, obj: Any) -> None:
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        try:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            logger.warning("Best-effort cleanup could not remove a temporary artifact file.")
         raise
 
 
-def best_effort_remove_paths(paths: list[Path], *, remove_empty_parents: bool = True) -> None:
-    """Remove newly created artifact files without ever masking the triggering exception."""
+def best_effort_remove_paths(
+    paths: list[Path],
+    *,
+    empty_dirs: list[Path] | None = None,
+    remove_empty_parents: bool = True,
+) -> None:
+    """Remove newly created artifact files and empty directories without masking errors."""
     parents: list[Path] = []
     for path in reversed(paths):
         try:
@@ -94,11 +102,22 @@ def best_effort_remove_paths(paths: list[Path], *, remove_empty_parents: bool = 
             continue
         if remove_empty_parents and path.parent not in parents:
             parents.append(path.parent)
+    for directory in reversed(empty_dirs or []):
+        if directory not in parents:
+            parents.append(directory)
     for parent in parents:
         try:
             parent.rmdir()
         except OSError:
             pass
+
+
+def best_effort_restore_bytes(path: Path, data: bytes) -> None:
+    """Restore previous file bytes atomically without masking the triggering exception."""
+    try:
+        atomic_write_bytes(path, data)
+    except OSError:
+        logger.warning("Best-effort artifact rollback could not restore a previous file.")
 
 
 def save_run_artifacts(
@@ -178,7 +197,9 @@ def save_run_artifacts(
         ]
     )
 
+    run_dir_preexisted = run_dir.exists()
     created_paths: list[Path] = []
+    created_dirs: list[Path] = []
     try:
         for path, writer in writes:
             preexisted = path.exists()
@@ -187,8 +208,10 @@ def save_run_artifacts(
             finally:
                 if not preexisted and path.exists():
                     created_paths.append(path)
+                if not run_dir_preexisted and run_dir.is_dir() and run_dir not in created_dirs:
+                    created_dirs.append(run_dir)
     except BaseException:
-        best_effort_remove_paths(created_paths)
+        best_effort_remove_paths(created_paths, empty_dirs=created_dirs)
         raise
     return run_dir
 

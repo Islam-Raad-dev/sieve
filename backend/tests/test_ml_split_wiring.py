@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -26,12 +27,14 @@ from sklearn.linear_model import LogisticRegression
 
 from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
+from app.core.export import build_report
 from app.data.split import SplitRatios, fingerprint_dataframe
 from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact, load_validation_rows
 from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.explain.shap_explain import compute_grouped_shap, global_importance, local_contributions
 from app.main import create_app
+from app.ml.compare import compare_models
 from app.ml.contracts import (
     PreparedSplit,
     RunMetadata,
@@ -48,6 +51,7 @@ from app.ml.storage import (
     RUNS_DIRNAME,
     atomic_write_joblib,
     list_run_ids,
+    load_baselines_record,
     load_calibrator,
     load_experiment_record,
     load_run_metadata,
@@ -1028,3 +1032,163 @@ def test_cleanup_oserror_does_not_mask_original_publish_exception(
             thresholds=_SMALL_THRESHOLDS,
             enforce_sufficiency_gate=True,
         )
+
+
+def test_failed_retrain_evaluation_publish_restores_prior_baselines_and_runs(
+    store, fixture_bytes, monkeypatch
+):
+    """If evaluation.json write fails after replacing baselines.json, restore prior baselines."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+
+    first = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+    first_run_id = first["run_ids"][0]
+    first_baselines_bytes = (runs_dir / BASELINES_FILENAME).read_bytes()
+    first_eval_bytes = (runs_dir / EVALUATION_FILENAME).read_bytes()
+    first_model_bytes = (runs_dir / first_run_id / MODEL_FILENAME).read_bytes()
+    assert load_baselines_record(store, session_id)["seed"] == 42
+
+    replaced_before_failure = False
+
+    def _fail_eval_after_baselines(*args, **kwargs):
+        nonlocal replaced_before_failure
+        # Confirm baselines.json was indeed replaced with the second retraining's seed first.
+        replaced_before_failure = load_baselines_record(store, session_id)["seed"] == 99
+        raise OSError("evaluation publish failed")
+
+    monkeypatch.setattr("app.ml.train.save_evaluation_record", _fail_eval_after_baselines)
+
+    with pytest.raises(OSError, match="evaluation publish failed"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 99},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    assert replaced_before_failure is True
+    assert (runs_dir / BASELINES_FILENAME).read_bytes() == first_baselines_bytes
+    assert load_baselines_record(store, session_id)["seed"] == 42
+    assert (runs_dir / EVALUATION_FILENAME).read_bytes() == first_eval_bytes
+    assert list_run_ids(store, session_id) == [first_run_id]
+    assert (runs_dir / first_run_id / MODEL_FILENAME).read_bytes() == first_model_bytes
+    assert compare_models(store, session_id).selected_model == "logistic_regression"
+    report = build_report(store, session_id)
+    assert report.model_comparison is not None
+    assert report.model_comparison.selected_model == "logistic_regression"
+
+    # If restoring baselines.json itself raises OSError, do not mask the primary failure.
+    def _fail_restore(*args, **kwargs):
+        raise PermissionError("simulated restore failure")
+
+    monkeypatch.setattr("app.ml.storage.atomic_write_bytes", _fail_restore)
+    with pytest.raises(OSError, match="evaluation publish failed"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 101},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+
+def test_failed_first_split_replace_removes_empty_run_dir_and_keeps_export_healthy(
+    store, fixture_bytes, monkeypatch
+):
+    """Failing on the first split.json replace removes the newly created empty run directory."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+    runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
+
+    first = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+    first_run_id = first["run_ids"][0]
+    first_baselines_bytes = (runs_dir / BASELINES_FILENAME).read_bytes()
+    first_eval_bytes = (runs_dir / EVALUATION_FILENAME).read_bytes()
+
+    orig_replace = os.replace
+    attempted_run_dirs: list[Path] = []
+
+    def _fail_first_split_replace(src, dst):
+        dst_path = Path(dst)
+        if dst_path.name == SPLIT_FILENAME:
+            # atomic_write_bytes has already created dst_path.parent at this point.
+            assert dst_path.parent.is_dir()
+            attempted_run_dirs.append(dst_path.parent)
+            raise OSError("simulated split atomic replace failure")
+        return orig_replace(src, dst)
+
+    monkeypatch.setattr("app.core.session_store.os.replace", _fail_first_split_replace)
+
+    with pytest.raises(OSError, match="simulated split atomic replace failure"):
+        train_models_job(
+            {"session_id": session_id, "models": ["logistic_regression"], "seed": 77},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+
+    assert len(attempted_run_dirs) == 1
+    failed_run_dir = attempted_run_dirs[0]
+    assert failed_run_dir.name != first_run_id
+    assert not failed_run_dir.exists()
+    assert list_run_ids(store, session_id) == [first_run_id]
+    assert (runs_dir / BASELINES_FILENAME).read_bytes() == first_baselines_bytes
+    assert (runs_dir / EVALUATION_FILENAME).read_bytes() == first_eval_bytes
+
+    # Previous successful run, comparison, and report export remain healthy (no SESSION_CORRUPTED).
+    assert compare_models(store, session_id).selected_model == "logistic_regression"
+    report = build_report(store, session_id)
+    assert report.model_comparison is not None
+    assert report.model_comparison.selected_model == "logistic_regression"
+    assert len(report.model_comparison.models) == 1
+
+    # Also verify a fresh session with no prior run leaves zero empty run directories.
+    fresh_sid = _configure_session(store, raw, features)
+    attempted_run_dirs.clear()
+    with pytest.raises(OSError, match="simulated split atomic replace failure"):
+        train_models_job(
+            {"session_id": fresh_sid, "models": ["logistic_regression"], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+        )
+    assert len(attempted_run_dirs) == 1
+    assert not attempted_run_dirs[0].exists()
+    assert list_run_ids(store, fresh_sid) == []
+
+
+def test_atomic_write_joblib_preserves_original_error_when_temp_unlink_fails(tmp_path, monkeypatch):
+    """If temp-file cleanup fails inside atomic_write_joblib, re-raise the original write error."""
+    target = tmp_path / "run_dir" / MODEL_FILENAME
+
+    def _fail_replace(src, dst):
+        raise OSError("primary joblib replace error")
+
+    def _fail_unlink(path):
+        raise PermissionError("simulated temp unlink error")
+
+    monkeypatch.setattr("app.ml.storage.os.replace", _fail_replace)
+    monkeypatch.setattr("app.ml.storage.os.unlink", _fail_unlink)
+
+    with pytest.raises(OSError, match="primary joblib replace error"):
+        atomic_write_joblib(target, {"key": "value"})
+
+    assert not target.exists()
