@@ -6,7 +6,7 @@ other docs reference IDs. Change a requirement only with a Change Log entry (sec
 ## 1. Executive summary
 Sieve helps non-technical startup sales users decide which leads to contact first. A user
 uploads a CRM CSV of historical leads with known outcomes; Sieve checks data quality and
-leakage, trains and compares Logistic Regression, XGBoost, and (optionally) TabPFN for ONE
+leakage, trains and compares Logistic Regression, XGBoost, and TabPFN for ONE
 task, binary lead-conversion classification, explains the results, and ranks new leads.
 A chat assistant (Qwen on Groq) can drive the same tools but only ever sees
 summaries. Samsung Innovation Campus capstone, team DataHolics (Group 23).
@@ -67,7 +67,7 @@ Priority: `MUST` (MVP), `SHOULD` (planned if time allows), `COULD` (optional).
 | FR-009 | Preprocessing (imputation, encoding, scaling) is fitted on training data only. | MUST |
 | FR-010 | Leakage-aware split: chronological when time-based, group-based when entities repeat, otherwise stratified; fixed seed; duplicates across splits detected. | MUST |
 | FR-011 | Train Logistic Regression and XGBoost; always include random-ranking and prior-rate baselines. | MUST |
-| FR-012 | TabPFN as an optional experimental model; if unavailable or over its limits, skip it with a reason. | SHOULD |
+| FR-012 | TabPFN as a core model (team decision, 2026-12-11); if unavailable or over its limits, skip it with a reason. | MUST |
 | FR-013 | Declare the primary metric before training; select on validation/CV only; touch the test set once; report precision, recall, F1, ROC-AUC, PR-AUC, and Precision@K with K asked from the user. | MUST |
 | FR-014 | Report calibration (curve, Brier score). | SHOULD |
 | FR-015 | Compare models under the same split, preprocessing, and seed, including training and inference time and limitations. | MUST |
@@ -129,6 +129,10 @@ until the team confirms them.
 | `leakage_unusual_auc` | 0.80 | Single-column ROC-AUC at or above this (below the line above) → medium-risk leakage WARNING |
 | `leakage_fill_pattern_auc` | 0.70 | Whether a column is filled in separates the classes with ROC-AUC at or above this → medium-risk leakage WARNING |
 | `leakage_fill_pattern_high_auc` | 0.85 | Same fill-in check at or above this → high-risk leakage WARNING |
+| `calibration_isotonic_min_rows` | 1000 | Fewer calibration rows → isotonic calibration is skipped and only Platt scaling is tried |
+| `min_split_class_count` | 20 | Any split part (train, calibration, selection, test) with fewer converted or fewer not-converted leads → training refused |
+| `min_split_groups` | 5 | Group split: any split part with fewer distinct groups → training refused |
+| `min_calibration_rows_warning` | 1000 | Fewer calibration rows → a warning saved with the run (training continues) |
 | `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like a phone number → likely PII |
 | `pii_email_match_fraction` | 0.05 | Text column where at least this share of values are email addresses → likely PII |
 | `pii_email_min_count` | 3 | …and at least this many email addresses |
@@ -153,7 +157,7 @@ consumer hardware; cloud LLM via Groq; licensing of datasets and TabPFN.
 | Groq unavailable, rate-limited (free tier), or terms unsuitable | BR-005: app fully usable without chat; rate-limit errors shown to the user |
 | Leakage inflates results | FR-005, FR-010, leaky fixture tests |
 | Synthetic data does not generalize | State as limitation in reports; secondary UCI benchmark |
-| TabPFN license/compute limits | Optional (FR-012), spike with license check (T-024) |
+| TabPFN license/compute limits | Core model (FR-012); skipped with a reason when unavailable or over its limits (BR-005, NFR-009); license checked in T-024 |
 | Schedule (M1 due 2026-12-02, owners unassigned) | Mocks and contracts allow parallel work; small PRs |
 
 ## 12. Success criteria
