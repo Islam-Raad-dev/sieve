@@ -2,27 +2,47 @@
 
 ## Current status
 
-As of 2026-12-10, upload, saved setup, quality/leakage/PII checks, four-model training and comparison
-with calibration reporting, dashboard, and export are implemented. Warning acknowledgement is
-implemented; its dashboard follow-up is in PR #21. The training path still uses a temporary
-preprocessing/splitting adapter while A2 integration is completed (KI-6). EDA, agent-backed chat,
-and Explain/Score UI integration remain unfinished; local LR scoring and SHAP services are present.
-This branch includes the T-034 fix to export quality findings; it is not yet merged into `main`.
-Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in
-`TASKS.md`.
+As of 2026-12-11 (`main` through PR #27 `8cecff5` and PR #22 `9faca2a`), upload, saved setup,
+quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
+four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
+and publish-phase rollback hardening (PR #23, PR #27), calibration reporting, dashboard, export
+with shared quality findings (PR #24), and the Groq-backed LangGraph chat agent (T-031, PR #22)
+are merged on `main`. Production training still uses temporary adapters in `backend/app/ml/contracts.py`
+for preprocessing (`T-015`, open in PR #26) and the 50/50 calibration/selection validation partition
+(`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6). EDA core is open in
+PR #29; EDA/Explain/Score API/UI wiring and SSE chat streaming (T-032) remain unfinished, while
+local LR scoring and SHAP services are present. Mock-mode results are sample fixtures, not analysis
+of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
-- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
-- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
-- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
-  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
-  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
-  → all checks passed.
-- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
-  notes; merged changes from `origin/main`.
-- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
-- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
-  remaining work.
+- **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
+- **Done:** Synced `islam.dev` with `origin/main` (`9faca2a`, containing merged PR #27 `8cecff5` and
+  PR #22 `9faca2a`); widened `train_tabpfn_run` error re-raise in `backend/app/ml/train.py` from
+  `ValidationFailed` to `AppError` so `SessionCorrupted`/`SessionExpired` propagate instead of
+  becoming TabPFN skips, with a new regression test in `backend/tests/test_ml_tabpfn.py`; refreshed
+  stale status summary and A3 rows in `TASKS.md`, top status blocks in `docs/PROJECT_CONTEXT.md`,
+  and `CHANGELOG.md`.
+- **Tests:** `cd backend && .venv/bin/python -m pytest` → **749 passed, 12 skipped, 7 warnings**
+  in `208.62s` (161 A3 backend tests passed; 11 skips for optional `langgraph`, 1 skip for local UCI
+  data); `cd backend && .venv/bin/ruff check . ../scripts` → `All checks passed!`;
+  `cd backend && .venv/bin/ruff format --check app/ml/train.py tests/test_ml_tabpfn.py` →
+  `2 files already formatted`; `backend/.venv/bin/python scripts/export_openapi.py && git diff --exit-code docs/openapi.json` →
+  `14 paths`, zero diff; `cd frontend && npm run lint && npm test && npm run build` → lint passed,
+  **11 files / 82 passed** (`22.74s`), Vite build passed (`58.30s`).
+- **Files changed:** `backend/app/ml/train.py`, `backend/tests/test_ml_tabpfn.py`, `TASKS.md`,
+  `docs/PROJECT_CONTEXT.md`, `CHANGELOG.md`. Zero new dependencies or OpenAPI changes.
+- **Next step:** Review/merge this small PR from `islam.dev` into `main`; once A2 PR #25 (`full_level`)
+  and PR #26 (`T-015`) merge, wire `full_level=True` and A2 preprocessing into A3 and retire the
+  remaining `# TEMPORARY` adapters in `backend/app/ml/contracts.py`.
+- **Open issues:** PR #25 (`codex/a2-t016-full-level`) and PR #26 (`codex/a2-t015-preprocessing`) are
+  open and CI-green, awaiting review/merge; A4 retains `temporary_prepare_split` until legacy LR
+  compatibility switches to `load_validation_rows`; `T-021` awaits team confirmation, `T-024` `MUST`
+  priority stays `[ASSUMPTION]`, and `T-037`/`T-038` are proposed for deferral.
+
+### Previous session (preserved)
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`, merged in PR #24 `6c0c77f`).
+- **Done:** Synced `origin/main` through PR #20 and landed the T-034 export-findings fix (`export.py`,
+  `builtin.py`, `tests/test_api.py`: 42 passed, Ruff clean).
 
 ## Repo map
 ```

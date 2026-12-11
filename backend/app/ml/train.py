@@ -29,7 +29,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 
 from app.config.thresholds import Thresholds, get_thresholds
-from app.core.errors import ValidationFailed
+from app.core.errors import AppError, ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
 from app.data.split_artifacts import load_split_artifact
@@ -621,7 +621,7 @@ def train_tabpfn_run(
             model_limits=tabpfn_limits_metadata(device=resolved_device),
             pre_fit_check=_check_encoded_limits,
         )
-    except (TabPFNSkippedError, ValidationFailed, AssertionError):
+    except (TabPFNSkippedError, AppError, AssertionError):
         raise
     except MemoryError as exc:
         logger.warning("TabPFN v2 skipped due to memory limit: %s", type(exc).__name__)
