@@ -48,10 +48,10 @@ Sieve works 100% offline with no Groq `LLM_API_KEY` and no internet access:
 - **License**: TabPFN v2 (`ModelVersion.V2`, `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`) uses the Prior Labs License v1.1 (attribution recorded in `THIRD_PARTY_NOTICES.md`).
 - **CPU cap**: Restricted to `<= 1,000` training rows on CPU (`720` train rows on `demo_leads_1200.csv`, so all 4 models run end-to-end on CPU). Datasets with `> 1,000` training rows (such as UCI Bank Marketing at `24,705` train rows) gracefully skip TabPFN v2 with an explicit reason while LR, RF, and XGBoost complete normally.
 - **Weights cache**: Requires the local `~27.7 MiB` v2 checkpoint cached on disk for offline execution; if absent, TabPFN v2 is gracefully skipped without crashing.
-- **Expected demo timings (reference CPU machine — see `TEAM_FINAL_STATUS.md` for measured runs)**:
-  - LR + RF + XGBoost training + calibration + evaluation on `demo_leads_1200.csv`: ~2–5 seconds total.
-  - Including TabPFN v2 on CPU (`720` train rows): ~25–60 seconds total; peak RSS ~1.0–1.5 GiB.
-  - Recommendation for a tight 5-minute pitch: pre-train once before presenting or uncheck TabPFN for a sub-5-second live training demo, and show the pre-run 4-model comparison including TabPFN v2.
+- **Measured demo timings on CPU (`demo/demo_leads_1200.csv`, 2-core Intel i5-3230M, 3-seed mean from `A3_EVIDENCE/results/c1_demo_leads.json`)**:
+  - LR + RF + XGBoost mean training + inference: `~0.97s` combined (`LR 0.021s / 0.001s`, `RF 0.804s / 0.053s`, `XGBoost 0.088s / 0.004s`).
+  - Including TabPFN v2 on CPU (`720` train rows): mean TabPFN train `0.536s`, infer `73.01s`; total 4-model wall time `147.6–158.2s`, peak RSS `548.4 MiB`.
+  - Recommendation for a tight 5-minute pitch: uncheck TabPFN for a sub-5-second live training demo, or pre-train once before presenting to show the full 4-model comparison including TabPFN v2.
 
 ## 5. Pre-Demo Checklist
 
