@@ -14,14 +14,14 @@ def test_thresholds_load_and_are_consistent():
 
 def test_env_file_and_environment_precedence(tmp_path):
     env_file = tmp_path / ".env"
-    env_file.write_text('OLLAMA_MODEL="qwen-file"\nSIEVE_LOG_LEVEL=debug\n# comment\n')
-    s = load_settings(env={"OLLAMA_MODEL": "qwen-env"}, env_file=env_file)
-    assert s.ollama_model == "qwen-env"
+    env_file.write_text('LLM_MODEL="qwen-file"\nSIEVE_LOG_LEVEL=debug\n# comment\n')
+    s = load_settings(env={"LLM_MODEL": "qwen-env"}, env_file=env_file)
+    assert s.llm_model == "qwen-env"
     assert s.log_level == "DEBUG"
 
 
 def test_api_key_is_secret(tmp_path):
-    s = load_settings(env={"OLLAMA_API_KEY": "sk-test-123"}, env_file=tmp_path / "missing.env")
+    s = load_settings(env={"LLM_API_KEY": "sk-test-123"}, env_file=tmp_path / "missing.env")
     assert "sk-test-123" not in repr(s)
     assert "sk-test-123" not in s.model_dump_json()
 

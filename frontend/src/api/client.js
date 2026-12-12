@@ -4,7 +4,7 @@
  * - Mock mode (VITE_USE_MOCKS=true) returns fixtures from ./mocks, no backend needed.
  * - Every failure becomes an ApiError with a user-safe message (backend format:
  *   { error: { code, message } }).
- * The frontend never calls Ollama/the LLM directly and never computes metrics.
+ * The frontend never calls the LLM provider directly and never computes metrics.
  */
 import { ApiError } from './errors.js';
 import { mockRequest, mockChatEvents } from './mocks/index.js';

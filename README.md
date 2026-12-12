@@ -35,10 +35,10 @@ python scripts/setup.py
 ```
 Creates `backend/.venv` and installs backend and frontend dependencies (including TabPFN with
 CPU-only PyTorch on Linux machines without an NVIDIA GPU). Optional extra:
-`--with-agent` (LangGraph + Ollama client).
+`--with-agent` (LangGraph).
 
 Configuration: copy the backend part of [.env.example](.env.example) to `backend/.env`. The app
-works without any Ollama Cloud key; chat then shows "LLM unavailable".
+works without any LLM (Groq) key; chat then shows "LLM unavailable".
 
 ## Run
 ```bash
