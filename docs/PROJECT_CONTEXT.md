@@ -26,6 +26,66 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / author:** 2026-12-12, Azzahraa (A2, `azzahraa.dev`, base `f0740f7`; uncommitted).
+- **Done:** Reused a private validated artifact/frame snapshot in Train recovery; retained every
+  integrity check, defensive caller-frame copying and a final byte-fingerprint recheck. Corrected
+  EDA module descriptions: internal A6 service implemented, public endpoint still HTTP 501.
+- **Evidence:** Instrumented CSV parses 2 -> 1; frame validations/fingerprints 2 -> 1 normally,
+  3 -> 2 with a supplied frame. Both byte checks remain. No peak-process-memory bound is claimed.
+- **Tests:** Focused recovery/split/EDA/Plotly: 292 passed, no skips; full backend: 960 passed,
+  15 skipped (optional LangGraph, UCI data, Windows symlink permission, uncached TabPFN weights),
+  no failures/deselections. Ruff, changed-file formatting, whitespace and dependency checks passed.
+- **Files:** `data/split_artifacts.py`, EDA module descriptions, recovery/integration tests and A2
+  handoff docs. Original diagnostic corrections preserved; no shared API or production wiring.
+- **Next:** Review before publication. T-017 stays IN_PROGRESS; A3/A6 cohort/locking approval pending.
+
+### PR #25 Full-reader reconciliation and required coverage
+- At `61dda58`, PR #25 keeps outer and Full validation together in `_validate_against_dataset`:
+  it validates inner membership, effective diagnostics, thresholds, group/time isolation and
+  duplicate isolation. This branch factors frame/membership validation into `_validate_against_frame`
+  and adds `_load_validated_snapshot`. The current schema still rejects Full artifact fields.
+  Reconcile the complete Full schema and validation when adopting it; never replace the Full
+  validator with this branch's outer-only checks. No PR #25 implementation was merged or copied
+  into production files.
+- Historical compatibility uses the actual PR #25 reader plus A2's loading/byte helpers in an
+  isolated harness. The default Train path is tested; the optional `source_frame` path is NOT
+  Full-reader compatible yet: that historical reader has no `_validate_against_frame`.
+- The `full_reader` fixture selects the native reader once calibration/selection schema fields
+  exist. Then `test_default_train_recovery_with_available_full_reader` (3 strategies) and the
+  saved-run EDA `full_reader` cases (25 cases) run without historical-Git skips; a partial Full
+  schema fails instead of falling back. Until adoption, absent historical objects may skip them.
+- Before Full production integration, also require native optional-frame recovery across all
+  strategies, duplicate index labels, source mutation/ordering rejection, inner membership and
+  effective-diagnostic corruption, snapshot isolation and parse-count checks. These combined
+  optional-frame/Full checks are pending, not passed evidence. No CI workflow changes here.
+
+### Previous session (A2 saved-run EDA integration; preserved)
+- **Date / author:** 2026-12-12, Azzahraa (A2, `azzahraa.dev`, base `f0740f7`; uncommitted).
+- **Done:** Connected persisted Train recovery, the existing EDA core and chart builder in tests.
+  Fixed a caller-frame mutation window by copying before validation; no new split or API contract.
+- **Tests:** 51 new cases passed, including 25 using PR #25's Full reader at `61dda58` in a
+  compatibility-only harness; recovery/split 132 passed; EDA/Plotly 105 passed. Full backend:
+  956 passed, 15 skipped, no failures/deselections; Ruff, changed-file formatting and whitespace
+  passed. All 17 direct dependency pins match, `pip check` clean; no installation.
+- **Files:** `data/split_artifacts.py`, new `tests/test_eda_saved_train.py`, own task row and handoff
+  docs. Original 47 recovery tests and diagnostic EDA corrections preserved byte-for-byte.
+- **Next step / open issues:** Review this diff; A3/A6 approval of authoritative cohort identity,
+  manifest and locking still precedes production integration. T-017 remains IN_PROGRESS. No push.
+
+### Previous session (A2 Train recovery; preserved)
+- **Date / author:** 2026-12-12, Azzahraa (A2, `azzahraa.dev`, base `f0740f7`; uncommitted).
+- **Done:** Added `load_train_rows` for supported saved run artifacts, with an optional original
+  source frame. Reused source/membership validation, preserved ordered positions and index labels,
+  and returned isolated copies. This does not establish an active or pre-training cohort.
+- **Tests:** Pinned Python 3.11: recovery 47 passed; split/contracts 85 passed; EDA 105 passed;
+  full backend 905 passed, 15 skipped. Ruff lint, changed-file formatting and whitespace passed.
+  Three recovery cases use PR #25's available Full reader in a compatibility-only harness.
+- **Files:** `data/split_artifacts.py`, `tests/test_split_train_recovery.py`, own task row and handoff
+  documentation. Prior diagnostic changes in `test_eda_core.py` and `TASKS.md` preserved.
+- **Next step / open issues:** A3/A6 must approve cohort identity payloads, manifest and locking
+  lifecycle before the next integration slice. No shared API, training, A4 or A5 changes; no push.
+
+### Previous session (A6; preserved)
 - **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
 - **Done:** Added T-048 heavy-operation serialization: training jobs acquire a shared process lock;
   direct expensive work can use `JobManager.heavy_operation()`. Updated A6/shared task statuses

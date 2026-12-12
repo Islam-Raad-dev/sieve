@@ -510,7 +510,7 @@ def test_chart_and_serialized_byte_limits(frame, columns, options):
         )
 
 
-def test_plotly_specs_and_existing_contract_are_preserved(frame, columns, options):
+def test_plotly_specs_and_additive_response_contract_are_preserved(frame, columns, options):
     result = analyze(frame, columns, options)
     charts = build_eda_charts(result, options)
     assert all(isinstance(c, ChartSpec) for c in charts)
@@ -531,19 +531,24 @@ def test_plotly_specs_and_existing_contract_are_preserved(frame, columns, option
         charts=list(charts),
         insights=list(result.insights),
     )
-    assert set(report.model_dump()) == {
-        "session_id",
-        "conversion_rate",
-        "target_distribution",
-        "charts",
-        "insights",
+    assert report.model_dump(mode="json") == {
+        "session_id": "a" * 32,
+        "conversion_rate": result.conversion_rate,
+        "target_distribution": result.target_distribution,
+        "charts": [chart.model_dump(mode="json") for chart in charts],
+        "insights": list(result.insights),
+        "analyzed_cohort": None,
+        "dataset_fingerprint": None,
+        "provenance": None,
+        "summary": None,
+        "limitations": [],
     }
+    assert EdaReport.model_validate_json(report.model_dump_json()) == report
 
 
-def test_plotly_library_validation_when_already_available(frame, columns, options):
-    go = pytest.importorskip(
-        "plotly.graph_objects", reason="Plotly is not installed locally; no installation authorized"
-    )
+def test_plotly_specs_validate_with_declared_plotly_dependency(frame, columns, options):
+    import plotly.graph_objects as go
+
     for chart in build_eda_charts(analyze(frame, columns, options), options):
         go.Figure(chart.plotly, skip_invalid=False)
 
@@ -588,11 +593,30 @@ def test_withheld_tables_cannot_serialize_hidden_details():
         )
 
 
-def test_public_service_remains_stub(frame):
+def test_public_service_requires_explicit_training_cohort(frame):
     from app.data.eda import run_eda
 
-    with pytest.raises(NotImplementedError, match="T-017"):
+    with pytest.raises(
+        ValidationFailed, match=r"^EDA requires an explicit training-cohort membership\.$"
+    ):
         run_eda("a" * 32, frame, "converted")
+
+
+def test_public_eda_endpoint_remains_unwired(settings, store, frame):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    session = store.create(frame.to_csv(index=False).encode())
+    with TestClient(create_app(settings)) as client:
+        response = client.get(f"/api/v1/sessions/{session.session_id}/eda")
+    assert response.status_code == 501
+    assert response.json() == {
+        "error": {
+            "code": "NOT_IMPLEMENTED",
+            "message": "This feature is not implemented yet (T-017).",
+        }
+    }
 
 
 def test_nearby_large_integers_are_not_silently_collapsed(frame, columns, options):

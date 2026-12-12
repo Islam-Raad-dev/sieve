@@ -1,7 +1,8 @@
 """T-017 Phase 1: deterministic EDA over a caller-supplied training cohort.
 
 No session I/O, split generation, preprocessing fitting, model evaluation, feature
-selection, global caches or production wiring. The existing run_eda 501 stub stays intact.
+selection, global caches or production wiring. A6's internal run_eda service exists;
+this core does not replace it or wire the still-unimplemented public EDA endpoint.
 A3/A6 must verify source/run identity and supply authoritative original training positions;
 this core checks the analyzed frame and membership against that explicit context. It cannot
 establish source-subset identity without the original source or an authenticated artifact.

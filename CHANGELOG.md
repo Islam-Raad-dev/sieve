@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-12: A2 Train recovery snapshot reuse (T-017)
+- Changed: reuse one internally validated artifact/frame snapshot for Train recovery, retaining
+  a final dataset-byte fingerprint recheck and defensive caller-frame copying. No new public API.
+- Clarified: the internal A6 EDA service exists; the public EDA endpoint remains HTTP 501.
+  Full-reader tests will run natively after adoption instead of depending on historical Git objects.
+
+## 2026-12-12: A2 saved Train recovery to EDA integration checks (T-017)
+- Fixed: snapshot an optional caller-owned source frame before validation and Train selection,
+  preventing subsequent caller edits from entering recovered rows.
+- Verified: persisted split recovery, EDA and Plotly aggregates together, including disclosure,
+  held-out isolation and compatibility with PR #25's Full reader. No production API adoption.
+
+## 2026-12-12: A2 saved Train row recovery (T-017)
+- Added: `load_train_rows` reuses saved split provenance and membership validation to recover an
+  isolated Train copy in exact saved order, preserving original index labels. Historical v1 row
+  recovery remains refused; pre-training cohort authority and production EDA wiring remain pending.
+
 ## 2026-12-12: A6 export and independent EDA integration work
 - Fixed: report export now uses saved `evaluation.json` model selection and selection basis, and does
   not infer a selected model when authoritative evaluation is missing.
