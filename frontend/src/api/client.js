@@ -72,6 +72,7 @@ function fileForm(file) {
 export const api = {
   health: () => request('GET', '/health'),
   createSession: (file) => request('POST', '/sessions', { formData: fileForm(file) }),
+  createDemoSession: () => request('POST', '/sessions/demo'),
   getSession: (id) => request('GET', s(id)),
   deleteSession: (id) => request('DELETE', s(id)),
   putConfig: (id, config) => request('PUT', `${s(id)}/config`, { json: config }),
