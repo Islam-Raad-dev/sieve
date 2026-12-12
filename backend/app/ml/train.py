@@ -502,6 +502,10 @@ def _fit_and_build_run(
         feature_names_out=feature_names_out,
         feature_groups=feature_groups,
         seed=split.seed,
+        dataset_fingerprint=dataset,
+        split_class_balance={
+            part: dict(counts) for part, counts in split.split_class_balance.items()
+        },
         preprocessing_version=preprocessing_version,
         preprocessing_metadata=preprocessing_metadata,
         output_representation=output_representation,
@@ -1436,6 +1440,29 @@ def train_models_job(
         finally:
             if not baselines_preexisted and baselines_path.exists():
                 created_publish_paths.append(baselines_path)
+
+        successful_model_entries = {
+            summary["run_id"]: summary["model_name"]
+            for summary in model_summaries
+            if summary.get("status") == "ok" and isinstance(summary.get("run_id"), str)
+        }
+        if selected_run_id is not None:
+            if (
+                selected_run_id not in trained_runs
+                or selected_run_id not in run_ids
+                or successful_model_entries.get(selected_run_id) != selected_model
+            ):
+                raise RuntimeError(
+                    "Evaluation summary invariant violated: selected_run_id must be a "
+                    "successful candidate."
+                )
+        elif selected_model is not None or any(
+            run.experiment_record.selected_for_test for run in trained_runs.values()
+        ):
+            raise RuntimeError(
+                "Evaluation summary invariant violated: cannot mark a run selected "
+                "without selected_run_id."
+            )
 
         evaluation_summary: dict[str, Any] = {
             "schema_version": 1,

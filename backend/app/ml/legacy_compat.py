@@ -55,6 +55,13 @@ class StringCategoryCaster(BaseEstimator, TransformerMixin):
         return out
 
 
+# Preserve the pre-relocation class module path so legacy `pipeline.joblib`
+# round-trips and strict unpickler allowlists see `app.ml.contracts.StringCategoryCaster`,
+# while old pickles referencing either `app.ml.contracts` or `app.ml.legacy_compat`
+# continue to resolve to this exact class object.
+StringCategoryCaster.__module__ = "app.ml.contracts"
+
+
 def _class_balance(y: np.ndarray) -> dict[str, int]:
     return {"0": int(np.sum(y == 0)), "1": int(np.sum(y == 1))}
 

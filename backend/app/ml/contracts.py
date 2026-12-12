@@ -34,6 +34,7 @@ from app.ml.legacy_compat import (  # DEPRECATED: Legacy LR Replay & test-fixtur
     temporary_partition_validation_split,
     temporary_prepare_split,
 )
+from app.schemas.experiment import DatasetFingerprint
 from app.schemas.workflow import CalibrationMethod, ModelName
 
 RUN_METADATA_SCHEMA_VERSION = 1
@@ -68,7 +69,9 @@ class RunMetadata(BaseModel):
     feature_names_out: list[str]
     feature_groups: dict[str, str]
     seed: int
+    dataset_fingerprint: DatasetFingerprint | None = None
     split_artifact_ref: str | None = None
+    split_class_balance: dict[str, dict[str, int]] | None = None
     preprocessing_version: str | None = None
     preprocessing_metadata: dict[str, Any] | None = None
     output_representation: OutputRepresentation | None = None

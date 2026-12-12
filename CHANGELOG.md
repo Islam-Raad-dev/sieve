@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-12: A3 integration of T-015/T-016, fit_mode, bootstrap CIs, and legacy_compat (PR #34, A3-only)
+- Added: A3 production wiring of A2 T-016 Full Level 60/10/10/20 splits and A2 T-015 model-specific `ModelPreprocessor` (`preprocessing_version`, `preprocessing_metadata`, `output_representation`, `categorical_indices`), TabPFN `fit_mode` persistence, additive `RunMetadata` fields (`dataset_fingerprint`, `split_class_balance`), `evaluation.json` selected-run candidate invariants, and `docs/A3_ARTIFACT_CONTRACT.md`.
+- Added: T-037 deterministic 95% bootstrap confidence intervals on single-touch holdout test metrics (`SingleTouchTestEvaluator`, additive `ModelResult.test_confidence_intervals` in `docs/openapi.json`, and `ModelsPage.jsx` display).
+- Changed: deprecated legacy LR helpers relocated to `app.ml.legacy_compat` with re-exports in `app.ml.contracts` and preserved `StringCategoryCaster.__module__ = "app.ml.contracts"` for joblib reload compatibility; non-A3 A4/A5/A6 changes reverted to `main` after review.
+
 ## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
 - Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
   validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts
