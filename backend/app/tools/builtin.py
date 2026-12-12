@@ -329,15 +329,18 @@ def _compare_models(ctx: ToolContext, inp: SessionInput) -> ModelComparison:
 
 
 def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
-    return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
+    with ctx.jobs.heavy_operation():
+        return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
 
 
 def _explain_global(ctx: ToolContext, inp: SessionInput) -> GlobalExplanation:
-    return explain_global(ctx.store, inp.session_id)
+    with ctx.jobs.heavy_operation():
+        return explain_global(ctx.store, inp.session_id)
 
 
 def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation:
-    return explain_local(ctx.store, inp.session_id, inp.row_index)
+    with ctx.jobs.heavy_operation():
+        return explain_local(ctx.store, inp.session_id, inp.row_index)
 
 
 def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:

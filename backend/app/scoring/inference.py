@@ -5,12 +5,71 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted
+from app.data.preprocess import ModelPreprocessor
+from app.data.preprocess_schema import PreprocessingDiagnostic
 from app.ml.calibration import apply_calibrator
 from app.scoring.loader import RunBundle
+from app.scoring.preprocessing import validate_a2_preprocessor
 
 PROBABILITY_SUM_TOLERANCE = 1e-7
+
+
+def transform_features(
+    bundle: RunBundle, frame: pd.DataFrame, *, for_explanation: bool = False
+) -> tuple[np.ndarray | pd.DataFrame, tuple[PreprocessingDiagnostic, ...]]:
+    """Transform once using the fitted policy and validate the representation for inference."""
+    pipeline = bundle.pipeline
+    description = (
+        validate_a2_preprocessor(pipeline, bundle.metadata)
+        if isinstance(pipeline, ModelPreprocessor)
+        else None
+    )
+    diagnostics = ()
+    try:
+        if description is None:
+            matrix = pipeline.transform(frame)
+        else:
+            matrix, diagnostics = pipeline.transform_with_diagnostics(frame)
+    except AppError:
+        raise
+    except Exception:  # noqa: BLE001 - isolate fitted preprocessing error details
+        if for_explanation:
+            raise SessionCorrupted(
+                "The saved pipeline could not prepare explanation rows."
+            ) from None
+        raise SessionCorrupted(
+            "The saved preprocessing pipeline could not transform the leads."
+        ) from None
+
+    output = "an incompatible explanation matrix" if for_explanation else "an incompatible matrix"
+    error = f"The saved preprocessing pipeline returned {output}."
+    if getattr(matrix, "shape", None) != (len(frame), len(bundle.metadata.feature_names_out)):
+        raise SessionCorrupted(error)
+    if description is not None and description.output_representation == "pandas_dataframe":
+        if (
+            not isinstance(matrix, pd.DataFrame)
+            or tuple(matrix.columns) != description.feature_names_out
+            or not matrix.index.equals(frame.index)
+            or tuple(
+                i for i, dtype in enumerate(matrix.dtypes) if isinstance(dtype, pd.CategoricalDtype)
+            )
+            != description.categorical_indices
+            or any(
+                dtype != np.dtype("float64") or np.isinf(matrix.iloc[:, i]).any()
+                for i, dtype in enumerate(matrix.dtypes)
+                if i not in description.categorical_indices
+            )
+        ):
+            raise SessionCorrupted(error)
+    elif not isinstance(matrix, np.ndarray) or (
+        description is not None
+        and (matrix.dtype != np.dtype("float64") or not np.isfinite(matrix).all())
+    ):
+        raise SessionCorrupted(error)
+    return matrix, diagnostics
 
 
 def predict_positive_scores(

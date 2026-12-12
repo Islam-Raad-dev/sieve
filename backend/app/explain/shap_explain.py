@@ -28,7 +28,7 @@ from app.schemas.workflow import (
     GlobalExplanation,
     LocalExplanation,
 )
-from app.scoring.inference import calibrate_scores, predict_positive_scores
+from app.scoring.inference import calibrate_scores, predict_positive_scores, transform_features
 from app.scoring.loader import RunBundle, load_run, require_current_features
 
 MAX_BACKGROUND_ROWS = 100  # [ASSUMPTION] move to thresholds.json (A6)
@@ -64,13 +64,8 @@ def _validate_explained_rows(bundle: RunBundle, rows: pd.DataFrame) -> None:
 
 def _transform_for_shap(bundle: RunBundle, rows: pd.DataFrame) -> np.ndarray:
     meta = bundle.metadata
-    try:
-        matrix = bundle.pipeline.transform(rows[meta.input_columns])
-    except AppError:
-        raise
-    except Exception:  # noqa: BLE001 - isolate fitted preprocessing error details
-        raise SessionCorrupted("The saved pipeline could not prepare explanation rows.") from None
-    if getattr(matrix, "shape", None) != (len(rows), len(meta.feature_names_out)):
+    matrix, _ = transform_features(bundle, rows[meta.input_columns], for_explanation=True)
+    if not isinstance(matrix, np.ndarray):
         raise SessionCorrupted("The saved pipeline returned an incompatible explanation matrix.")
     return matrix
 

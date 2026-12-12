@@ -14,14 +14,16 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
-from app.core.errors import AppError, SessionCorrupted, ValidationFailed
+from app.core.errors import ValidationFailed
 from app.core.session_store import SessionStore
+from app.data.preprocess import ModelPreprocessor
+from app.data.preprocess_schema import PreprocessingDiagnostic
 from app.explain.history import historical_validation
 from app.explain.shap_explain import compute_grouped_shap, compute_tree_grouped_shap
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
 from app.scoring.inference import PROBABILITY_SUM_TOLERANCE as PROBABILITY_SUM_TOLERANCE
-from app.scoring.inference import calibrate_scores, predict_positive_scores
+from app.scoring.inference import calibrate_scores, predict_positive_scores, transform_features
 from app.scoring.loader import RunBundle, load_run, require_current_features
 from app.scoring.uploads import parse_new_leads, read_new_leads
 
@@ -67,6 +69,41 @@ def _is_numeric_dtype(name: str) -> bool:
     return pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
 
 
+def _unseen_category_finding(column: str) -> Finding:
+    return _finding(
+        "UNSEEN_CATEGORY",
+        Severity.WARNING,
+        "New category values",
+        "This column has values the model did not see in training. "
+        "Scores for those leads are less reliable.",
+        column,
+    )
+
+
+def _validate_legacy_scoring_features(frame: pd.DataFrame, bundle: RunBundle) -> list[Finding]:
+    not_numeric: list[str] = []
+    infinite: list[str] = []
+    for column, dtype in bundle.metadata.input_dtypes.items():
+        if _is_numeric_dtype(dtype):
+            converted = pd.to_numeric(frame[column], errors="coerce")
+            if int(converted.isna().sum()) > int(frame[column].isna().sum()):
+                not_numeric.append(column)
+            if np.isinf(converted).any():
+                infinite.append(column)
+            frame[column] = converted
+    if not_numeric:
+        raise ValidationFailed("These columns must be numeric: " + ", ".join(not_numeric) + ".")
+    if infinite:
+        columns = ", ".join(infinite)
+        raise ValidationFailed(f"These columns must contain finite numbers: {columns}.")
+
+    return [
+        _unseen_category_finding(column)
+        for column, seen in known_categories(bundle.pipeline).items()
+        if set(frame[column].dropna().astype(str)) - seen
+    ]
+
+
 def validate_scoring_frame(
     df: pd.DataFrame, bundle: RunBundle
 ) -> tuple[pd.DataFrame, list[Finding]]:
@@ -93,34 +130,8 @@ def validate_scoring_frame(
 
     frame = df[meta.input_columns].copy()
 
-    not_numeric: list[str] = []
-    infinite: list[str] = []
-    for column, dtype in meta.input_dtypes.items():
-        if _is_numeric_dtype(dtype):
-            converted = pd.to_numeric(frame[column], errors="coerce")
-            if int(converted.isna().sum()) > int(frame[column].isna().sum()):
-                not_numeric.append(column)
-            if np.isinf(converted).any():
-                infinite.append(column)
-            frame[column] = converted
-    if not_numeric:
-        raise ValidationFailed("These columns must be numeric: " + ", ".join(not_numeric) + ".")
-    if infinite:
-        columns = ", ".join(infinite)
-        raise ValidationFailed(f"These columns must contain finite numbers: {columns}.")
-
-    for column, seen in known_categories(bundle.pipeline).items():
-        if set(frame[column].dropna().astype(str)) - seen:
-            findings.append(
-                _finding(
-                    "UNSEEN_CATEGORY",
-                    Severity.WARNING,
-                    "New category values",
-                    "This column has values the model did not see in training. "
-                    "Scores for those leads are less reliable.",
-                    column,
-                )
-            )
+    if not isinstance(bundle.pipeline, ModelPreprocessor):
+        findings.extend(_validate_legacy_scoring_features(frame, bundle))
 
     for column in frame.columns:
         if frame[column].isna().mean() > MAX_MISSING_SHARE:
@@ -141,28 +152,18 @@ class ScoredFrame:
     scores: np.ndarray  # same order as the uploaded rows
     order: np.ndarray  # row positions, best first (deterministic)
     score_kind: Literal["calibrated_probability", "relative_score"]
+    diagnostics: tuple[PreprocessingDiagnostic, ...] = ()
 
 
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
     """Rank the emitted scores, using input position for exact ties."""
     calibrated = bundle.metadata.score_type == "calibrated"
-    try:
-        matrix = bundle.pipeline.transform(frame)
-    except AppError:
-        raise
-    except Exception:  # noqa: BLE001 - isolate the fitted pipeline's error details
-        raise SessionCorrupted(
-            "The saved preprocessing pipeline could not transform the leads."
-        ) from None
-
+    matrix, diagnostics = transform_features(bundle, frame)
     row_count = len(frame)
-    if getattr(matrix, "shape", None) != (row_count, len(bundle.metadata.feature_names_out)):
-        raise SessionCorrupted("The saved preprocessing pipeline returned an incompatible matrix.")
-
     scores = calibrate_scores(bundle, predict_positive_scores(bundle, matrix, row_count))
     order = np.lexsort((np.arange(row_count), -scores))
     score_kind = "calibrated_probability" if calibrated else "relative_score"
-    return ScoredFrame(scores=scores, order=order, score_kind=score_kind)
+    return ScoredFrame(scores=scores, order=order, score_kind=score_kind, diagnostics=diagnostics)
 
 
 def _factor_labels(contributions: np.ndarray, columns: list[str]) -> list[str]:
@@ -187,6 +188,11 @@ def score_leads(
     require_current_features(store, session_id, bundle, action="scoring")
     frame, findings = validate_scoring_frame(new_leads, bundle)
     scored = score_frame(frame, bundle)
+    findings.extend(
+        _unseen_category_finding(diagnostic.column)
+        for diagnostic in scored.diagnostics
+        if diagnostic.code == "UNSEEN_CATEGORY"
+    )
 
     factors: dict[int, list[str]] = {}
     factor_unavailability = None

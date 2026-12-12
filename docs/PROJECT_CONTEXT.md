@@ -808,7 +808,7 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
   follow-ups. G2 will evaluate TabPFN attribution separately. Until then, its historical
   Explain endpoints return `EXPLANATION_UNAVAILABLE`.
 
-## Last session - A4 H5-A synchronization
+## Previous A4 session - H5-A synchronization
 
 - **Merge review** `kareem.dev` at `c789104` includes the pending merge of `9faca2a` with PRs
   #24 (export findings), #27 (training publication rollback) and #22 (Groq agent).
@@ -823,6 +823,31 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
 - **Next step** Coordinate ownership of the markerless LR replay adapter with A3 in H5-B before
   removing it from `app.ml.contracts`. Keep the exact legacy replay behavior while validating
   the eventual T-015 and T-016 Full artifact contracts separately.
+
+## Last session - A4 consumer foundations
+
+- **Baseline** `kareem.dev` at `0700124`, with main `6edd56e` pending as a merge. PR #35
+  supplies active saved-cohort EDA, config invalidation, and its status-aware UI. Its EDA
+  registry entry and the three UI-only A4 tools coexist.
+- **T-015** Isolated consumer tests use the released fitted description and policy for
+  LR, XGBoost, RF and native TabPFN inputs. Inference uses one transform for scores and
+  diagnostics. SHAP uses the validated dense representation and existing attribution units.
+  Production loading still uses the established ColumnTransformer contract.
+- **T-016** Historical validation reads one verified split snapshot and reconciles Full
+  label semantics and effective class counts with the fitted run. Explain retains the
+  exact outer validation order. Historical outer-only v2 and eligible markerless LR
+  replay are supported. A future authoritative run marker can require Full membership.
+- **T-048** Score and both Explain tool handlers acquire the existing process-wide lock
+  once inside the API's worker execution. The planner still excludes these tools.
+- **Verification** Focused backend 226 passed and 6 skipped, including five local
+  TabPFN checkpoint cases and one compiled LangGraph case. PR #35's active-cohort
+  regression and the combined live OpenAPI contract passed. Ruff and pip check passed.
+- **H5-F** Reconcile A3's final preprocessing identity, stored policy and fitted lineage,
+  representation and TabPFN indices/fit mode. Connect the agreed Full discriminator to
+  historical validation, verify ordered producer publication and PR #35's EDA cohort, and
+  confirm both historical LR families and serialized import paths after helper relocation.
+  Test authorized production loaders and native TabPFN offline reload before enabling the
+  new path. TabPFN Explain and factors remain unavailable pending its separate work.
 
 ## Spike notes
 

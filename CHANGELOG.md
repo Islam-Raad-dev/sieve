@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-12 — A4 consumer foundations (T-025–T-028)
+
+- Historical Explain reconciles saved Full provenance with the fitted run while using the
+  original outer validation order.
+- Score and Explain share the training process lock. Shared inference validates fitted T-015
+  dense and native DataFrame output in isolated consumer tests. Production adoption awaits A3.
+
 ## 2026-12-12: Connect saved-cohort EDA core and add status-safe frontend states
 - Added: Azzahraa's cohort-bound EDA core is now the active T-017 implementation.
 - Added: successful training records `active_eda_cohort`; config changes invalidate it.

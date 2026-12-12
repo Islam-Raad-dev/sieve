@@ -9,9 +9,9 @@ import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
-from app.data.split import PARTITIONS
-from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact, load_validation_rows
-from app.ml.contracts import encode_binary_target
+from app.data.split import EFFECTIVE_PARTITIONS, PARTITIONS
+from app.data.split_artifacts import SPLIT_FILENAME, load_validation_snapshot
+from app.ml.contracts import encode_binary_target, label_matches
 from app.ml.storage import RUNS_DIRNAME
 from app.schemas.experiment import ExperimentRecord
 from app.scoring.loader import RunBundle, rebuild_split
@@ -20,9 +20,17 @@ ValidationProvenance = Literal["persisted", "stratified_replay"]
 
 
 def historical_validation(
-    store: SessionStore, session_id: str, bundle: RunBundle, record: ExperimentRecord
+    store: SessionStore,
+    session_id: str,
+    bundle: RunBundle,
+    record: ExperimentRecord,
+    *,
+    require_full: bool = False,
 ) -> tuple[pd.DataFrame, ValidationProvenance]:
-    """Recover persisted rows or replay eligible markerless LR runs with no split file."""
+    """Recover persisted rows or replay eligible markerless LR runs with no split file.
+
+    An authoritative caller may require Full membership once the producer declares it.
+    """
     meta = bundle.metadata
     error = "The saved split does not match the fitted run. Retrain to recreate it."
     try:
@@ -31,7 +39,7 @@ def historical_validation(
             raise SessionCorrupted(error)
         mode = path.lstat().st_mode
     except FileNotFoundError:
-        if meta.split_artifact_ref is not None:
+        if require_full or meta.split_artifact_ref is not None:
             raise SessionCorrupted(
                 "The required saved validation split is missing. Retrain to recreate it."
             ) from None
@@ -47,9 +55,7 @@ def historical_validation(
         raise SessionCorrupted("The saved validation split is damaged.")
 
     try:
-        artifact = load_split_artifact(store, session_id, meta.run_id)
-        if artifact.schema_version != 2:
-            raise SessionCorrupted("The saved validation split needs version 2 row provenance.")
+        artifact, rows = load_validation_snapshot(store, session_id, meta.run_id)
         if (
             artifact.dataset != record.dataset
             or artifact.target_column != meta.target
@@ -57,7 +63,6 @@ def historical_validation(
             or artifact.split_strategy != record.split_strategy
         ):
             raise SessionCorrupted(error)
-        rows = load_validation_rows(store, session_id, meta.run_id)
         if rows.index.tolist() != artifact.valid or not set(meta.input_columns) <= set(rows):
             raise SessionCorrupted(error)
 
@@ -71,6 +76,21 @@ def historical_validation(
             if counts != record.split_class_balance.get(part):
                 raise SessionCorrupted(error)
         balance = record.split_class_balance
+        if artifact.calibration is not None:
+            if (
+                artifact.positive_label is None
+                or any(
+                    label_matches(label, artifact.positive_label) != bool(code)
+                    for label, code in zip(labels, encoded, strict=True)
+                )
+                or artifact.effective_class_balance
+                != {part: balance.get(part) for part in EFFECTIVE_PARTITIONS}
+            ):
+                raise SessionCorrupted(error)
+        elif require_full:
+            raise SessionCorrupted(
+                "The required Full validation split has no saved inner membership."
+            )
         if record.selection_basis == "validation_selection":
             if balance.keys() != set(PARTITIONS) | {"calibration", "selection"} or any(
                 balance["calibration"].get(label, 0) < 1

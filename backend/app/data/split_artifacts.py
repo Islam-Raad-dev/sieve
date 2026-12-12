@@ -269,8 +269,9 @@ def save_split_artifact(
     return f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
 
 
-def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> SplitArtifact:
-    """Load a split and verify schema, original dataset bytes, and exact row membership."""
+def _load_split_snapshot(
+    store: SessionStore, session_id: str, run_id: str
+) -> tuple[SplitArtifact, pd.DataFrame]:
     path = _path(store, session_id, run_id)
     try:
         artifact = SplitArtifact.model_validate_json(path.read_bytes())
@@ -278,21 +279,33 @@ def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> Sp
         raise SessionCorrupted("This split artifact is missing or damaged.") from exc
     if artifact.run_id != run_id:
         raise SessionCorrupted("The split artifact does not belong to the requested run.")
-    _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    data = store.dataset_path(session_id).read_bytes()
+    return artifact, _validate_against_dataset(artifact, data)
+
+
+def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> SplitArtifact:
+    """Load a split and verify schema, original dataset bytes, and exact row membership."""
+    artifact, _ = _load_split_snapshot(store, session_id, run_id)
     return artifact
 
 
-def load_validation_rows(store: SessionStore, session_id: str, run_id: str) -> pd.DataFrame:
-    """Recover A4's exact original validation rows, in training order, including all columns."""
-    artifact = load_split_artifact(store, session_id, run_id)
+def load_validation_snapshot(
+    store: SessionStore, session_id: str, run_id: str
+) -> tuple[SplitArtifact, pd.DataFrame]:
+    """Return the verified artifact and its ordered outer validation rows from one read."""
+    artifact, frame = _load_split_snapshot(store, session_id, run_id)
     if artifact.schema_version != 2 or artifact.source_dataframe_sha256 is None:
         raise ValidationFailed(
             "This legacy split artifact has no verified source dataframe fingerprint. "
             "Validation rows cannot be recovered safely; recreate the split through training."
         )
-    # Validate and select from the same bytes to avoid a change between check and selection.
-    frame = _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
-    return frame.iloc[artifact.valid].copy()
+    return artifact, frame.iloc[artifact.valid].copy()
+
+
+def load_validation_rows(store: SessionStore, session_id: str, run_id: str) -> pd.DataFrame:
+    """Recover A4's exact original validation rows, in training order, including all columns."""
+    _, rows = load_validation_snapshot(store, session_id, run_id)
+    return rows
 
 
 def load_train_rows(
