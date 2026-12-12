@@ -10,11 +10,8 @@ from fastapi.testclient import TestClient
 from app.config.thresholds import get_thresholds
 from app.main import create_app
 
-STUB_CALLS = [
-    ("get", "/eda", {}),
-]
-
 UNTRAINED_CALLS = [
+    ("get", "/eda", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
@@ -264,16 +261,30 @@ def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
     assert report["thresholds"]["leakage_unusual_auc"] == get_thresholds().leakage_unusual_auc
 
 
-@pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
-def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
-    res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
-    assert_error(res, 501, "NOT_IMPLEMENTED")
-
-
 @pytest.mark.parametrize(("method", "path", "kwargs"), UNTRAINED_CALLS)
-def test_explain_and_score_require_trained_model(client, session_id, method, path, kwargs):
+def test_workflow_endpoints_require_prerequisites_and_return_zero_501(
+    client, session_id, method, path, kwargs
+):
     res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
     assert_error(res, 422, "VALIDATION_ERROR")
+
+
+def test_eda_endpoint_returns_aggregate_report_after_setup(client, session_id):
+    config = {
+        "target_column": "converted",
+        "positive_label": "1",
+        "prediction_moment": "before contacting the client",
+        "confirmed_features": ["company_size", "industry", "lead_source", "pages_visited"],
+    }
+    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
+    res = client.get(f"/api/v1/sessions/{session_id}/eda")
+    assert res.status_code == 200, res.text
+    report = res.json()
+    assert report["session_id"] == session_id
+    assert 0.0 < report["conversion_rate"] < 1.0
+    assert report["analyzed_cohort"]["rows"] == 180  # 60% train split of 300 rows
+    assert report["charts"]
+    assert report["insights"]
 
 
 def test_job_status_endpoint(client, session_id):

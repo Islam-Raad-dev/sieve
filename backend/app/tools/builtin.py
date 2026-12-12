@@ -1,6 +1,4 @@
-"""Tool definitions. Implemented tools are registered first; the rest are stubs registered
-with the backlog task that will implement them.
-"""
+"""Tool definitions. All 11 allowlisted tools are registered with schema validation (T-029)."""
 
 from __future__ import annotations
 
@@ -11,18 +9,22 @@ from numbers import Real
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import QualityBlocked, ValidationFailed, WarningsNotAcknowledged
+from app.core.errors import AppError, QualityBlocked, ValidationFailed, WarningsNotAcknowledged
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data import finding_codes as codes
+from app.data.eda import run_eda as run_aggregate_eda
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
+from app.data.split import split_dataset
+from app.data.split_artifacts import load_split_artifact
 from app.data.upload import check_session_bytes, parse_csv, read_session_csv
 from app.explain.shap_explain import explain_global as run_explain_global
 from app.explain.shap_explain import explain_local as run_explain_local
 from app.ml.compare import compare_models
+from app.ml.storage import list_run_ids
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Finding, Severity
 from app.schemas.session import DatasetInspection
@@ -39,6 +41,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.loader import select_run_id
 from app.scoring.score import score_leads as run_score_leads
 from app.scoring.uploads import read_new_leads
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
@@ -343,9 +346,66 @@ def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
         return run_score_leads(ctx.store, inp.session_id, df)
 
 
-# --- stubs ---------------------------------------------------------------------------
-def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
-    raise NotImplementedError
+def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:
+    metadata = ctx.store.load(inp.session_id)
+    if metadata.config is None:
+        raise ValidationFailed("Save session setup before running data exploration.")
+    config = SessionConfigResponse.model_validate(metadata.config)
+    df = read_session_csv(ctx.store.dataset_path(inp.session_id).read_bytes())
+
+    cohort_positions: list[int] | None = None
+    split_artifact_ref: str | None = None
+    extra_limitations: list[str] = []
+
+    if list_run_ids(ctx.store, inp.session_id):
+        try:
+            run_id = select_run_id(ctx.store, inp.session_id)
+            artifact = load_split_artifact(ctx.store, inp.session_id, run_id)
+            if (
+                artifact.target_column == config.target_column
+                and artifact.group_column == config.group_column
+                and artifact.time_column == config.time_column
+            ):
+                cohort_positions = list(artifact.train)
+                split_artifact_ref = f"runs/{run_id}/split.json"
+        except AppError:
+            cohort_positions = None
+
+    if cohort_positions is None:
+        try:
+            split = split_dataset(
+                df,
+                config.target_column,
+                seed=42,
+                group_column=config.group_column,
+                time_column=config.time_column,
+                full_level=False,
+            )
+            cohort_positions = list(split["train"])
+        except ValidationFailed:
+            cohort_positions = [
+                int(i) for i in range(len(df)) if pd.notna(df[config.target_column].iloc[i])
+            ]
+            extra_limitations.append(
+                "Pre-split exploration used all known-outcome rows because a leakage-safe "
+                "train/validation/test split could not yet be formed."
+            )
+
+    report = run_aggregate_eda(
+        inp.session_id,
+        df,
+        config.target_column,
+        positive_label=config.positive_label,
+        cohort_positions=cohort_positions,
+        approved_columns=config.confirmed_features or None,
+        personal_data_columns=config.personal_data_columns,
+        split_artifact_ref=split_artifact_ref,
+    )
+    if extra_limitations:
+        report = report.model_copy(
+            update={"limitations": [*report.limitations, *extra_limitations]}
+        )
+    return report
 
 
 def build_registry() -> ToolRegistry:
@@ -386,6 +446,16 @@ def build_registry() -> ToolRegistry:
             SessionInput,
             QualityReport,
             _assess_quality,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "run_eda",
+            "Conversion rate, distributions, and charts.",
+            SessionInput,
+            EdaReport,
+            _run_eda,
+            llm_allowed=True,
         )
     )
     reg.register(
@@ -446,16 +516,4 @@ def build_registry() -> ToolRegistry:
             llm_allowed=False,
         )
     )
-    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
-            "run_eda",
-            "Conversion rate, distributions, and charts.",
-            SessionInput,
-            EdaReport,
-            "T-017",
-            True,
-        ),
-    ]
-    for name, desc, inp, out, task, llm_ok in stubs:
-        reg.register(ToolSpec(name, desc, inp, out, _not_implemented, task, llm_ok))
     return reg

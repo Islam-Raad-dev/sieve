@@ -265,7 +265,7 @@ def score_leads(
         )
         for rank, position in enumerate(scored.order, start=1)
     ]
-    return ScoringResult(
+    result = ScoringResult(
         session_id=session_id,
         model_name=bundle.metadata.model_type,
         model_version=f"{bundle.metadata.run_id} (v{record.model_version})",
@@ -274,3 +274,31 @@ def score_leads(
         leads=leads,
         warnings=findings,
     )
+    _save_scoring_summary(store, session_id, result)
+    return result
+
+
+SCORING_SUMMARY_FILENAME = "scoring_summary.json"
+
+
+def _save_scoring_summary(store: SessionStore, session_id: str, result: ScoringResult) -> None:
+    """Persist an aggregate, PII-free summary of the latest scoring run for export."""
+    from datetime import UTC, datetime
+
+    from app.core.session_store import atomic_write_json
+    from app.schemas.workflow import ScoringSummary
+
+    summary = ScoringSummary(
+        model_name=result.model_name,
+        model_version=result.model_version,
+        score_kind=result.score_kind,
+        scored_count=result.scored_count,
+        warning_count=sum(1 for w in result.warnings if w.severity == Severity.WARNING),
+        top_score=result.leads[0].score if result.leads else None,
+        scored_at=datetime.now(UTC),
+    )
+    try:
+        path = store.resolve_in_session(session_id, SCORING_SUMMARY_FILENAME)
+        atomic_write_json(path, summary.model_dump(mode="json"))
+    except Exception:  # noqa: BLE001 - optional export summary must not fail scoring
+        logger.warning("Could not persist latest scoring summary.")

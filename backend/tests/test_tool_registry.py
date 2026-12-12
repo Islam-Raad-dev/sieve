@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.config.thresholds import get_thresholds
-from app.core.errors import NotImplementedFeature, ToolInputInvalid, ToolNotFound
+from app.core.errors import ToolInputInvalid, ToolNotFound, ValidationFailed
 from app.schemas.session import DatasetInspection
 from app.tools.builtin import build_registry
 from app.tools.registry import ToolContext
@@ -46,12 +46,12 @@ def test_invalid_input_rejected_not_corrected(registry, ctx, bad_input):
         registry.dispatch("inspect_dataset", bad_input, ctx)
 
 
-def test_stub_tools_report_not_implemented_with_task_id(registry, ctx, store):
-    meta = store.create(b"a\n1\n")
-    with pytest.raises(NotImplementedFeature) as exc:
+def test_all_registered_tools_are_implemented_without_stubs(registry, ctx, store):
+    for name in registry.names():
+        assert registry.get(name).task_id is None
+    meta = store.create(b"a,b\n1,0\n")
+    with pytest.raises(ValidationFailed, match="setup"):
         registry.dispatch("run_eda", {"session_id": meta.session_id}, ctx)
-    assert "T-017" in exc.value.message
-    assert exc.value.status_code == 501
 
 
 def test_allowlist_contents(registry):

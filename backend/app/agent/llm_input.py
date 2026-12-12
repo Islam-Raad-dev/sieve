@@ -158,7 +158,16 @@ def _list_of(convert: Callable[[Any], Any]) -> Callable[[Any], list[Any]]:
 _METRICS = _sub(
     {
         k: number
-        for k in ("precision", "recall", "f1", "roc_auc", "pr_auc", "precision_at_k", "brier")
+        for k in (
+            "precision",
+            "recall",
+            "f1",
+            "roc_auc",
+            "pr_auc",
+            "precision_at_k",
+            "brier",
+            "log_loss",
+        )
     }
 )
 
@@ -236,6 +245,25 @@ def _label_counts(value: Any) -> dict[str, Any] | None:
 # per-lead feature values in local explanations, and per-lead top_factors in scoring.
 ToolFilter = Callable[[Mapping[str, Any]], dict[str, Any]]
 
+_JOB_STATUS = _sub(
+    {
+        "kind": fixed_text,
+        "status": fixed_text,
+        "progress": number,
+        "message": fixed_text,
+        "error": _sub({"code": fixed_text, "message": fixed_text}),
+    }
+)
+
+_GLOBAL_EXPLANATION = _sub(
+    {
+        "model_name": fixed_text,
+        "method": fixed_text,
+        "features": _list_of(_sub({"feature": data_text, "mean_abs_contribution": number})),
+        "disclaimer": fixed_text,
+    }
+)
+
 TOOL_FILTERS: dict[str, ToolFilter] = {
     "inspect_dataset": _sub(
         {
@@ -254,15 +282,8 @@ TOOL_FILTERS: dict[str, ToolFilter] = {
             ),
         }
     ),
-    "get_job_status": _sub(
-        {
-            "kind": fixed_text,
-            "status": fixed_text,
-            "progress": number,
-            "message": fixed_text,
-            "error": _sub({"code": fixed_text, "message": fixed_text}),
-        }
-    ),
+    "get_job_status": _JOB_STATUS,
+    "train_models": _JOB_STATUS,
     "assess_quality": _sub(
         {
             "can_continue": flag,
@@ -276,6 +297,16 @@ TOOL_FILTERS: dict[str, ToolFilter] = {
             "dataset": _sub({"rows": number, "columns": number}),
             "quality_findings": _list_of(_FINDING),
             "model_comparison": _COMPARISON,
+            "global_explanation": _GLOBAL_EXPLANATION,
+            "scoring_summary": _sub(
+                {
+                    "model_name": fixed_text,
+                    "score_kind": fixed_text,
+                    "scored_count": number,
+                    "warning_count": number,
+                    "top_score": number,
+                }
+            ),
             "limitations": _list_of(fixed_text),
         }
     ),
@@ -286,14 +317,7 @@ TOOL_FILTERS: dict[str, ToolFilter] = {
             "insights": _list_of(fixed_text),
         }
     ),
-    "explain_global": _sub(
-        {
-            "model_name": fixed_text,
-            "method": fixed_text,
-            "features": _list_of(_sub({"feature": data_text, "mean_abs_contribution": number})),
-            "disclaimer": fixed_text,
-        }
-    ),
+    "explain_global": _GLOBAL_EXPLANATION,
     "explain_local": _sub(
         {
             "model_name": fixed_text,

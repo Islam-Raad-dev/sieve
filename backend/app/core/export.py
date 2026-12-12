@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
+
+from app.core.logging import get_logger
 from app.core.session_store import SessionStore
 from app.data.inspection import inspect_dataframe
 from app.data.upload import parse_csv
+from app.explain.shap_explain import explain_global
 from app.ml.compare import compare_models
 from app.ml.storage import (
     EVALUATION_FILENAME,
@@ -16,7 +21,22 @@ from app.ml.storage import (
 )
 from app.schemas.common import Finding
 from app.schemas.experiment import ExperimentRecord
-from app.schemas.workflow import ExportReport
+from app.schemas.workflow import ExportReport, GlobalExplanation, ScoringSummary
+from app.scoring.score import SCORING_SUMMARY_FILENAME
+
+log = get_logger("core.export")
+
+
+def _load_scoring_summary(store: SessionStore, session_id: str) -> ScoringSummary | None:
+    path = store.resolve_in_session(session_id, SCORING_SUMMARY_FILENAME)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return ScoringSummary.model_validate(payload)
+    except (OSError, ValueError, ValidationError):
+        log.warning("Ignoring unreadable scoring summary for session %s", session_id)
+        return None
 
 
 def build_report(
@@ -34,11 +54,19 @@ def build_report(
         records.append(record)
 
     model_comparison = None
+    global_explanation: GlobalExplanation | None = None
     evaluation_path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
     if evaluation_path.is_file():
         # What the runs recorded, not what is ticked now (FR-007).
         overrides = sorted({override for record in records for override in record.user_overrides})
         model_comparison = compare_models(store, session_id)
+        if model_comparison.selected_model is not None:
+            try:
+                global_explanation = explain_global(store, session_id)
+            except Exception:  # noqa: BLE001 - report export must still succeed without SHAP
+                log.warning("Global explanation unavailable during report export.")
+
+    scoring_summary = _load_scoring_summary(store, session_id)
 
     warning_ids = sorted({warning for record in records for warning in record.warnings})
     limitations = [
@@ -75,5 +103,7 @@ def build_report(
         quality_findings=quality_findings,
         user_overrides=overrides,
         model_comparison=model_comparison,
+        global_explanation=global_explanation,
+        scoring_summary=scoring_summary,
         limitations=limitations,
     )

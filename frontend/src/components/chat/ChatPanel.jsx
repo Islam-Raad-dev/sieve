@@ -30,11 +30,34 @@ export function ChatPanel() {
     setDraft('');
     setError(null);
     setSending(true);
+    let hasStreamedDelta = false;
     setMessages((m) => [...m, { role: 'user', text }]);
     try {
       await streamChat(sessionId, text, ({ event: type, data }) => {
-        if (type === 'message' && data.text) {
-          setMessages((m) => [...m, { role: 'assistant', text: data.text }]);
+        if (type === 'delta' && data.text) {
+          setMessages((prev) => {
+            if (!hasStreamedDelta) {
+              hasStreamedDelta = true;
+              return [...prev, { role: 'assistant', text: data.text, streaming: true }];
+            }
+            const next = [...prev];
+            const last = next[next.length - 1];
+            next[next.length - 1] = { ...last, text: `${last.text}${data.text}` };
+            return next;
+          });
+        } else if (type === 'message' && data.text) {
+          setMessages((prev) => {
+            if (hasStreamedDelta && prev.length > 0 && prev[prev.length - 1].role === 'assistant') {
+              const next = [...prev];
+              next[next.length - 1] = { role: 'assistant', text: data.text, streaming: false };
+              return next;
+            }
+            return [...prev, { role: 'assistant', text: data.text, streaming: false }];
+          });
+        } else if (type === 'done') {
+          setMessages((prev) =>
+            prev.map((item) => (item.streaming ? { ...item, streaming: false } : item)),
+          );
         }
       });
     } catch (err) {
@@ -63,6 +86,11 @@ export function ChatPanel() {
           </li>
         ))}
       </ol>
+      {sending ? (
+        <p className="muted" role="status">
+          Assistant is responding…
+        </p>
+      ) : null}
       {error ? <ErrorState error={error} /> : null}
       <form onSubmit={send}>
         <label htmlFor="chat-input" className="sr-only">

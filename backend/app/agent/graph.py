@@ -191,6 +191,27 @@ def build_graph(agent: Agent) -> Any | None:
     return graph.compile()
 
 
+def _stream_chunks(answer: str, max_chars: int = 80) -> Iterator[str]:
+    """Yield natural plain-text streaming chunks while preserving exact whitespace/content."""
+    if len(answer) <= max_chars:
+        yield answer
+        return
+    start = 0
+    total = len(answer)
+    while start < total:
+        end = min(start + max_chars, total)
+        if end < total:
+            split_at = max(
+                answer.rfind("\n", start + 1, end),
+                answer.rfind(". ", start + 1, end) + 1,
+                answer.rfind(" ", start + 1, end),
+            )
+            if split_at > start:
+                end = split_at + (1 if split_at < total and answer[split_at] == " " else 0)
+        yield answer[start:end]
+        start = end
+
+
 def run_agent(
     session_id: str,
     user_message: str,
@@ -199,5 +220,6 @@ def run_agent(
     ctx: ToolContext,
     llm: LLMClient,
 ) -> Iterator[str]:
-    """Yield answer text chunks. T-031 yields the whole answer once; T-032 adds streaming."""
-    yield Agent(registry, ctx, llm).run(session_id, user_message)
+    """Run the verified agent graph and yield plain-text chunks for SSE streaming (T-032)."""
+    answer = Agent(registry, ctx, llm).run(session_id, user_message)
+    yield from _stream_chunks(answer)

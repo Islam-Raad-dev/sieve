@@ -1,9 +1,9 @@
-"""Chat endpoint (A5): Server-Sent Events.
+"""Chat endpoint (A5): Server-Sent Events (T-031, T-032).
 
-Event types: `status` ({llm_available, reason, notice}), `message` ({text}), `done` ({}).
-When the LLM is available, the LangGraph agent (T-031) answers; until T-032 adds token
-streaming, the whole answer arrives as one `message` event. Without an LLM, only the status
-(with the reason) is sent, and the rest of the app works as before.
+Event types: `status` ({llm_available, reason, notice}), `delta` ({text}) for progressive
+verified plain-text chunks, `message` ({text}) with the final complete plain-text answer,
+and `done` ({}). Without an LLM, only the status (with the reason) and `done` are sent,
+and the rest of the app works as before.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def sse(event: str, payload: dict) -> str:
         **ERROR_RESPONSES,
         200: {
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
-            "description": "SSE stream with `status`, `message`, and `done` events.",
+            "description": "SSE stream with `status`, `delta`, `message`, and `done` events.",
         },
     },
     response_class=StreamingResponse,
@@ -77,8 +77,13 @@ def post_chat(
                     ctx=state.tool_context,
                     llm=llm,
                 )
-                for text in answers:
-                    yield sse("message", {"text": text})
+                chunks: list[str] = []
+                for chunk in answers:
+                    if chunk:
+                        chunks.append(chunk)
+                        yield sse("delta", {"text": chunk})
+                if chunks:
+                    yield sse("message", {"text": "".join(chunks)})
             except Exception:  # noqa: BLE001 - the stream must always end cleanly
                 log.exception("Chat agent failed")
                 yield sse("message", {"text": AGENT_FAILED})
