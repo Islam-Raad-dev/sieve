@@ -10,8 +10,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import BaseModel
 
-from app.core.errors import NotImplementedFeature
 from app.core.state import AppState, get_state
+from app.data.upload import parse_csv, validate_filename, validate_size
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.workflow import (
     EdaReport,
@@ -27,6 +27,9 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.uploads import save_new_leads
+
+CHUNK = 1024 * 1024
 
 router = APIRouter(prefix="/sessions/{session_id}", tags=["workflow"])
 State = Annotated[AppState, Depends(get_state)]
@@ -127,9 +130,17 @@ async def post_score(
     state: State,
 ) -> Any:
     state.store.load(session_id)
-    # TODO(T-027): validate and store the file in the session, then dispatch "score_leads"
-    # with its upload_id.
-    raise NotImplementedFeature("T-027")
+    validate_filename(file.filename)
+    chunks: list[bytes] = []
+    total = 0
+    while chunk := await file.read(CHUNK):
+        total += len(chunk)
+        validate_size(total, state.thresholds.max_upload_bytes)
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    parse_csv(data)
+    upload_id = save_new_leads(state.store, session_id, data)
+    return _call(state, "score_leads", session_id, upload_id=upload_id)
 
 
 @router.get(

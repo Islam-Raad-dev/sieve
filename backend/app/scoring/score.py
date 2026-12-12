@@ -16,10 +16,12 @@ import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
+from app.data.preprocess import ModelPreprocessor
 from app.explain.shap_explain import compute_grouped_shap
+from app.ml.calibration import apply_calibrator
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
-from app.scoring.loader import RunBundle, load_run, rebuild_split
+from app.scoring.loader import RunBundle, load_run, load_validation_dataframe
 
 logger = logging.getLogger(__name__)
 
@@ -106,18 +108,35 @@ def validate_scoring_frame(
         columns = ", ".join(infinite)
         raise ValidationFailed(f"These columns must contain finite numbers: {columns}.")
 
-    for column, seen in known_categories(bundle.pipeline).items():
-        if set(frame[column].dropna().astype(str)) - seen:
-            findings.append(
-                _finding(
-                    "UNSEEN_CATEGORY",
-                    Severity.WARNING,
-                    "New category values",
-                    "This column has values the model did not see in training. "
-                    "Scores for those leads are less reliable.",
-                    column,
+    if isinstance(bundle.pipeline, ModelPreprocessor):
+        _, diagnostics = bundle.pipeline.transform_with_diagnostics(frame)
+        seen_unseen: set[str] = set()
+        for diag in diagnostics:
+            if diag.code == "UNSEEN_CATEGORY" and diag.column not in seen_unseen:
+                seen_unseen.add(diag.column)
+                findings.append(
+                    _finding(
+                        "UNSEEN_CATEGORY",
+                        Severity.WARNING,
+                        "New category values",
+                        "This column has values the model did not see in training. "
+                        "Scores for those leads are less reliable.",
+                        diag.column,
+                    )
                 )
-            )
+    else:
+        for column, seen in known_categories(bundle.pipeline).items():
+            if set(frame[column].dropna().astype(str)) - seen:
+                findings.append(
+                    _finding(
+                        "UNSEEN_CATEGORY",
+                        Severity.WARNING,
+                        "New category values",
+                        "This column has values the model did not see in training. "
+                        "Scores for those leads are less reliable.",
+                        column,
+                    )
+                )
 
     for column in frame.columns:
         if frame[column].isna().mean() > MAX_MISSING_SHARE:
@@ -141,11 +160,12 @@ class ScoredFrame:
 
 
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
-    """Score validated rows and rank by raw score, using input position for exact ties."""
-    if bundle.calibrator is not None or bundle.metadata.score_type == "calibrated":
-        raise NotImplementedError(
-            "Calibrated scoring waits for A3 to document how to apply calibrator.joblib (Q5)."
-        )
+    """Score validated rows and rank descending, using input position for exact ties."""
+    is_calibrated = bundle.metadata.score_type == "calibrated"
+    if is_calibrated and bundle.calibrator is None:
+        raise SessionCorrupted("This calibrated run is missing its calibrator.")
+    if not is_calibrated and bundle.calibrator is not None:
+        raise SessionCorrupted("This relative-score run has an unexpected calibrator.")
     try:
         matrix = bundle.pipeline.transform(frame)
     except AppError:
@@ -182,9 +202,18 @@ def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
         raise SessionCorrupted("The saved model returned invalid binary probabilities.")
 
     # The loader verifies that the fitted classes are ordered [0, 1].
-    scores = probabilities[:, 1]
+    raw_scores = probabilities[:, 1]
+    if is_calibrated:
+        try:
+            scores = apply_calibrator(raw_scores, bundle.calibrator)
+        except Exception:  # noqa: BLE001 - isolate calibrator inference errors
+            raise SessionCorrupted("The saved calibrator could not calibrate the scores.") from None
+        score_kind: Literal["calibrated_probability", "relative_score"] = "calibrated_probability"
+    else:
+        scores = raw_scores
+        score_kind = "relative_score"
     order = np.lexsort((np.arange(row_count), -scores))
-    return ScoredFrame(scores=scores, order=order, score_kind="relative_score")
+    return ScoredFrame(scores=scores, order=order, score_kind=score_kind)
 
 
 def _factor_labels(contributions: np.ndarray, columns: list[str]) -> list[str]:
@@ -212,8 +241,8 @@ def score_leads(
     factors: dict[int, list[str]] = {}
     top_positions = [int(p) for p in scored.order[:factor_rows]]
     try:
-        split = rebuild_split(store, session_id, bundle, record)
-        grouped = compute_grouped_shap(bundle, split.X_valid, frame.iloc[top_positions])
+        val_features = load_validation_dataframe(store, session_id, bundle, record)
+        grouped = compute_grouped_shap(bundle, val_features, frame.iloc[top_positions])
         for row, position in enumerate(top_positions):
             factors[position] = _factor_labels(grouped.values[row], grouped.columns)
     except Exception:  # noqa: BLE001 - optional explanations must not discard a valid ranking

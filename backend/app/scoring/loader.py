@@ -1,7 +1,14 @@
-"""Load a saved training run for scoring and explanations (A4). Read-only: never refits.
+"""Load a saved training run for scoring and explanations (A4, T-025, T-027).
 
-Layout written by A3 (app.ml.storage): <session>/runs/<run_id>/{model,pipeline}.joblib,
-metadata.json, experiment_record.json.
+Read-only: never refits. Supports:
+- All 4 core model families (`logistic_regression`, `random_forest`, `xgboost`, `tabpfn`),
+- Both `relative` and `calibrated` runs (via A3's run-bound `load_calibrator`),
+- Version-aware pipeline validation: A2 T-015 `ModelPreprocessor` (via
+  `describe_fitted_preprocessor`) AND Legacy LR Replay (`ColumnTransformer`),
+- Authoritative selected-model resolution from `<session>/runs/evaluation.json` (with
+  timestamp fallback for legacy sessions), and
+- Persisted A2 split recovery via `load_validation_rows` (with Legacy LR Replay fallback
+  via `rebuild_split` ONLY when `split_artifact_ref is None`).
 
 Joblib files are pickles: only load files the backend itself wrote inside the session root.
 """
@@ -19,6 +26,7 @@ import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -26,6 +34,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from app.core.errors import AppError, InvalidSessionId, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
+from app.data.preprocess import ModelPreprocessor, describe_fitted_preprocessor
+from app.data.split_artifacts import load_validation_rows
 from app.data.upload import parse_csv
 from app.ml.contracts import (
     RUN_METADATA_SCHEMA_VERSION,
@@ -37,18 +47,28 @@ from app.ml.contracts import (
 )
 from app.ml.storage import (
     CALIBRATOR_FILENAME,
+    EVALUATION_FILENAME,
     EXPERIMENT_RECORD_FILENAME,
     METADATA_FILENAME,
     MODEL_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
+    SPLIT_FILENAME,
     list_run_ids,
+    load_calibrator,
+    load_evaluation_record,
     validate_run_id,
 )
 from app.schemas.experiment import ExperimentRecord
 
 # Reader compatibility is independent of the version the trainer currently writes.
 SUPPORTED_LR_MODEL_VERSION = "1.0"
+SUPPORTED_MODEL_VERSIONS: dict[str, str] = {
+    "logistic_regression": "1.0",
+    "random_forest": "1.0",
+    "xgboost": "1.0",
+    "tabpfn": "v2",
+}
 SUPPORTED_EXPERIMENT_SCHEMA_VERSION = 1
 
 
@@ -108,13 +128,13 @@ def _validate_records(run_id: str, metadata: RunMetadata, record: ExperimentReco
         or metadata.score_type != record.score_type
         or metadata.seed != record.seed
         or metadata.input_columns != record.features_used
+        or metadata.split_artifact_ref != record.split_artifact_ref
     ):
         raise SessionCorrupted("This training run has inconsistent artifacts.")
-    if metadata.model_type != "logistic_regression" or (
-        record.model_version != SUPPORTED_LR_MODEL_VERSION
-    ):
+    expected_version = SUPPORTED_MODEL_VERSIONS.get(metadata.model_type)
+    if expected_version is None or record.model_version != expected_version:
         raise SessionCorrupted("This saved model version is unsupported.")
-    if metadata.score_type != "relative":
+    if metadata.score_type not in ("relative", "calibrated"):
         raise SessionCorrupted("This saved score type is unsupported.")
     if metadata.classes != [0, 1]:
         raise SessionCorrupted("This training run has an unexpected class order.")
@@ -147,8 +167,10 @@ def _load_binary(path: Path) -> Any:
         raise SessionCorrupted("This training run has an unreadable model or pipeline.") from None
 
 
-def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMetadata) -> None:
-    """Verify the fitted LR v1.0 blocks using the same feature mapping as the writer."""
+def _validate_legacy_transformed_features(
+    pipeline: ColumnTransformer, metadata: RunMetadata
+) -> None:
+    """Verify legacy LR v1.0 ColumnTransformer blocks using the legacy feature mapping."""
     blocks = pipeline.transformers_
     block_names = tuple(name for name, _, _ in blocks)
     if block_names not in {("num",), ("cat",), ("num", "cat")}:
@@ -200,31 +222,90 @@ def _validate_transformed_features(pipeline: ColumnTransformer, metadata: RunMet
         )
 
 
-def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata) -> None:
-    input_width = len(metadata.input_columns)
+def _validate_a2_preprocessor(pipeline: ModelPreprocessor, metadata: RunMetadata) -> None:
+    """Verify A2 T-015 fitted `ModelPreprocessor` lineage against run metadata."""
+    description = describe_fitted_preprocessor(pipeline)
+    if description.profile != metadata.model_type:
+        raise SessionCorrupted("This fitted pipeline does not match the saved model profile.")
+    if list(description.input_columns) != metadata.input_columns:
+        raise SessionCorrupted("This fitted pipeline does not match the saved run metadata.")
+    if (
+        list(description.feature_names_out) != metadata.feature_names_out
+        or dict(description.feature_groups) != metadata.feature_groups
+    ):
+        raise SessionCorrupted("This fitted pipeline has an inconsistent transformed feature map.")
+    if (
+        metadata.output_representation is not None
+        and description.output_representation != metadata.output_representation
+    ):
+        raise SessionCorrupted("This fitted pipeline has an unexpected output representation.")
+    if (
+        metadata.categorical_indices
+        and list(description.categorical_indices) != metadata.categorical_indices
+    ):
+        raise SessionCorrupted("This fitted pipeline has inconsistent categorical indices.")
+
+
+def _validate_fitted_model(model: Any, metadata: RunMetadata) -> None:
     output_width = len(metadata.feature_names_out)
-    if not isinstance(model, LogisticRegression) or (
-        not np.array_equal(getattr(model, "classes_", None), metadata.classes)
-        or getattr(model, "n_features_in_", None) != output_width
-        or np.shape(getattr(model, "coef_", None)) != (1, output_width)
-        or np.shape(getattr(model, "intercept_", None)) != (1,)
+    classes = getattr(model, "classes_", None)
+    if not np.array_equal(classes, metadata.classes) or not callable(
+        getattr(model, "predict_proba", None)
     ):
         raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+
+    if metadata.model_type == "logistic_regression":
+        if (
+            not isinstance(model, LogisticRegression)
+            or getattr(model, "n_features_in_", None) != output_width
+            or np.shape(getattr(model, "coef_", None)) != (1, output_width)
+            or np.shape(getattr(model, "intercept_", None)) != (1,)
+        ):
+            raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+    elif metadata.model_type == "random_forest":
+        if (
+            not isinstance(model, RandomForestClassifier)
+            or getattr(model, "n_features_in_", None) != output_width
+            or not getattr(model, "estimators_", None)
+        ):
+            raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+    elif metadata.model_type == "xgboost":
+        if (
+            type(model).__name__ != "XGBClassifier"
+            or getattr(model, "n_features_in_", None) != output_width
+        ):
+            raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+    elif metadata.model_type == "tabpfn":
+        n_in = getattr(model, "n_features_in_", None)
+        if n_in is not None and int(n_in) != output_width:
+            raise SessionCorrupted("This fitted model does not match the saved run metadata.")
+
+
+def _validate_fitted_artifacts(model: Any, pipeline: Any, metadata: RunMetadata) -> None:
+    _validate_fitted_model(model, metadata)
+    if isinstance(pipeline, ModelPreprocessor):
+        _validate_a2_preprocessor(pipeline, metadata)
+        return
+    input_width = len(metadata.input_columns)
     if not isinstance(pipeline, ColumnTransformer) or (
         pipeline.n_features_in_ != input_width
         or not np.array_equal(pipeline.feature_names_in_, metadata.input_columns)
     ):
         raise SessionCorrupted("This fitted pipeline does not match the saved run metadata.")
-    _validate_transformed_features(pipeline, metadata)
+    _validate_legacy_transformed_features(pipeline, metadata)
 
 
 def select_run_id(store: SessionStore, session_id: str) -> str:
-    """Pick the run to use: the latest valid run by experiment timestamp.
-
-    [ASSUMPTION] until T-023 defines the selected model (open question Q1). Runs whose record is
-    missing or damaged (for example a crash while saving) are skipped.
-    """
+    """Pick the authoritative selected run from `evaluation.json`, else latest valid run."""
     _check_session(store, session_id)
+    eval_path = store.resolve_in_session(session_id, RUNS_DIRNAME, EVALUATION_FILENAME)
+    if eval_path.is_file():
+        eval_data = load_evaluation_record(store, session_id)
+        selected_run_id = eval_data.get("selected_run_id")
+        if isinstance(selected_run_id, str) and selected_run_id:
+            return validate_run_id(selected_run_id)
+        raise ValidationFailed("No trained model was found. Train a model first.")
+
     try:
         run_ids = list_run_ids(store, session_id)
     except (InvalidSessionId, SessionCorrupted, OSError, RuntimeError):
@@ -244,7 +325,7 @@ def select_run_id(store: SessionStore, session_id: str) -> str:
 def load_run(
     store: SessionStore, session_id: str, run_id: str | None = None
 ) -> tuple[RunBundle, ExperimentRecord]:
-    """Load one run (the latest one when `run_id` is None) with its experiment record."""
+    """Load one run (the selected or latest run when `run_id` is None) with its record."""
     if run_id is None:
         chosen = select_run_id(store, session_id)
     else:
@@ -259,8 +340,12 @@ def load_run(
     _validate_records(chosen, metadata, record)
 
     calibrator_path = _run_path(store, session_id, chosen, CALIBRATOR_FILENAME)
-    if calibrator_path.exists():
+    calibrator: Any | None = None
+    if metadata.score_type == "calibrated":
+        calibrator = load_calibrator(store, session_id, chosen)
+    elif calibrator_path.exists():
         raise SessionCorrupted("This relative-score run has an unexpected calibrator.")
+
     model_path = _run_path(store, session_id, chosen, MODEL_FILENAME)
     pipeline_path = _run_path(store, session_id, chosen, PIPELINE_FILENAME)
     model = _load_binary(model_path)
@@ -271,16 +356,36 @@ def load_run(
         raise
     except Exception:  # noqa: BLE001 - fitted artifact inspection can raise library exceptions
         raise SessionCorrupted("This training run has malformed fitted artifacts.") from None
-    return RunBundle(model=model, pipeline=pipeline, calibrator=None, metadata=metadata), record
+    return RunBundle(
+        model=model, pipeline=pipeline, calibrator=calibrator, metadata=metadata
+    ), record
+
+
+def load_validation_dataframe(
+    store: SessionStore, session_id: str, bundle: RunBundle, record: ExperimentRecord
+) -> pd.DataFrame:
+    """Recover validation feature rows from persisted A2 split.json, else Legacy LR Replay."""
+    meta = bundle.metadata
+    if meta.split_artifact_ref is not None:
+        expected_ref = f"{RUNS_DIRNAME}/{meta.run_id}/{SPLIT_FILENAME}"
+        if meta.split_artifact_ref != expected_ref or record.split_artifact_ref != expected_ref:
+            raise SessionCorrupted("This training run has an invalid split artifact reference.")
+        try:
+            rows = load_validation_rows(store, session_id, meta.run_id)
+        except ValidationFailed as exc:
+            raise SessionCorrupted(
+                "This training run's split artifact cannot be recovered."
+            ) from exc
+        if any(col not in rows.columns for col in meta.input_columns):
+            raise SessionCorrupted("Recovered validation rows are missing required model inputs.")
+        return rows[meta.input_columns].reset_index(drop=True)
+    return rebuild_split(store, session_id, bundle, record).X_valid
 
 
 def rebuild_split(
     store: SessionStore, session_id: str, bundle: RunBundle, record: ExperimentRecord
 ) -> PreparedSplit:
-    """Rebuild the temporary split after checking its dataset, strategy and class counts.
-
-    These checks cannot establish row identity because the split indices are not persisted.
-    """
+    """Legacy LR Replay: rebuild temporary split for historical runs without split_artifact_ref."""
     meta = bundle.metadata
     _check_session(store, session_id)
     try:

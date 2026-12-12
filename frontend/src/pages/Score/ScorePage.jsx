@@ -2,9 +2,40 @@ import PropTypes from 'prop-types';
 import { useState } from 'react';
 import { api } from '../../api/client.js';
 import { DataTable } from '../../components/DataTable.jsx';
+import { FindingList } from '../../components/FindingList.jsx';
+import { PageHeading } from '../../components/PageHeading.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateViews.jsx';
-import { PageHeading } from '../../components/PageHeading.jsx';
+
+function csvCell(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function downloadRankedCsv(result) {
+  const header = ['rank', 'row_index', 'score', 'score_kind', 'top_factors'];
+  const lines = [
+    header.join(','),
+    ...result.leads.map((lead) =>
+      [
+        lead.rank,
+        lead.row_index,
+        lead.score.toFixed(6),
+        result.score_kind,
+        (lead.top_factors || []).join('; '),
+      ]
+        .map(csvCell)
+        .join(','),
+    ),
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `sieve-ranked-leads-${result.model_name}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 function Score({ sessionId }) {
   const [file, setFile] = useState(null);
@@ -51,20 +82,40 @@ function Score({ sessionId }) {
       ) : null}
       {result ? (
         <>
+          <p className="muted">
+            Model: <strong>{result.model_name}</strong> ({result.model_version}) · Scored{' '}
+            <strong>{result.scored_count}</strong> leads · Score type:{' '}
+            <strong>
+              {result.score_kind === 'calibrated_probability'
+                ? 'Calibrated probability'
+                : 'Relative ranking'}
+            </strong>
+          </p>
           <p className="notice">
             {result.score_kind === 'relative_score'
               ? 'Scores rank leads against each other. They are not conversion probabilities.'
               : 'Scores are calibrated estimates, not guarantees that a lead will convert.'}
           </p>
+          {Array.isArray(result.warnings) && result.warnings.length > 0 ? (
+            <section aria-label="Scoring warnings" style={{ marginBottom: '1rem' }}>
+              <h2>Scoring notices</h2>
+              <FindingList findings={result.warnings} />
+            </section>
+          ) : null}
+          <div style={{ marginBottom: '0.75rem' }}>
+            <button type="button" onClick={() => downloadRankedCsv(result)}>
+              Download ranked CSV
+            </button>
+          </div>
           <DataTable
             columns={[
               { key: 'rank', label: 'Rank' },
               { key: 'row_index', label: 'Row' },
-              { key: 'score', label: 'Score', render: (r) => r.score.toFixed(2) },
+              { key: 'score', label: 'Score', render: (r) => r.score.toFixed(3) },
               {
                 key: 'top_factors',
                 label: 'Main factors',
-                render: (r) => r.top_factors.join(', '),
+                render: (r) => (r.top_factors || []).join(', '),
               },
             ]}
             rows={result.leads}

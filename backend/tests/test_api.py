@@ -12,6 +12,9 @@ from app.main import create_app
 
 STUB_CALLS = [
     ("get", "/eda", {}),
+]
+
+UNTRAINED_CALLS = [
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
@@ -169,9 +172,10 @@ def test_export_report_contains_local_summary_without_raw_data(client, session_i
     report = res.json()
     assert report["session_id"] == session_id
     assert report["dataset"] == {"rows": 300, "columns": 11}
-    assert report["quality_findings"] == client.get(
-        f"/api/v1/sessions/{session_id}/quality"
-    ).json()["findings"]
+    assert (
+        report["quality_findings"]
+        == client.get(f"/api/v1/sessions/{session_id}/quality").json()["findings"]
+    )
     assert isinstance(report["user_overrides"], list)
     assert report["model_comparison"] is None
     assert report["limitations"]
@@ -264,6 +268,12 @@ def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
 def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
     res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
     assert_error(res, 501, "NOT_IMPLEMENTED")
+
+
+@pytest.mark.parametrize(("method", "path", "kwargs"), UNTRAINED_CALLS)
+def test_explain_and_score_require_trained_model(client, session_id, method, path, kwargs):
+    res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
+    assert_error(res, 422, "VALIDATION_ERROR")
 
 
 def test_job_status_endpoint(client, session_id):

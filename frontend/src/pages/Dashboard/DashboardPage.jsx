@@ -94,24 +94,35 @@ function SessionSummary({ sessionId }) {
           </span>
           <h2>Important features</h2>
         </div>
-        <ApiStates result={explanations}>
-          {(explanation) => (
-            <>
-              <ol className="dashboard-feature-list">
-                {explanation.features.slice(0, 3).map((feature, index) => (
-                  <li key={feature.feature}>
-                    <span>{index + 1}</span>
-                    {feature.feature}
-                  </li>
-                ))}
-              </ol>
-              <p className="dashboard-disclaimer">Model behavior, not cause and effect.</p>
-              <Link className="dashboard-card-link" to="/explain">
-                See explanations <span aria-hidden="true">→</span>
-              </Link>
-            </>
-          )}
-        </ApiStates>
+        {explanations.error?.code === 'NO_TRAINED_MODELS' ||
+        explanations.error?.code === 'VALIDATION_ERROR' ? (
+          <>
+            <p className="dashboard-card-status">Not available yet</p>
+            <p className="dashboard-card-detail">Train a model to inspect feature influence.</p>
+            <Link className="dashboard-card-link" to="/models">
+              Go to models <span aria-hidden="true">→</span>
+            </Link>
+          </>
+        ) : (
+          <ApiStates result={explanations}>
+            {(explanation) => (
+              <>
+                <ol className="dashboard-feature-list">
+                  {explanation.features.slice(0, 3).map((feature, index) => (
+                    <li key={feature.feature}>
+                      <span>{index + 1}</span>
+                      {feature.feature}
+                    </li>
+                  ))}
+                </ol>
+                <p className="dashboard-disclaimer">Model behavior, not cause and effect.</p>
+                <Link className="dashboard-card-link" to="/explain">
+                  See explanations <span aria-hidden="true">→</span>
+                </Link>
+              </>
+            )}
+          </ApiStates>
+        )}
       </section>
 
       <section className="dashboard-card dashboard-card-ranking">
