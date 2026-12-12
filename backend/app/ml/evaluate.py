@@ -206,12 +206,21 @@ class SingleTouchTestEvaluator:
         self._touch_count += 1
         self._evaluated_run_id = run_id
 
-        X_test_t = pipeline.transform(self._X_test)
+        warnings: list[str] = []
+        if hasattr(pipeline, "transform_with_diagnostics"):
+            X_test_t, diagnostics = pipeline.transform_with_diagnostics(self._X_test)
+            for diag in diagnostics:
+                if getattr(diag, "code", None) == "UNSEEN_CATEGORY":
+                    warnings.append(
+                        f"Column '{diag.column}' had {diag.count} row(s) with unseen category "
+                        "value(s) in the test split."
+                    )
+        else:
+            X_test_t = pipeline.transform(self._X_test)
         y_test_raw = model.predict_proba(X_test_t)[:, -1]
         y_test_score = apply_calibrator(y_test_raw, calibrator)
         metrics = compute_metrics(self._y_test, y_test_score, k=k, threshold=threshold)
 
-        warnings: list[str] = []
         clamp_warn = k_clamp_warning(k, len(self._y_test), "test")
         if clamp_warn:
             warnings.append(clamp_warn)

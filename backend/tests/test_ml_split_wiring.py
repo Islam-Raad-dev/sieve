@@ -29,15 +29,23 @@ from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.export import build_report
 from app.data.split import SplitRatios, fingerprint_dataframe
-from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact, load_validation_rows
+from app.data.split_artifacts import (
+    SPLIT_FILENAME,
+    load_effective_rows,
+    load_split_artifact,
+    load_validation_rows,
+    save_split_artifact,
+)
 from app.data.split_prepared import prepare_run_split, prepare_split
 from app.data.upload import parse_csv
 from app.explain.shap_explain import compute_grouped_shap, global_importance, local_contributions
 from app.main import create_app
 from app.ml.compare import compare_models
 from app.ml.contracts import (
+    DEFAULT_TABPFN_FIT_MODE,
     PreparedSplit,
     RunMetadata,
+    effective_tabpfn_fit_mode,
     temporary_build_preprocessor,
     temporary_prepare_split,
 )
@@ -74,10 +82,51 @@ _SMALL_THRESHOLDS = get_thresholds().model_copy(
 )
 
 
+class _DataFrameAwareFakeTabPFN:
+    """Deterministic fake classifier accepting A2 T-015 TabPFN DataFrames with categoricals."""
+
+    def __init__(self, seed: int = 42) -> None:
+        self.seed = seed
+        self.fit_mode = DEFAULT_TABPFN_FIT_MODE
+        self._lr = LogisticRegression(C=0.5, max_iter=500, random_state=seed)
+        self.classes_ = np.array([0, 1], dtype=np.int64)
+
+    @staticmethod
+    def _encode(X: object) -> np.ndarray:
+        if isinstance(X, pd.DataFrame):
+            cols = []
+            for name in X.columns:
+                series = X[name]
+                if isinstance(series.dtype, pd.CategoricalDtype):
+                    cols.append(series.cat.codes.to_numpy(dtype=np.float64))
+                else:
+                    cols.append(
+                        np.nan_to_num(
+                            pd.to_numeric(series, errors="coerce").to_numpy(dtype=np.float64),
+                            nan=0.0,
+                        )
+                    )
+            return np.column_stack(cols)
+        return np.nan_to_num(np.asarray(X, dtype=np.float64), nan=0.0)
+
+    def fit(self, X: object, y: np.ndarray) -> _DataFrameAwareFakeTabPFN:
+        self._lr.fit(self._encode(X), y)
+        self.classes_ = self._lr.classes_
+        return self
+
+    def predict_proba(self, X: object) -> np.ndarray:
+        return self._lr.predict_proba(self._encode(X))
+
+
 def _fake_tabpfn_factory(*, seed: int, device: str):
     return (
-        LogisticRegression(C=0.5, max_iter=500, random_state=seed),
-        {"model_version": "v2", "device": device, "random_state": seed},
+        _DataFrameAwareFakeTabPFN(seed=seed),
+        {
+            "model_version": "v2",
+            "device": device,
+            "fit_mode": DEFAULT_TABPFN_FIT_MODE,
+            "random_state": seed,
+        },
     )
 
 
@@ -344,7 +393,7 @@ def test_failed_gate_skipped_models_and_duplicates_leave_no_orphan_split_artifac
         fixture_bytes("clean_leads.csv"),
         ["industry", "pages_visited", "emails_opened"],
     )
-    with pytest.raises(ValidationFailed, match="Insufficient data"):
+    with pytest.raises(ValidationFailed, match="Insufficient data|insufficient"):
         train_models_job(
             {"session_id": sid_gate, "models": ["logistic_regression"], "seed": 42},
             lambda _p, _m: None,
@@ -633,15 +682,15 @@ def test_blank_line_csv_modification_during_training_rejects_and_leaves_no_artif
     else:
         mutated = False
 
-        def _racy_prepare_run_split(*args, **kwargs):
+        def _racy_save_split_artifact(*args, **kwargs):
             nonlocal mutated
             if not mutated:
                 # Simulates a TOCTOU edit right after the pre-check and before split persistence.
                 dataset_path.write_bytes(raw + b"\n")
                 mutated = True
-            return prepare_run_split(*args, **kwargs)
+            return save_split_artifact(*args, **kwargs)
 
-        monkeypatch.setattr("app.ml.train.prepare_run_split", _racy_prepare_run_split)
+        monkeypatch.setattr("app.ml.train.save_split_artifact", _racy_save_split_artifact)
 
     with pytest.raises(ValidationFailed, match="changed during training|fingerprint"):
         train_models_job(
@@ -1192,3 +1241,148 @@ def test_atomic_write_joblib_preserves_original_error_when_temp_unlink_fails(tmp
         atomic_write_joblib(target, {"key": "value"})
 
     assert not target.exists()
+
+
+def test_production_training_wires_a2_t015_and_full_level_split_without_temporary_adapters(
+    store, fixture_bytes, monkeypatch
+):
+    """Production training uses A2 T-015 + PR #25 full_level=True with zero temporary adapters."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = [
+        "industry",
+        "company_size",
+        "lead_source",
+        "pages_visited",
+        "emails_opened",
+    ]
+    session_id = _configure_session(store, raw, features)
+
+    for forbidden in (
+        "app.ml.contracts.temporary_prepare_split",
+        "app.ml.contracts.temporary_partition_validation_split",
+        "app.ml.contracts.temporary_build_preprocessor",
+        "app.ml.legacy_compat.temporary_prepare_split",
+        "app.ml.legacy_compat.temporary_partition_validation_split",
+        "app.ml.legacy_compat.temporary_build_preprocessor",
+    ):
+        monkeypatch.setattr(
+            forbidden,
+            lambda *a, _f=forbidden, **kw: pytest.fail(f"Production training called {_f}"),
+        )
+
+    result = train_models_job(
+        {"session_id": session_id, "models": TrainRequest().models, "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+        tabpfn_factory=_fake_tabpfn_factory,
+    )
+    assert len(result["run_ids"]) == 4
+
+    for entry in result["models"]:
+        run_id = entry["run_id"]
+        meta = load_run_metadata(store, session_id, run_id)
+        rec = load_experiment_record(store, session_id, run_id)
+        artifact = load_split_artifact(store, session_id, run_id)
+
+        # PR #25 Full Level split persisted with all 4 partitions
+        assert artifact.schema_version == 2
+        assert artifact.calibration is not None and artifact.selection is not None
+        assert artifact.positive_label == "1"
+        assert artifact.full_level_thresholds == {
+            "min_split_class_count": _SMALL_THRESHOLDS.min_split_class_count,
+            "min_split_groups": _SMALL_THRESHOLDS.min_split_groups,
+        }
+        effective = load_effective_rows(store, session_id, run_id)
+        assert set(effective) == {"train", "calibration", "selection", "test"}
+
+        # A2 T-015 preprocessing metadata recorded in both metadata.json and experiment_record.json
+        assert rec.preprocessing_config["source"] == "a2_t015"
+        assert rec.preprocessing_config["profile"] == entry["model_name"]
+        assert meta.preprocessing_version == "a2_t015-v1"
+        assert rec.preprocessing_version == "a2_t015-v1"
+        assert meta.preprocessing_metadata is not None
+        assert rec.preprocessing_metadata == meta.preprocessing_metadata
+        assert meta.preprocessing_metadata["feature_names_out"] == meta.feature_names_out
+
+        if entry["model_name"] == "tabpfn":
+            assert meta.output_representation == "pandas_dataframe"
+            assert rec.output_representation == "pandas_dataframe"
+            assert meta.categorical_indices == [0, 1, 2]
+            assert rec.categorical_indices == [0, 1, 2]
+            assert meta.fit_mode == DEFAULT_TABPFN_FIT_MODE
+            assert rec.fit_mode == DEFAULT_TABPFN_FIT_MODE
+            assert effective_tabpfn_fit_mode(meta) == DEFAULT_TABPFN_FIT_MODE
+            # Legacy TabPFN metadata with fit_mode=None resolves to fit_preprocessors
+            legacy_tabpfn_meta = meta.model_copy(update={"fit_mode": None})
+            assert effective_tabpfn_fit_mode(legacy_tabpfn_meta) == DEFAULT_TABPFN_FIT_MODE
+        else:
+            assert meta.output_representation == "dense_float64"
+            assert rec.output_representation == "dense_float64"
+            assert meta.categorical_indices == []
+            assert rec.categorical_indices == []
+            assert meta.fit_mode is None
+            assert rec.fit_mode is None
+            assert effective_tabpfn_fit_mode(meta) is None
+
+
+def test_unseen_category_warnings_preserved_without_leaking_cell_values(store):
+    """Unseen categories in calibration/selection/test produce safe summary warnings only."""
+    rng = np.random.default_rng(7)
+    n = 160
+    y = np.array([i % 2 for i in range(n)], dtype=np.int64)
+    secret_category = "SECRET_UNSEEN_VAL_9981"
+    cats = ["alpha", "beta", "gamma"] * (n // 3) + ["alpha"] * (n % 3)
+    # Chronological split guarantees the final rows land in selection/test, never train.
+    cats[-2] = secret_category
+    cats[-25] = secret_category
+    df = pd.DataFrame(
+        {
+            "created_at": pd.date_range("2025-01-01", periods=n, freq="D", tz="UTC").astype(str),
+            "segment": cats,
+            "score_signal": y * 2.0 + rng.normal(0.0, 0.5, size=n),
+            "converted": y,
+        }
+    )
+    session_id = _configure_session(
+        store,
+        df.to_csv(index=False).encode("utf-8"),
+        ["segment", "score_signal"],
+        time_column="created_at",
+    )
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _p, _m: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+    rec = load_experiment_record(store, session_id, result["run_ids"][0])
+    assert any("unseen category" in w and "segment" in w for w in rec.warnings)
+    assert all(secret_category not in w for w in rec.warnings)
+
+
+@pytest.mark.parametrize(
+    "model_name",
+    ["logistic_regression", "random_forest", "xgboost", "tabpfn"],
+)
+def test_a2_resource_budget_errors_surface_as_validation_failed_for_all_models(
+    store, fixture_bytes, model_name: str
+):
+    """A2 T-015 resource-budget violations propagate as ValidationFailed (never TabPFN skips)."""
+    raw = fixture_bytes("clean_leads.csv")
+    features = ["industry", "company_size", "pages_visited", "emails_opened"]
+    session_id = _configure_session(store, raw, features)
+
+    with pytest.raises(ValidationFailed, match="budget"):
+        train_models_job(
+            {"session_id": session_id, "models": [model_name], "seed": 42},
+            lambda _p, _m: None,
+            store=store,
+            thresholds=_SMALL_THRESHOLDS,
+            enforce_sufficiency_gate=True,
+            tabpfn_factory=_fake_tabpfn_factory,
+            max_output_features=1,
+        )
+    assert list_run_ids(store, session_id) == []

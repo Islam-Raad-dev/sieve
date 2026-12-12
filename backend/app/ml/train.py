@@ -17,7 +17,7 @@ import inspect
 import logging
 import platform
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,8 +32,14 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import AppError, ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
-from app.data.split_artifacts import load_split_artifact
-from app.data.split_prepared import prepare_run_split, prepare_split
+from app.data.preprocess import (
+    ModelPreprocessor,
+    build_preprocessor,
+    describe_fitted_preprocessor,
+)
+from app.data.preprocess_schema import ExcludedFeature, PreprocessingConfig
+from app.data.split_artifacts import load_split_artifact, save_split_artifact
+from app.data.split_prepared import prepare_split, prepare_split_with_provenance
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.calibration import (
@@ -43,14 +49,13 @@ from app.ml.calibration import (
     validate_binary_labels,
 )
 from app.ml.contracts import (
+    OutputRepresentation,
     PreparedSplit,
     PreprocessorBuilder,
     PreprocessorBundle,
     RunMetadata,
     SplitBuilder,
-    extract_feature_metadata,
-    temporary_build_preprocessor,
-    temporary_partition_validation_split,
+    TabPFNFitMode,
 )
 from app.ml.evaluate import (
     SelectionCandidate,
@@ -60,6 +65,7 @@ from app.ml.evaluate import (
     select_best_model,
     validate_metric_config,
 )
+from app.ml.legacy_compat import extract_feature_metadata
 from app.ml.storage import (
     BASELINES_FILENAME,
     CALIBRATOR_FILENAME,
@@ -79,6 +85,7 @@ from app.ml.storage import (
 )
 from app.ml.sufficiency import calibration_size_warning, check_split_sufficiency
 from app.ml.tabpfn_support import (
+    TABPFN_DEFAULT_FIT_MODE,
     TABPFN_LICENSE_NOTE,
     TABPFN_MODEL_VERSION,
     TabPFNSkippedError,
@@ -237,6 +244,105 @@ def compute_class_imbalance(
     raise ValidationFailed(f"Unsupported model for class-imbalance weighting: {model_name}.")
 
 
+def build_preprocessing_config(
+    model_type: ModelName,
+    prepared: PreparedSplit,
+    *,
+    config: SessionConfigResponse | None = None,
+    user_overrides: Sequence[str] | None = None,
+    max_dense_bytes: int | None = None,
+    max_output_features: int | None = None,
+) -> PreprocessingConfig:
+    """Resolve the full A2 T-015 `PreprocessingConfig` from approved features and A1 decisions."""
+    group_column = config.group_column if config is not None else None
+    time_column = config.time_column if config is not None else None
+    personal_data = tuple(dict.fromkeys(config.personal_data_columns)) if config is not None else ()
+    personal_set = set(personal_data)
+
+    seen_excluded: set[str] = set()
+    excluded_items: list[ExcludedFeature] = []
+    for item in prepared.excluded_columns:
+        if item.name in seen_excluded or item.name in prepared.input_columns:
+            continue
+        seen_excluded.add(item.name)
+        if item.name == group_column:
+            reason = "split column (group_column)"
+        elif item.name == time_column:
+            reason = "split column (time_column)"
+        elif item.name in personal_set:
+            reason = "personal data (excluded)"
+        else:
+            reason = item.reason or "not in confirmed_features"
+        excluded_items.append(ExcludedFeature(name=item.name, reason=reason))
+
+    acknowledged = tuple(
+        dict.fromkeys(
+            user_overrides
+            if user_overrides is not None
+            else (config.acknowledged_warnings if config is not None else ())
+        )
+    )
+    try:
+        return PreprocessingConfig(
+            profile=model_type,
+            input_columns=tuple(prepared.input_columns),
+            numeric_columns=tuple(prepared.numeric_columns),
+            categorical_columns=tuple(prepared.categorical_columns),
+            target_column=prepared.target_column,
+            group_column=group_column,
+            time_column=time_column,
+            personal_data_columns=personal_data,
+            excluded_columns=tuple(excluded_items),
+            acknowledged_warnings=acknowledged,
+            seed=prepared.seed,
+            max_dense_bytes=max_dense_bytes,
+            max_output_features=max_output_features,
+        )
+    except ValidationError as exc:
+        raise ValidationFailed("The preprocessing configuration is invalid.") from exc
+
+
+def _format_preprocessing_diagnostics(diagnostics: Sequence[Any], split_name: str) -> list[str]:
+    """Convert A2 preprocessing diagnostics into user-safe summaries (never raw cell values)."""
+    warnings: list[str] = []
+    for diag in diagnostics:
+        if getattr(diag, "code", None) == "UNSEEN_CATEGORY":
+            warnings.append(
+                f"Column '{diag.column}' had {diag.count} row(s) with unseen category "
+                f"value(s) in the {split_name} split."
+            )
+    return warnings
+
+
+def _extract_pipeline_metadata(
+    pipeline: Any,
+    numeric_columns: list[str],
+    categorical_columns: list[str],
+) -> tuple[
+    list[str],
+    dict[str, str],
+    str | None,
+    dict[str, Any] | None,
+    OutputRepresentation | None,
+    list[int],
+]:
+    """Read fitted preprocessing lineage from A2 T-015 `ModelPreprocessor` (or legacy fallback)."""
+    if isinstance(pipeline, ModelPreprocessor) or hasattr(pipeline, "description_"):
+        description = describe_fitted_preprocessor(pipeline)
+        return (
+            list(description.feature_names_out),
+            dict(description.feature_groups),
+            f"a2_t015-v{description.format_version}",
+            description.model_dump(mode="json"),
+            description.output_representation,
+            list(description.categorical_indices),
+        )
+    feature_names_out, feature_groups = extract_feature_metadata(
+        pipeline, numeric_columns, categorical_columns
+    )
+    return feature_names_out, feature_groups, None, None, "dense_float64", []
+
+
 def _fit_and_build_run(
     *,
     model_name: ModelName,
@@ -257,6 +363,7 @@ def _fit_and_build_run(
     isotonic_min_rows: int = 1000,
     model_license: str | None = None,
     model_limits: dict[str, Any] | None = None,
+    fit_mode: TabPFNFitMode | None = None,
     pre_fit_check: Callable[[Any, Any], None] | None = None,
 ) -> TrainedRun:
     """Fit preprocessing + model on train only, calibrate on cal only, evaluate on selection only.
@@ -272,10 +379,15 @@ def _fit_and_build_run(
         and prepared.cal_indices is not None
         and prepared.sel_indices is not None
     )
-    if calibrate or has_val_partition:
-        split = temporary_partition_validation_split(prepared)
-        assert split.X_cal is not None and split.X_sel is not None
-        assert split.y_cal is not None and split.y_sel is not None
+    if calibrate and not has_val_partition:
+        raise ValidationFailed(
+            "Calibrated training requires a 4-way split with disjoint calibration and "
+            "selection partitions."
+        )
+    if has_val_partition:
+        assert prepared.X_cal is not None and prepared.X_sel is not None
+        assert prepared.y_cal is not None and prepared.y_sel is not None
+        split = prepared
         eval_X = split.X_sel
         eval_y = split.y_sel
         selection_basis = SELECTION_BASIS
@@ -289,9 +401,21 @@ def _fit_and_build_run(
 
     pipeline = preprocessor.pipeline
     X_train_t = pipeline.fit_transform(split.X_train)
-    X_eval_t = pipeline.transform(eval_X)
+    preprocess_warnings: list[str] = []
+    if hasattr(pipeline, "transform_with_diagnostics"):
+        X_eval_t, eval_diags = pipeline.transform_with_diagnostics(eval_X)
+        preprocess_warnings.extend(_format_preprocessing_diagnostics(eval_diags, eval_split_name))
+    else:
+        X_eval_t = pipeline.transform(eval_X)
 
-    feature_names_out, feature_groups = extract_feature_metadata(
+    (
+        feature_names_out,
+        feature_groups,
+        preprocessing_version,
+        preprocessing_metadata,
+        output_representation,
+        categorical_indices,
+    ) = _extract_pipeline_metadata(
         pipeline, preprocessor.numeric_columns, preprocessor.categorical_columns
     )
     if len(feature_names_out) != X_train_t.shape[1]:
@@ -322,7 +446,11 @@ def _fit_and_build_run(
 
     if calibrate:
         assert split.X_cal is not None and split.y_cal is not None
-        X_cal_t = pipeline.transform(split.X_cal)
+        if hasattr(pipeline, "transform_with_diagnostics"):
+            X_cal_t, cal_diags = pipeline.transform_with_diagnostics(split.X_cal)
+            preprocess_warnings.extend(_format_preprocessing_diagnostics(cal_diags, "calibration"))
+        else:
+            X_cal_t = pipeline.transform(split.X_cal)
         raw_cal_scores = model.predict_proba(X_cal_t)[:, -1]
         cal_outcome = fit_and_select_calibrator(
             raw_cal_scores,
@@ -350,12 +478,15 @@ def _fit_and_build_run(
 
     all_warnings: list[str] = []
     _append_unique(all_warnings, list(split.warnings))
+    _append_unique(all_warnings, preprocess_warnings)
     clamp_warn = k_clamp_warning(k, len(eval_y), eval_split_name)
     if clamp_warn:
         _append_unique(all_warnings, [clamp_warn])
     _append_unique(all_warnings, cal_warnings)
     if extra_warnings:
         _append_unique(all_warnings, list(extra_warnings))
+
+    resolved_fit_mode: TabPFNFitMode | None = fit_mode if model_name == "tabpfn" else None
 
     metadata = RunMetadata(
         run_id=resolved_run_id,
@@ -371,6 +502,11 @@ def _fit_and_build_run(
         feature_names_out=feature_names_out,
         feature_groups=feature_groups,
         seed=split.seed,
+        preprocessing_version=preprocessing_version,
+        preprocessing_metadata=preprocessing_metadata,
+        output_representation=output_representation,
+        categorical_indices=categorical_indices,
+        fit_mode=resolved_fit_mode,
     )
     record = ExperimentRecord(
         run_id=resolved_run_id,
@@ -387,6 +523,11 @@ def _fit_and_build_run(
         split_class_balance=split.split_class_balance,
         class_imbalance=class_imbalance,
         preprocessing_config=dict(preprocessor.config),
+        preprocessing_version=preprocessing_version,
+        preprocessing_metadata=preprocessing_metadata,
+        output_representation=output_representation,
+        categorical_indices=categorical_indices,
+        fit_mode=resolved_fit_mode,
         model_name=model_name,
         model_version=model_version,
         score_type=score_type,
@@ -587,6 +728,12 @@ def train_tabpfn_run(
 
     factory = model_factory or create_tabpfn_v2_classifier
     model, hyperparameters = factory(seed=prepared.seed, device=resolved_device)
+    raw_fit_mode = hyperparameters.get("fit_mode") or getattr(model, "fit_mode", None)
+    resolved_fit_mode: TabPFNFitMode = (
+        raw_fit_mode
+        if raw_fit_mode in ("fit_preprocessors", "fit_with_cache")
+        else TABPFN_DEFAULT_FIT_MODE
+    )
 
     def _check_encoded_limits(X_train_t: Any, y_train: Any) -> None:
         encoded_limit_reason = check_tabpfn_limits(
@@ -619,6 +766,7 @@ def train_tabpfn_run(
             isotonic_min_rows=isotonic_min_rows,
             model_license=TABPFN_LICENSE_NOTE,
             model_limits=tabpfn_limits_metadata(device=resolved_device),
+            fit_mode=resolved_fit_mode,
             pre_fit_check=_check_encoded_limits,
         )
     except (TabPFNSkippedError, AppError, AssertionError):
@@ -680,6 +828,8 @@ _RESERVED_RUN_SPLIT_KWARGS: frozenset[str] = frozenset(
         "confirmed_features",
         "group_column",
         "time_column",
+        "full_level",
+        "thresholds",
     }
 )
 
@@ -705,7 +855,7 @@ def _resolve_a2_split_builder(split_builder: SplitBuilder) -> tuple[bool, dict[s
 
     Unwraps `functools.partial`, `__wrapped__` (`functools.wraps` / `inspect.unwrap`), and
     `unittest.mock` `_mock_wraps` layers without relying on bare callable identity, and
-    extracts any bound keyword arguments accepted by `prepare_run_split`.
+    extracts any bound keyword arguments accepted by `prepare_split_with_provenance`.
     """
     bound_kwargs: dict[str, Any] = {}
     current: Any = split_builder
@@ -733,7 +883,7 @@ def _resolve_a2_split_builder(split_builder: SplitBuilder) -> tuple[bool, dict[s
     if current is not prepare_split:
         return False, {}
 
-    sig = inspect.signature(prepare_run_split)
+    sig = inspect.signature(prepare_split_with_provenance)
     accepts_var_kw = any(
         param.kind == inspect.Parameter.VAR_KEYWORD for param in sig.parameters.values()
     )
@@ -745,38 +895,86 @@ def _resolve_a2_split_builder(split_builder: SplitBuilder) -> tuple[bool, dict[s
     return True, forward_kwargs
 
 
+def _verify_split_matches_config(
+    *,
+    split_result: dict[str, Any],
+    prepared: PreparedSplit,
+    config: SessionConfigResponse,
+    seed: int,
+    expected_thresholds: Thresholds,
+) -> None:
+    """Validate explicit split-config fields before training and publication.
+
+    A2's `SplitArtifact` does not yet carry a shared `config_hash` field, so A3 validates
+    every explicit effective split configuration field directly (`target_column`,
+    `positive_label`, `group_column`, `time_column`, `seed`, `split_strategy`,
+    `full_level_thresholds`, and all four effective partition memberships).
+    """
+    expected_threshold_map = {
+        "min_split_class_count": expected_thresholds.min_split_class_count,
+        "min_split_groups": expected_thresholds.min_split_groups,
+    }
+    if (
+        split_result.get("target_column") != config.target_column
+        or split_result.get("positive_label") != config.positive_label
+        or split_result.get("group_column") != config.group_column
+        or split_result.get("time_column") != config.time_column
+        or split_result.get("seed") != seed
+        or split_result.get("split_strategy") != prepared.split_strategy
+        or split_result.get("full_level_thresholds") != expected_threshold_map
+        or split_result.get("train") != prepared.train_indices
+        or split_result.get("valid") != prepared.valid_indices
+        or split_result.get("calibration") != prepared.cal_indices
+        or split_result.get("selection") != prepared.sel_indices
+        or split_result.get("test") != prepared.test_indices
+        or not isinstance(split_result.get("source_dataframe_sha256"), str)
+    ):
+        raise ValidationFailed(
+            "Prepared A2 full-level split does not match the effective session configuration."
+        )
+
+
 def _persist_and_verify_a2_splits(
     *,
     store: SessionStore,
     session_id: str,
-    df: Any,
     config: SessionConfigResponse,
-    raw_prepared: PreparedSplit,
+    prepared: PreparedSplit,
+    split_result: dict[str, Any],
     trained_runs: dict[str, TrainedRun],
     expected_dataset: DatasetFingerprint,
     seed: int,
-    extra_kwargs: dict[str, Any] | None = None,
+    expected_thresholds: Thresholds,
     created_paths: list[Path] | None = None,
     created_dirs: list[Path] | None = None,
 ) -> dict[str, str]:
-    """Persist A2 v2 split artifacts per trained run and verify exact provenance & fingerprint.
+    """Persist A2 v2 Full Level split artifacts per trained run and verify provenance & config.
 
-    Verifies raw CSV bytes before persisting and reloads each persisted `split.json` to
-    confirm its dataset fingerprint (`sha256`, `rows`, `columns`) matches the fitted
-    `ExperimentRecord.dataset` (catching raw-byte edits such as appended blank lines that
-    preserve parsed-frame identity). Cleans up newly written `split.json` files and newly
-    created empty run directories on failure when invoked standalone; when `created_paths`
-    / `created_dirs` are provided, appends them so the caller can roll back all newly
-    created publish artifacts together.
+    Reuses the single-pass `split_result` produced by `prepare_split_with_provenance(...,
+    full_level=True)` without re-running the splitter. Verifies raw CSV bytes before
+    persisting and reloads each persisted `split.json` to confirm dataset fingerprint,
+    `source_dataframe_sha256`, explicit effective config fields (no shared `config_hash`
+    exists yet), and all four partition memberships (`train`, `calibration`, `selection`,
+    `test`) plus outer `valid` match the trained runs before publication.
     """
     _verify_dataset_unchanged(store, session_id, expected_dataset)
+    _verify_split_matches_config(
+        split_result=split_result,
+        prepared=prepared,
+        config=config,
+        seed=seed,
+        expected_thresholds=expected_thresholds,
+    )
 
     split_artifact_refs: dict[str, str] = {}
     local_created: list[Path] = []
     local_created_dirs: list[Path] = []
     tracked_paths = local_created if created_paths is None else created_paths
     tracked_dirs = local_created_dirs if created_dirs is None else created_dirs
-    forward_kwargs = dict(extra_kwargs or {})
+    expected_threshold_map = {
+        "min_split_class_count": expected_thresholds.min_split_class_count,
+        "min_split_groups": expected_thresholds.min_split_groups,
+    }
     try:
         for run in trained_runs.values():
             run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, run.run_id)
@@ -786,15 +984,7 @@ def _persist_and_verify_a2_splits(
             run_dir_preexisted = run_dir.exists()
             preexisted = split_path.exists()
             try:
-                persisted_split, split_ref = prepare_run_split(
-                    df,
-                    config,
-                    store=store,
-                    session_id=session_id,
-                    run_id=run.run_id,
-                    seed=seed,
-                    **forward_kwargs,
-                )
+                split_ref = save_split_artifact(store, session_id, run.run_id, split_result)
             finally:
                 if not run_dir_preexisted and run_dir.is_dir() and run_dir not in tracked_dirs:
                     tracked_dirs.append(run_dir)
@@ -804,15 +994,6 @@ def _persist_and_verify_a2_splits(
             expected_ref = f"{RUNS_DIRNAME}/{run.run_id}/{SPLIT_FILENAME}"
             if split_ref != expected_ref:
                 raise RuntimeError("Persisted A2 split reference does not match the run ID.")
-            if (
-                persisted_split.split_strategy != raw_prepared.split_strategy
-                or persisted_split.train_indices != raw_prepared.train_indices
-                or persisted_split.valid_indices != raw_prepared.valid_indices
-                or persisted_split.test_indices != raw_prepared.test_indices
-            ):
-                raise RuntimeError(
-                    "Persisted A2 split artifact does not match the shared training split."
-                )
 
             artifact = load_split_artifact(store, session_id, run.run_id)
             if (
@@ -820,19 +1001,28 @@ def _persist_and_verify_a2_splits(
                 or artifact.run_id != run.run_id
                 or artifact.dataset != expected_dataset
                 or artifact.dataset != run.experiment_record.dataset
+                or artifact.source_dataframe_sha256 != split_result["source_dataframe_sha256"]
             ):
                 raise ValidationFailed(
                     "The persisted split dataset fingerprint does not match the trained "
                     "experiment record; results were not published."
                 )
             if (
-                artifact.split_strategy != raw_prepared.split_strategy
-                or artifact.train != raw_prepared.train_indices
-                or artifact.valid != raw_prepared.valid_indices
-                or artifact.test != raw_prepared.test_indices
+                artifact.target_column != config.target_column
+                or artifact.positive_label != config.positive_label
+                or artifact.group_column != config.group_column
+                or artifact.time_column != config.time_column
+                or artifact.seed != seed
+                or artifact.split_strategy != prepared.split_strategy
+                or artifact.full_level_thresholds != expected_threshold_map
+                or artifact.train != prepared.train_indices
+                or artifact.valid != prepared.valid_indices
+                or artifact.calibration != prepared.cal_indices
+                or artifact.selection != prepared.sel_indices
+                or artifact.test != prepared.test_indices
             ):
                 raise RuntimeError(
-                    "Reloaded A2 split artifact does not match the shared training split."
+                    "Reloaded A2 full-level split artifact does not match the shared split."
                 )
             split_artifact_refs[run.run_id] = split_ref
     except BaseException:
@@ -851,22 +1041,24 @@ def train_models_job(
     *,
     store: SessionStore | None = None,
     split_builder: SplitBuilder = prepare_split,
-    preprocessor_builder: PreprocessorBuilder = temporary_build_preprocessor,
+    preprocessor_builder: PreprocessorBuilder | None = None,
     isotonic_min_rows: int | None = None,
     thresholds: Thresholds | None = None,
     enforce_sufficiency_gate: bool | None = None,
     tabpfn_factory: Callable[..., tuple[Any, dict[str, Any]]] | None = None,
+    max_dense_bytes: int | None = None,
+    max_output_features: int | None = None,
 ) -> dict[str, Any]:
     """Job function registered as kind 'train'.
 
-    Trains requested models on one shared A2 leakage-aware split (`prepare_split` /
-    `prepare_run_split`, persisting v2 `runs/<run_id>/split.json` per trained run) and
-    seed, applies the temporary D2 50/50 calibration/selection validation partition until
-    A2 T-016 provides it, enforces per-split data sufficiency in all runtime paths (and
-    whenever `thresholds` or `enforce_sufficiency_gate=True` is provided), fits
-    calibrators strictly on the calibration split, selects the winner strictly on
-    selection-set primary_metric, and evaluates the test set once for the winning model
-    only.
+    Trains requested models on one shared A2 Full Level leakage-aware split
+    (`prepare_split_with_provenance(..., full_level=True)`, persisting v2
+    `runs/<run_id>/split.json` with train/calibration/selection/test memberships per
+    trained run), builds per-model A2 T-015 preprocessing pipelines via
+    `build_preprocessor(model_type, config)`, enforces per-split data sufficiency in all
+    runtime paths, fits calibrators strictly on the calibration split, selects the winner
+    strictly on selection-set primary_metric, and evaluates the test set once for the
+    winning model only.
     """
     session_store = _resolve_store(params, store)
     session_id = str(params["session_id"])
@@ -885,6 +1077,14 @@ def train_models_job(
         if enforce_sufficiency_gate is not None
         else (thresholds is not None)
     )
+    resolved_max_dense_bytes = (
+        max_dense_bytes if max_dense_bytes is not None else params.get("max_dense_bytes")
+    )
+    resolved_max_output_features = (
+        max_output_features
+        if max_output_features is not None
+        else params.get("max_output_features")
+    )
 
     progress(0.05, "Loading session config and dataset")
     config = _load_session_config(session_store, session_id)
@@ -899,32 +1099,57 @@ def train_models_job(
     # The WARNINGs accepted when training was requested (FR-007, T-014).
     user_overrides = list(params.get("user_overrides", config.acknowledged_warnings))
 
-    progress(0.15, "Preparing shared split (train / calibration / selection / test)")
-    raw_prepared = split_builder(
-        df,
-        target_column=config.target_column,
-        positive_label=config.positive_label,
-        confirmed_features=list(config.confirmed_features),
-        seed=seed,
-        group_column=config.group_column,
-        time_column=config.time_column,
+    progress(0.15, "Preparing shared A2 full-level split (train / calibration / selection / test)")
+    persist_a2_split, a2_split_kwargs = _resolve_a2_split_builder(split_builder)
+    split_thresholds = (
+        resolved_thresholds
+        if should_enforce_gate
+        else resolved_thresholds.model_copy(
+            update={"min_split_class_count": 1, "min_split_groups": 1}
+        )
     )
-    valid_groups = (
-        df.iloc[raw_prepared.valid_indices][config.group_column].reset_index(drop=True)
-        if raw_prepared.X_cal is None and config.group_column is not None
-        else None
-    )
-    valid_times = (
-        df.iloc[raw_prepared.valid_indices][config.time_column].reset_index(drop=True)
-        if raw_prepared.X_cal is None and config.time_column is not None
-        else None
-    )
-    prepared = temporary_partition_validation_split(
-        raw_prepared,
-        seed=seed,
-        valid_groups=valid_groups,
-        valid_times=valid_times,
-    )
+    split_result: dict[str, Any] | None = None
+    if persist_a2_split:
+        prepared, split_result = prepare_split_with_provenance(
+            df,
+            target_column=config.target_column,
+            positive_label=config.positive_label,
+            confirmed_features=list(config.confirmed_features),
+            seed=seed,
+            group_column=config.group_column,
+            time_column=config.time_column,
+            full_level=True,
+            thresholds=split_thresholds,
+            **a2_split_kwargs,
+        )
+        _verify_split_matches_config(
+            split_result=split_result,
+            prepared=prepared,
+            config=config,
+            seed=seed,
+            expected_thresholds=split_thresholds,
+        )
+    else:
+        prepared = split_builder(
+            df,
+            target_column=config.target_column,
+            positive_label=config.positive_label,
+            confirmed_features=list(config.confirmed_features),
+            seed=seed,
+            group_column=config.group_column,
+            time_column=config.time_column,
+        )
+        if (
+            prepared.X_cal is None
+            or prepared.X_sel is None
+            or prepared.y_cal is None
+            or prepared.y_sel is None
+            or prepared.cal_indices is None
+            or prepared.sel_indices is None
+        ):
+            raise ValidationFailed(
+                "Training requires a 4-way split with disjoint calibration and selection sets."
+            )
     assert prepared.y_cal is not None and prepared.y_sel is not None
 
     sufficiency_warnings: list[str] = []
@@ -944,6 +1169,21 @@ def train_models_job(
     progress(0.25, "Evaluating random-ranking and prior-rate baselines on selection split")
     baselines = evaluate_baselines(prepared.y_train, prepared.y_sel, seed=seed, k=config.k)
 
+    def _make_preprocessor(model_type: ModelName) -> PreprocessorBundle:
+        if preprocessor_builder is not None:
+            return preprocessor_builder(
+                model_type, prepared.numeric_columns, prepared.categorical_columns
+            )
+        prep_config = build_preprocessing_config(
+            model_type,
+            prepared,
+            config=config,
+            user_overrides=user_overrides,
+            max_dense_bytes=resolved_max_dense_bytes,
+            max_output_features=resolved_max_output_features,
+        )
+        return build_preprocessor(model_type, prep_config)
+
     trained_runs: dict[str, TrainedRun] = {}
     run_ids: list[str] = []
     model_summaries: list[dict[str, Any]] = []
@@ -954,9 +1194,7 @@ def train_models_job(
         step_progress = 0.3 + 0.45 * (idx / total_models)
         if model_name in _MODEL_TRAINERS:
             progress(step_progress - 0.1, f"Training and calibrating {model_name}")
-            preprocessor = preprocessor_builder(
-                model_name, prepared.numeric_columns, prepared.categorical_columns
-            )
+            preprocessor = _make_preprocessor(model_name)
             trainer = _MODEL_TRAINERS[model_name]
             trained = trainer(
                 prepared,
@@ -984,9 +1222,7 @@ def train_models_job(
             )
         elif model_name == "tabpfn":
             progress(step_progress - 0.1, "Training and calibrating tabpfn")
-            preprocessor = preprocessor_builder(
-                model_name, prepared.numeric_columns, prepared.categorical_columns
-            )
+            preprocessor = _make_preprocessor(model_name)
             try:
                 trained = train_tabpfn_run(
                     prepared,
@@ -1059,12 +1295,14 @@ def train_models_job(
             calibrator=winner.calibrator,
         )
         test_evaluation_count = evaluator.touch_count
+        merged_warnings = list(winner.experiment_record.warnings)
+        _append_unique(merged_warnings, test_warnings)
         updated_record = winner.experiment_record.model_copy(
             update={
                 "selected_for_test": True,
                 "test_evaluation_count": test_evaluation_count,
                 "test_metrics": test_metrics,
-                "warnings": [*winner.experiment_record.warnings, *test_warnings],
+                "warnings": merged_warnings,
             }
         )
         trained_runs[selected_run_id] = TrainedRun(
@@ -1094,7 +1332,6 @@ def train_models_job(
             )
 
     split_artifact_refs: dict[str, str] = {}
-    persist_a2_split, a2_split_kwargs = _resolve_a2_split_builder(split_builder)
     created_publish_paths: list[Path] = []
     created_publish_dirs: list[Path] = []
     baselines_path = session_store.resolve_in_session(session_id, RUNS_DIRNAME, BASELINES_FILENAME)
@@ -1102,16 +1339,17 @@ def train_models_job(
     baselines_attempted = False
     try:
         if persist_a2_split and trained_runs:
+            assert split_result is not None
             split_artifact_refs = _persist_and_verify_a2_splits(
                 store=session_store,
                 session_id=session_id,
-                df=df,
                 config=config,
-                raw_prepared=raw_prepared,
+                prepared=prepared,
+                split_result=split_result,
                 trained_runs=trained_runs,
                 expected_dataset=fingerprint,
                 seed=seed,
-                extra_kwargs=a2_split_kwargs,
+                expected_thresholds=split_thresholds,
                 created_paths=created_publish_paths,
                 created_dirs=created_publish_dirs,
             )

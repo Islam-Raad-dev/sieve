@@ -54,6 +54,11 @@ class ExperimentRecord(BaseModel):
     )
     class_imbalance: ClassImbalanceRecord | None = None
     preprocessing_config: dict[str, Any]
+    preprocessing_version: str | None = None
+    preprocessing_metadata: dict[str, Any] | None = None
+    output_representation: Literal["dense_float64", "pandas_dataframe"] | None = None
+    categorical_indices: list[int] = Field(default_factory=list)
+    fit_mode: Literal["fit_preprocessors", "fit_with_cache"] | None = None
     model_name: str
     model_version: str
     score_type: Literal["relative", "calibrated"] = "relative"

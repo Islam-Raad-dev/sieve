@@ -423,8 +423,12 @@ def test_full_job_compares_lr_and_xgboost_and_evaluates_test_once(client, config
     assert lr_rec.split_strategy == xgb_rec.split_strategy
     assert lr_rec.split_class_balance == xgb_rec.split_class_balance
     assert lr_rec.dataset == xgb_rec.dataset
-    assert lr_rec.preprocessing_config["numeric_scaler"] == "standard"
-    assert xgb_rec.preprocessing_config["numeric_scaler"] == "none"
+    assert lr_rec.preprocessing_config["source"] == "a2_t015"
+    assert lr_rec.preprocessing_config["profile"] == "logistic_regression"
+    assert xgb_rec.preprocessing_config["source"] == "a2_t015"
+    assert xgb_rec.preprocessing_config["profile"] == "xgboost"
+    lr_dir = state.store.resolve_in_session(configured_session, RUNS_DIRNAME, lr_id)
+    assert joblib.load(lr_dir / PIPELINE_FILENAME).scaler_ is not None
 
     # Selection matches highest validation pr_auc (deterministic tie-break)
     expected_winner = select_best_model(
