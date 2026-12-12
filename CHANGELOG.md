@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
+- Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
+  validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts
+  use timestamps and proportions, keep ties together, and never search target labels.
+- Added: exact duplicate isolation across all four effective partitions, including
+  calibration vs selection, with actual encoded class/group counts and configurable
+  operational minimums from the existing thresholds. No global 1,000-row requirement.
+- Extended: internal schema v2 split artifacts with paired calibration/selection positions,
+  Full diagnostics and the operational threshold snapshot. Historical v2 recovery remains
+  supported; missing inner membership is never regenerated and old files are not rewritten.
+- Added: one-pass preparation/provenance for multiple A3 run IDs and exact four-partition
+  recovery. A3/A4 production wiring remains pending; Basic Level and T-015 are unchanged.
+- Fixed: failed split-artifact writes remove only empty directories created by that save,
+  preserving existing directories/files, concurrent valid artifacts and the original error.
+- Verified: frozen main-reference outer membership, exact 19/20 class and 4/5 group
+  boundaries, odd validation sizes, unequal groups and atomic-write failure recovery.
 ## 2026-12-12: A6 export and independent EDA integration work
 - Fixed: report export now uses saved `evaluation.json` model selection and selection basis, and does
   not infer a selected model when authoritative evaluation is missing.

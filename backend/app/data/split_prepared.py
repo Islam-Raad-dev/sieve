@@ -4,11 +4,15 @@
 ``prepare_run_split(df, config, store=store, session_id=..., run_id=..., seed=...)``
 to receive ``(PreparedSplit, session_relative_artifact_reference)``. The caller supplies
 the existing run ID; A2 never generates one. Both entry points reuse one implementation.
+``prepare_split_with_provenance`` exposes that same implementation for A3 to prepare
+once, train several models, and persist the unchanged result under each supplied run ID.
 
 Configuration may be the existing SessionConfigRequest/Response or a mapping of its
 fields, including optional group_column/time_column. Both selected is rejected by A2,
-not by a replacement configuration schema. Production A1/A3 wiring remains external.
-Preprocessing and business minimum thresholds are outside T-016.
+not by a replacement configuration schema. Production orchestration remains with A3.
+Use full_level=True to populate the existing calibration/selection contract and persist
+both memberships. Outer-only defaults remain for historical callers. Full Level uses the
+configured operational minimums; preprocessing and product readiness remain outside T-016.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from typing import Any
 
 import pandas as pd
 
+from app.config.thresholds import Thresholds
 from app.core.errors import ValidationFailed
 from app.core.session_store import SessionStore
 from app.data.split import DEFAULT_RATIOS, PARTITIONS, SplitRatios, split_dataset
@@ -36,9 +41,11 @@ def prepare_split(
     group_column: str | None = None,
     time_column: str | None = None,
     ratios: SplitRatios = DEFAULT_RATIOS,
+    full_level: bool = False,
+    thresholds: Thresholds | None = None,
 ) -> PreparedSplit:
     """Produce the existing A3 data shape while keeping original CSV row positions."""
-    prepared, _ = _prepare_split(
+    prepared, _ = prepare_split_with_provenance(
         df,
         target_column=target_column,
         positive_label=positive_label,
@@ -47,6 +54,8 @@ def prepare_split(
         group_column=group_column,
         time_column=time_column,
         ratios=ratios,
+        full_level=full_level,
+        thresholds=thresholds,
     )
     return prepared
 
@@ -60,6 +69,8 @@ def prepare_run_split(
     run_id: str,
     seed: int,
     ratios: SplitRatios = DEFAULT_RATIOS,
+    full_level: bool = False,
+    thresholds: Thresholds | None = None,
 ) -> tuple[PreparedSplit, str]:
     """Prepare once and persist that exact split under A3's provided run ID.
 
@@ -70,7 +81,9 @@ def prepare_run_split(
 
     Returns (prepared, reference), where reference is runs/<run_id>/split.json. The
     configuration's primary metric, K, and warning acknowledgements stay with A3. Existing
-    quality blockers must still be enforced by training orchestration, not by this helper.
+    quality blockers must still be enforced by training orchestration. full_level=True
+    fixes and validates all four partitions using the provided operational thresholds
+    (or existing configured defaults). Persistence includes both inner memberships.
     """
     if isinstance(config, SessionConfigRequest):
         fields = config.model_dump()
@@ -90,7 +103,7 @@ def prepare_run_split(
         if fields.get(name) is not None and not isinstance(fields[name], str):
             raise ValidationFailed(f"The {name} must be a dataset column name or null.")
 
-    prepared, result = _prepare_split(
+    prepared, result = prepare_split_with_provenance(
         df,
         target_column=fields["target_column"],
         positive_label=fields["positive_label"],
@@ -99,23 +112,33 @@ def prepare_run_split(
         group_column=fields.get("group_column"),
         time_column=fields.get("time_column"),
         ratios=ratios,
+        full_level=full_level,
+        thresholds=thresholds,
     )
     reference = save_split_artifact(store, session_id, run_id, result)
     return prepared, reference
 
 
-def _prepare_split(
+def prepare_split_with_provenance(
     df: pd.DataFrame,
     *,
     target_column: str,
     positive_label: str,
     confirmed_features: list[str],
     seed: int,
-    group_column: str | None,
-    time_column: str | None,
-    ratios: SplitRatios,
+    group_column: str | None = None,
+    time_column: str | None = None,
+    ratios: SplitRatios = DEFAULT_RATIOS,
+    full_level: bool = False,
+    thresholds: Thresholds | None = None,
 ) -> tuple[PreparedSplit, dict[str, Any]]:
-    """Apply one split and build A3's contract from those same positions and provenance."""
+    """Return (PreparedSplit, source-bound result) after exactly one split operation.
+
+    Set full_level=True for train/calibration/selection/test and retain this result for
+    save_split_artifact(store, session_id, run_id, result) after successful training. Each
+    model must train on the returned prepared data. Reuse the result for every A3-allocated
+    run ID; do not mutate its source, positions, or metadata, or regenerate it at save time.
+    """
     features = list(dict.fromkeys(confirmed_features))
     if not features:
         raise ValidationFailed("At least one feature must be confirmed before training.")
@@ -128,6 +151,9 @@ def _prepare_split(
         group_column=group_column,
         time_column=time_column,
         ratios=ratios,
+        full_level=full_level,
+        positive_label=positive_label,
+        thresholds=thresholds,
     )
     # Reset ONLY the target's labels so the existing encoder's valid_index means original
     # positions even when the caller uses non-default, duplicate, or string index labels.
@@ -135,7 +161,8 @@ def _prepare_split(
         df[target_column].reset_index(drop=True), positive_label
     )
     target_by_position = pd.Series(encoded, index=valid_positions)
-    targets = {name: target_by_position.loc[result[name]].to_numpy() for name in PARTITIONS}
+    names = (*PARTITIONS, "calibration", "selection") if full_level else PARTITIONS
+    targets = {name: target_by_position.loc[result[name]].to_numpy() for name in names}
     numeric = [
         column
         for column in features
@@ -143,6 +170,16 @@ def _prepare_split(
     ]
     categorical = [column for column in features if column not in numeric]
     warnings = [f"Dropped {dropped} row(s) with missing target values."] if dropped else []
+    inner = {}
+    if full_level:
+        inner = {
+            "X_cal": df.iloc[result["calibration"]][features].reset_index(drop=True),
+            "X_sel": df.iloc[result["selection"]][features].reset_index(drop=True),
+            "y_cal": targets["calibration"],
+            "y_sel": targets["selection"],
+            "cal_indices": result["calibration"],
+            "sel_indices": result["selection"],
+        }
     prepared = PreparedSplit(
         X_train=df.iloc[result["train"]][features].reset_index(drop=True),
         X_valid=df.iloc[result["valid"]][features].reset_index(drop=True),
@@ -172,5 +209,6 @@ def _prepare_split(
         classes=[0, 1],
         seed=seed,
         warnings=warnings,
+        **inner,
     )
     return prepared, result
