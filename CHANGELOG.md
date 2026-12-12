@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-12-12: Connect saved-cohort EDA core and add status-safe frontend states
+- Added: Azzahraa's cohort-bound EDA core is now the active T-017 implementation.
+- Added: successful training records `active_eda_cohort`; config changes invalidate it.
+- Added: `run_eda` adapter validates the active split and dataset, loads saved train rows,
+  calls the A2 core, and returns additive available/suppressed/unavailable status fields.
+- Updated: frontend EDA no longer renders suppressed/unavailable rates as zero.
+- Verified: 1219 backend tests passed, 17 skipped; 84 frontend tests passed; Ruff, lint,
+  formatting and production build passed.
+
+## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
+- Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
+  validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts
+  use timestamps and proportions, keep ties together, and never search target labels.
+- Added: exact duplicate isolation across all four effective partitions, including
+  calibration vs selection, with actual encoded class/group counts and configurable
+  operational minimums from the existing thresholds. No global 1,000-row requirement.
+- Extended: internal schema v2 split artifacts with paired calibration/selection positions,
+  Full diagnostics and the operational threshold snapshot. Historical v2 recovery remains
+  supported; missing inner membership is never regenerated and old files are not rewritten.
+- Added: one-pass preparation/provenance for multiple A3 run IDs and exact four-partition
+  recovery. A3/A4 production wiring remains pending; Basic Level and T-015 are unchanged.
+- Fixed: failed split-artifact writes remove only empty directories created by that save,
+  preserving existing directories/files, concurrent valid artifacts and the original error.
+- Verified: frozen main-reference outer membership, exact 19/20 class and 4/5 group
+  boundaries, odd validation sizes, unequal groups and atomic-write failure recovery.
+## 2026-12-12: A6 export and independent EDA integration work
+- Fixed: report export now uses saved `evaluation.json` model selection and selection basis, and does
+  not infer a selected model when authoritative evaluation is missing.
+- Added: Random Forest to the frontend mock model contract.
+- Added: independent aggregate EDA calculations, Plotly chart specifications, explicit cohort/provenance
+  fields, PII exclusion, and missing-value/small-group handling hooks. API wiring remains blocked on
+  the team-approved split/cohort and config-hash contracts.
+
+## 2026-12-12: Serialize heavy backend operations (T-048)
+- Added: heavy job kinds share a process-wide lock; training is registered as heavy, and direct
+  expensive operations can use `JobManager.heavy_operation()` to share the same lock.
+- Documented: heavy-operation serialization and the requirement for future SHAP/scoring callers
+  to use the shared guard.
+- Verified: backend `pytest` 751 passed, 15 skipped; `ruff check .` and changed-file format check passed.
+
+## 2026-12-11: Team decisions on A3 tasks and thresholds
+- Docs: BRD §8 lists the four A3 training thresholds (`calibration_isotonic_min_rows`,
+  `min_split_class_count`, `min_split_groups`, `min_calibration_rows_warning`).
+- Docs: BRD FR-012 is now MUST: TabPFN is a core model, still skipped with a reason when it is
+  unavailable or over its limits. T-024 is MUST. AGENTS.md no longer calls it optional,
+  lists Random Forest, and says the chat LLM runs in the cloud on Groq.
+- Docs: T-021 is COMPLETED; T-037 and T-038 are deferred until
+  after the 17 Dec submission.
+
+## 2026-12-11: Widen TabPFN AppError re-raise and refresh A3/project status docs (T-019, T-020, T-024, T-046)
+- Fixed: widened `train_tabpfn_run` exception re-raise in `backend/app/ml/train.py` from `ValidationFailed` to `AppError` so `SessionCorrupted` and `SessionExpired` propagate instead of being swallowed as `TabPFNSkippedError`; added unit test coverage in `backend/tests/test_ml_tabpfn.py`.
+- Updated: refreshed stale status summary and A3 task rows in `TASKS.md` (recording PR #27, exact remaining PR #25/PR #26/joint A3-A4 compatibility checks, accurate `kareem.dev` A4 status and Legacy LR Replay retention of `temporary_prepare_split`, and `proposed: defer, pending team confirmation` notes on T-037/T-038) and refreshed the top `Current status` and `Last session` blocks in `docs/PROJECT_CONTEXT.md`.
+- Verified: backend `pytest` 749 passed, 12 skipped (`tests/test_ml_tabpfn.py` 14 passed); `ruff check . ../scripts` and `ruff format --check` clean; `scripts/export_openapi.py` zero diff (14 paths); frontend `npm run lint`, `npm test` (11 files, 82 passed), and `npm run build` passed.
+
 ## 2026-12-11 — A4 synchronization (T-025 through T-028)
 
 - Integrated the merged export findings, training publication rollback, and Groq agent changes.

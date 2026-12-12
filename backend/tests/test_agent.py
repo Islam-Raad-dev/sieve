@@ -219,11 +219,11 @@ def test_ui_only_tools_stay_blocked_on_both_paths(
     assert all(r["error"]["code"] == "TOOL_NOT_ALLOWED" for r in explained_results(llm))
 
 
-def test_stub_tool_reports_not_implemented(registry, ctx, session_id):
+def test_run_eda_requires_active_training_cohort(registry, ctx, session_id):
     llm = FakeLLM(choose(("run_eda", {})), say("EDA is not available yet."))
     run(registry, ctx, session_id, llm)
     [result] = explained_results(llm)
-    assert result["error"]["code"] == "NOT_IMPLEMENTED"
+    assert result["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_at_most_max_tool_calls_run(registry, ctx, session_id):

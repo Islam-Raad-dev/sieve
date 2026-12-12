@@ -1,6 +1,4 @@
-"""Tool definitions. Implemented tools are registered first; the rest are stubs registered
-with the backlog task that will implement them.
-"""
+"""Built-in tool definitions for the UI and agent."""
 
 from __future__ import annotations
 
@@ -15,6 +13,7 @@ from app.core.errors import QualityBlocked, ValidationFailed, WarningsNotAcknowl
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data import finding_codes as codes
+from app.data.eda import run_eda
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
@@ -194,7 +193,12 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
     )
     metadata = ctx.store.load(inp.session_id)
     ctx.store.save_metadata(
-        metadata.model_copy(update={"config": response.model_dump(mode="json")})
+        metadata.model_copy(
+            update={
+                "config": response.model_dump(mode="json"),
+                "active_eda_cohort": None,
+            }
+        )
     )
     return response
 
@@ -336,9 +340,8 @@ def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation
     return explain_local(ctx.store, inp.session_id, inp.row_index)
 
 
-# --- stubs ---------------------------------------------------------------------------
-def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
-    raise NotImplementedError
+def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:
+    return run_eda(ctx.store, inp.session_id)
 
 
 def build_registry() -> ToolRegistry:
@@ -439,16 +442,14 @@ def build_registry() -> ToolRegistry:
             llm_allowed=True,
         )
     )
-    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
+    reg.register(
+        ToolSpec(
             "run_eda",
             "Conversion rate, distributions, and charts.",
             SessionInput,
             EdaReport,
-            "T-017",
-            True,
-        ),
-    ]
-    for name, desc, inp, out, task, llm_ok in stubs:
-        reg.register(ToolSpec(name, desc, inp, out, _not_implemented, task, llm_ok))
+            _run_eda,
+            llm_allowed=True,
+        )
+    )
     return reg

@@ -15,23 +15,41 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.core.errors import SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore, atomic_write_json
-from app.data.split import PARTITIONS, SplitRatios, duplicate_overlap_counts, fingerprint_dataframe
+from app.data.split import (
+    EFFECTIVE_PARTITIONS,
+    PARTITIONS,
+    SplitRatios,
+    _full_partition_metadata,
+    duplicate_overlap_counts,
+    fingerprint_dataframe,
+)
 from app.data.upload import parse_csv
 from app.ml.storage import RUNS_DIRNAME, validate_run_id
 from app.schemas.experiment import DatasetFingerprint
 
 SPLIT_FILENAME = "split.json"
+FULL_ARTIFACT_FIELDS = (
+    "calibration",
+    "selection",
+    "positive_label",
+    "full_level_thresholds",
+    "effective_partition_sizes",
+    "effective_class_balance",
+    "effective_group_counts",
+    "effective_duplicate_overlap_counts",
+)
 
 
 class SplitArtifact(BaseModel):
     """V2 binds source-frame provenance; v1 remains inspectable but cannot recover rows.
 
     Both versions retain the raw CSV fingerprint. Source-frame hashing uses the canonical
-    sieve-frame-v1 format in app.data.split. Raw class labels remain unencoded for A3.
+    sieve-frame-v1 format in app.data.split. Outer counts retain raw labels. Optional Full
+    counts encode the configured positive class as 1 and the other class as 0 for A3.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -55,6 +73,35 @@ class SplitArtifact(BaseModel):
     partition_sizes: dict[str, int]
     split_class_balance: dict[str, dict[str, int]]
     duplicate_overlap_counts: dict[str, int]
+    # Additive v2 extension. Historical v2 files omit all of these fields.
+    calibration: list[int] | None = None
+    selection: list[int] | None = None
+    positive_label: str | None = Field(default=None, min_length=1)
+    full_level_thresholds: dict[str, int] | None = None
+    effective_partition_sizes: dict[str, int] | None = None
+    effective_class_balance: dict[str, dict[str, int]] | None = None
+    effective_group_counts: dict[str, int] | None = None
+    effective_duplicate_overlap_counts: dict[str, int] | None = None
+
+    @model_validator(mode="after")
+    def validate_full_fields(self) -> SplitArtifact:
+        if (self.calibration is None) != (self.selection is None):
+            raise ValueError("Calibration and selection membership must be present together.")
+        if self.calibration is None:
+            if any(getattr(self, name) is not None for name in FULL_ARTIFACT_FIELDS[2:]):
+                raise ValueError("Full Level metadata requires both inner memberships.")
+        elif self.schema_version != 2 or any(
+            getattr(self, name) is None
+            for name in (
+                "positive_label",
+                "full_level_thresholds",
+                "effective_partition_sizes",
+                "effective_class_balance",
+                "effective_duplicate_overlap_counts",
+            )
+        ):
+            raise ValueError("Full Level artifacts require schema v2 and complete metadata.")
+        return self
 
 
 def _fingerprint(data: bytes, frame: pd.DataFrame) -> DatasetFingerprint:
@@ -150,6 +197,13 @@ def _validate_against_dataset(artifact: SplitArtifact, data: bytes) -> pd.DataFr
             or values[1].max() >= values[2].min()
         ):
             raise SessionCorrupted("The saved split does not preserve chronological ordering.")
+    if artifact.calibration is not None:
+        try:
+            expected = _full_partition_metadata(frame, artifact.model_dump())
+        except (ValidationFailed, KeyError, TypeError, ValueError) as exc:
+            raise SessionCorrupted("The saved Full Level split is invalid.") from exc
+        if any(getattr(artifact, name) != value for name, value in expected.items()):
+            raise SessionCorrupted("The saved Full Level split diagnostics are invalid.")
     # Stored positions are authoritative: never re-run a library's random splitter on load.
     return frame
 
@@ -163,6 +217,8 @@ def save_split_artifact(
     creation. Verify it against the parsed session CSV before saving anything. New saves
     require v2 provenance; legacy results are never backfilled with a save-time fingerprint.
     An identical existing artifact may be reused; a different artifact is never overwritten.
+    Failed writes remove only empty directories created by this call. Existing directories
+    and artifacts are preserved, and cleanup never replaces the original write exception.
     """
     path = _path(store, session_id, run_id)
     data = store.dataset_path(session_id).read_bytes()
@@ -183,7 +239,33 @@ def save_split_artifact(
         if load_split_artifact(store, session_id, run_id) != artifact:
             raise ValidationFailed("A different split artifact already exists for this run.")
     else:
-        atomic_write_json(path, artifact.model_dump(mode="json"))
+        payload = artifact.model_dump(mode="json")
+        if artifact.calibration is None:
+            # Preserve the historical outer-only JSON shape, including required null
+            # group/time fields. Do not write unused additive fields into legacy-shaped files.
+            for name in FULL_ARTIFACT_FIELDS:
+                payload.pop(name)
+        created_directories: list[Path] = []
+        try:
+            # Claim creation explicitly rather than inferring ownership from exists().
+            # In particular, an already existing empty run directory is not ours to remove.
+            for directory in (path.parent.parent, path.parent):
+                try:
+                    directory.mkdir()
+                except FileExistsError:
+                    if not directory.is_dir():
+                        raise
+                else:
+                    created_directories.append(directory)
+            atomic_write_json(path, payload)
+        except BaseException:
+            for directory in reversed(created_directories):
+                try:
+                    # Non-recursive: preserve any artifact another writer has published.
+                    directory.rmdir()
+                except OSError:
+                    pass
+            raise
     return f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
 
 
@@ -211,3 +293,53 @@ def load_validation_rows(store: SessionStore, session_id: str, run_id: str) -> p
     # Validate and select from the same bytes to avoid a change between check and selection.
     frame = _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
     return frame.iloc[artifact.valid].copy()
+
+
+def load_train_rows(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+    *,
+    source_frame: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Recover the exact saved train rows without rerunning or regenerating a split."""
+    artifact = load_split_artifact(store, session_id, run_id)
+    if artifact.schema_version != 2 or artifact.source_dataframe_sha256 is None:
+        raise ValidationFailed(
+            "This legacy split artifact has no verified source dataframe provenance. "
+            "Train rows cannot be recovered safely."
+        )
+    frame = (
+        source_frame.copy(deep=True)
+        if source_frame is not None
+        else _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    )
+    if source_frame is not None:
+        if frame.shape != (artifact.dataset.rows, artifact.dataset.columns):
+            raise SessionCorrupted("The saved split dataset dimensions are invalid.")
+        if fingerprint_dataframe(frame) != artifact.source_dataframe_sha256:
+            raise ValidationFailed(
+                "The source dataframe fingerprint does not match the saved split artifact."
+            )
+    data = store.dataset_path(session_id).read_bytes()
+    if hashlib.sha256(data).hexdigest() != artifact.dataset.sha256:
+        raise ValidationFailed("The dataset fingerprint does not match the saved split artifact.")
+    return frame.iloc[artifact.train].copy()
+
+
+def load_effective_rows(
+    store: SessionStore, session_id: str, run_id: str
+) -> dict[str, pd.DataFrame]:
+    """Recover saved train/calibration/selection/test rows without running any splitter.
+
+    Historical outer-only artifacts remain usable for SHAP via load_validation_rows.
+    Their absent inner memberships cannot safely be inferred; Full recovery fails closed.
+    """
+    artifact = load_split_artifact(store, session_id, run_id)
+    if artifact.schema_version != 2 or artifact.calibration is None:
+        raise ValidationFailed(
+            "This historical split has no saved calibration/selection membership. "
+            "Create a new Full Level run; saved inner membership is never regenerated."
+        )
+    frame = _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    return {name: frame.iloc[getattr(artifact, name)].copy() for name in EFFECTIVE_PARTITIONS}

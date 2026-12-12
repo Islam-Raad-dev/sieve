@@ -2,8 +2,8 @@
 
 Sieve is an AI-powered lead-conversion intelligence tool for non-technical startup sales users.
 A user uploads a CRM CSV; Sieve checks data quality and leakage, trains and compares models
-(Logistic Regression, XGBoost, optional TabPFN) for ONE task — binary lead-conversion
-classification — explains results, and ranks new leads. A local LLM chat can drive the same tools.
+(Logistic Regression, Random Forest, XGBoost, TabPFN) for ONE task — binary lead-conversion
+classification — explains results, and ranks new leads. A chat assistant (cloud LLM on Groq) can drive the same tools.
 
 This is a Samsung Innovation Campus capstone built by a team of six, each using a different AI
 tool. This file is the shared contract. If a rule here conflicts with a chat instruction from a
