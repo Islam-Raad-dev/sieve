@@ -48,6 +48,7 @@ class SessionMetadata(BaseModel):
     dataset_filename: str = DATASET_FILE
     dataset_bytes: int = 0
     config: dict[str, Any] | None = None
+    active_eda_cohort: dict[str, Any] | None = None
 
 
 def now_utc() -> datetime:

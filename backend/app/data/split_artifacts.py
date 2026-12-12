@@ -295,6 +295,38 @@ def load_validation_rows(store: SessionStore, session_id: str, run_id: str) -> p
     return frame.iloc[artifact.valid].copy()
 
 
+def load_train_rows(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+    *,
+    source_frame: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Recover the exact saved train rows without rerunning or regenerating a split."""
+    artifact = load_split_artifact(store, session_id, run_id)
+    if artifact.schema_version != 2 or artifact.source_dataframe_sha256 is None:
+        raise ValidationFailed(
+            "This legacy split artifact has no verified source dataframe provenance. "
+            "Train rows cannot be recovered safely."
+        )
+    frame = (
+        source_frame.copy(deep=True)
+        if source_frame is not None
+        else _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    )
+    if source_frame is not None:
+        if frame.shape != (artifact.dataset.rows, artifact.dataset.columns):
+            raise SessionCorrupted("The saved split dataset dimensions are invalid.")
+        if fingerprint_dataframe(frame) != artifact.source_dataframe_sha256:
+            raise ValidationFailed(
+                "The source dataframe fingerprint does not match the saved split artifact."
+            )
+    data = store.dataset_path(session_id).read_bytes()
+    if hashlib.sha256(data).hexdigest() != artifact.dataset.sha256:
+        raise ValidationFailed("The dataset fingerprint does not match the saved split artifact.")
+    return frame.iloc[artifact.train].copy()
+
+
 def load_effective_rows(
     store: SessionStore, session_id: str, run_id: str
 ) -> dict[str, pd.DataFrame]:

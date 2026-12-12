@@ -27,6 +27,17 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
 
 ## Last session
 - **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Adopted Azzahraa's T-017 EDA core, added an A6 adapter for the active saved training
+  cohort, persisted and invalidated active-cohort metadata, wired `run_eda` through registry/API,
+  added additive EDA status/provenance fields, and prevented null rates from rendering as 0%.
+- **Tests:** Backend `1219 passed, 17 skipped`; frontend `84 passed`; Ruff, ESLint/Prettier and
+  production build passed.
+- **Files changed:** EDA core/adaptor/schema/tool/API documentation and tests, session metadata,
+  training active-cohort publication, frontend EDA display, OpenAPI and task docs.
+- **Next step:** Coordinate the approved disclosure policy and shared config hash/cohort contract,
+  then add chart release and repeated-query safeguards. PR #29 may be closed if this integration
+  supersedes its core-only scope; no PR was merged by this session.
+- **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
 - **Done:** Added T-048 heavy-operation serialization: training jobs acquire a shared process lock;
   direct expensive work can use `JobManager.heavy_operation()`. Updated A6/shared task statuses
   and refreshed the stale PR list after PR #28 merged.
@@ -40,7 +51,9 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
   after T-028, then complete report/slides/rehearsal when verified evidence and team availability arrive.
 - **Additional 2026-12-12 work:** Inspection and implementation completed locally for export authority,
   mock Random Forest parity, independent T-017 aggregate EDA components, and duplicate heavy-job
-  rejection. PR #25 was not changed. The effective config/config hash and full EDA API wiring remain
+  rejection. Azzahraa's PR #29 EDA core (`eda_types.py`, `eda_core.py`, `eda_charts.py`) is now the
+  authoritative independent implementation; the earlier local `eda.py` duplicate was removed.
+  PR #25 was not changed. The effective config/config hash and full EDA API wiring remain
   awaiting the team decisions documented in this task handoff.
 - **Open issues:** PRs #25, #26 and #29 remain open. T-036/T-039/T-042 depend on T-028; T-042 needs
   participants. T-043–T-045 need verified evidence and team inputs.
