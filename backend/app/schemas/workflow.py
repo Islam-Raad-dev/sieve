@@ -277,16 +277,6 @@ class ScoringResult(BaseModel):
 
 
 # --- export (T-034) ------------------------------------------------------------------
-class ScoringSummary(BaseModel):
-    model_name: ModelName
-    model_version: str
-    score_kind: Literal["calibrated_probability", "relative_score"]
-    scored_count: int = Field(ge=0)
-    warning_count: int = Field(default=0, ge=0)
-    top_score: float | None = None
-    scored_at: datetime
-
-
 class ExportReport(BaseModel):
     session_id: str
     generated_at: datetime
@@ -295,8 +285,6 @@ class ExportReport(BaseModel):
     quality_findings: list[Finding]
     user_overrides: list[str]
     model_comparison: ModelComparison | None = None
-    global_explanation: GlobalExplanation | None = None
-    scoring_summary: ScoringSummary | None = None
     limitations: list[str]
 
 

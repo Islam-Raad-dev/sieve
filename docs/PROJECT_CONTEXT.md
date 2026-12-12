@@ -2,27 +2,48 @@
 
 ## Current status
 
-As of 2026-12-12 (`islam.dev` synced with `origin/main` through PR #25, PR #26, PR #27, PR #28, PR #31, PR #32),
-the entire Sieve MVP software workflow is integrated end-to-end with **zero 501 endpoints** and all 11
-allowlisted tools implemented: upload + offline 1,200-lead demo session (`T-006`/`T-008`/`T-039`),
-saved setup (`T-011`), quality/leakage/PII checks + warning overrides (`T-012`/`T-013`/`T-014`),
-A2 `T-015` model-specific preprocessing and PR #25 Full Level 60/10/10/20 splitting (`T-015`/`T-016`),
-aggregate training-cohort EDA API & UI (`T-017`/`T-018`), four-model training/calibration/comparison/bootstrap CIs/sufficiency gate (`T-019`..`T-024`, `T-037`, `T-046`, `T-047`), multi-model A4 SHAP explainability + calibrated/relative scoring + Explain/Score pages (`T-025`..`T-028`), tool registry + Groq LangGraph chat agent + progressive SSE chat streaming (`T-029`..`T-032`), dashboard + export with comparison/SHAP/scoring + session expiry + WBS export + T-048 heavy-operation guard (`T-033`..`T-035`, `T-040`, `T-048`), and dataset license verification (`T-041`).
-Production `backend/app/ml/train.py` uses zero temporary adapters (KI-6 resolved); legacy compatibility
-helpers for historical LR Replay remain isolated in `backend/app/ml/legacy_compat.py` (re-exported in
-`app.ml.contracts`). Open draft PR #29 (`azzahraa.dev`, cohort-bound `eda_core.py`) was not duplicated.
-Remaining non-code / team items: Playwright browser run (`T-036`, spec committed, `@playwright/test` not installed locally), deferred MLflow (`T-038`), real-participant usability check (`T-042`), final capstone report `.docx` (`T-043`), slides (`T-044`), rehearsal (`T-045`), and teammate reviews on `T-002`/`T-007`/`T-013`/`T-031`.
-See `TEAM_FINAL_STATUS.md` and `docs/DEMO_GUIDE.md`.
+As of 2026-12-12 (`main` through PR #28), upload, saved setup,
+quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
+four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
+and publish-phase rollback hardening (PR #23, PR #27), calibration reporting, dashboard, export
+with shared quality findings (PR #24), and the Groq-backed LangGraph chat agent (T-031, PR #22)
+are merged on `main`; PR #28 adds the data-driven project map and its refresh tooling. T-040's
+generic Excel export of `TASKS.md` is complete on `kefah.dev`, with template-specific formatting
+explicitly skipped; its focused tests passed.
+Production training still uses temporary adapters in `backend/app/ml/contracts.py`
+for preprocessing (`T-015`, open in PR #26) and the 50/50 calibration/selection validation partition
+(`T-016 full_level`, open in PR #25) while A2 integration completes (KI-6); `temporary_prepare_split`
+is retained only for Legacy LR Replay of older runs (removal to be coordinated with A4 later).
+Explain page, Global/Local SHAP, and Score page (`T-025`/`T-027`) are implemented and tested on
+`kareem.dev` (with `load_validation_rows` already integrated in `explain/history.py` for persisted
+split artifacts) but not yet merged to `main`, which is the only reason `main` still returns 501
+for those endpoints. EDA core is open in PR #29; EDA API/UI wiring and SSE chat streaming (`T-032`)
+remain pending. On `kefah.dev`, T-048 adds a process-wide heavy-operation lock for registered jobs
+and direct callers; training is guarded, while future SHAP/scoring integrations must use the same
+context manager.
+T-036/T-039/T-042 are blocked on the Score page (T-028), and T-042 also needs actual participants.
+Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified evidence and team inputs.
+Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
-- **Date / author:** 2026-12-12, Islam (area A3 + full integration takeover across A2/A4/A5/A6, branch `islam.dev`).
-- **Done:** Synced `islam.dev` with `origin/main` (`ba47f34`, containing merged PR #25 and PR #26); wired A2 T-015 preprocessing (`build_preprocessor`, `describe_fitted_preprocessor`, unseen-category warnings, resource-budget errors) and PR #25 Full Level 60/10/10/20 split (`full_level=True`) into production `train.py` for all 4 core models with `fit_mode` metadata and `legacy_compat.py`; implemented deterministic 95% bootstrap CIs (`T-037`); extended A4 scoring/calibration/SHAP across all 4 models with `load_validation_rows`, T-048 `heavy_operation()`, API wiring, and `ExplainPage`/`ScorePage`; wired `_run_eda` (all 11 tools real, zero 501), `EdaPage`, SSE chat streaming (`T-032`), Export SHAP/scoring summaries (`T-034`), offline 1,200-lead demo session (`T-039`, `docs/DEMO_GUIDE.md`), Playwright spec (`T-036`), BRD §13 license verification (`T-041`), and `TEAM_FINAL_STATUS.md`; re-ran C1 demo (3 seeds) & C2 UCI Bank Marketing (5 seeds) benchmarks post-A2 and refreshed `A3_EVIDENCE/`.
-- **Tests:** Full backend `pytest`: **1,142 passed, 12 skipped, 0 failed** (A3 `tests/test_ml_*.py` **168 passed**, 4-model A2→A3→A4 E2E incl. real TabPFN v2 CPU **5 passed**, `tests/test_split.py` **79 passed**); `ruff check . ../scripts` & `ruff format --check` clean; `scripts/export_openapi.py` (`15 paths`) zero diff; frontend `npm run lint` clean, `npm test` **14 files / 92 passed**, `npm run build` passed.
-- **Files changed:** A3 training/evaluation/legacy_compat/schemas, A4 loader/scoring/SHAP/ExplainPage/ScorePage, A5 builtin/llm_input/graph/chat/ChatPanel, A2 EDA wiring/EdaPage/test_split, A6 export/sessions/UploadPage/DashboardPage/Playwright spec/`demo/demo_leads_1200.csv`/`scripts/make_demo_leads.py`, `docs/openapi.json`, `docs/BRD.md`, `docs/DEMO_GUIDE.md`, `TASKS.md`, `CHANGELOG.md`, `docs/PROJECT_CONTEXT.md`, `TEAM_FINAL_STATUS.md`. Zero new runtime dependencies added.
-- **Next step:** Teammate review (Kareem on A4 contract/scoring/SHAP/UI, Azzahraa on A2 split/preprocessing/EDA wiring & `test_split.py`) and merge of the `islam.dev` PR into `main`, followed by `T-043`/`T-044`/`T-045` report/slides/rehearsal.
-- **Open issues:** Playwright browser execution (`T-036`) is `UNVERIFIED` (`@playwright/test` not installed locally); LeadForge local download remains unavailable (`data/leadforge` absent); `T-042` needs actual non-technical participants; open draft PR #29 (`azzahraa.dev`) needs team disposition; `T-002`/`T-007`/`T-013`/`T-031` await teammate sign-off.
-
-### Previous session (A6, 2026-12-12; preserved)
+- **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Added T-048 heavy-operation serialization: training jobs acquire a shared process lock;
+  direct expensive work can use `JobManager.heavy_operation()`. Updated A6/shared task statuses
+  and refreshed the stale PR list after PR #28 merged.
+- **Tests:** `backend\.venv\Scripts\python.exe -m pytest -q --basetemp=test-temp\full-a6-2026-12-12`
+  → **751 passed, 15 skipped, 2 warnings**. `backend\.venv\Scripts\ruff.exe check .` passed;
+  changed-file `ruff format --check` passed.
+- **Files changed:** `backend/app/core/jobs.py`, `backend/app/ml/train.py`,
+  `backend/tests/test_jobs.py`, `docs/ARCHITECTURE.md`, `TASKS.md`, `docs/PROJECT_CONTEXT.md`,
+  and `CHANGELOG.md`. No dependencies or API schemas changed.
+- **Next step:** Have A4 wrap SHAP/scoring work in the shared guard; unblock A6 E2E/demo/usability
+  after T-028, then complete report/slides/rehearsal when verified evidence and team availability arrive.
+- **Additional 2026-12-12 work:** Inspection and implementation completed locally for export authority,
+  mock Random Forest parity, independent T-017 aggregate EDA components, and duplicate heavy-job
+  rejection. PR #25 was not changed. The effective config/config hash and full EDA API wiring remain
+  awaiting the team decisions documented in this task handoff.
+- **Open issues:** PRs #25, #26 and #29 remain open. T-036/T-039/T-042 depend on T-028; T-042 needs
+  participants. T-043–T-045 need verified evidence and team inputs.
 
 ### Previous session (A3, 2026-12-11; preserved)
 - **Date / author:** 2026-12-11, Islam (area A3, branch `islam.dev`).
@@ -59,9 +80,8 @@ See `TEAM_FINAL_STATUS.md` and `docs/DEMO_GUIDE.md`.
 
 ## Repo map
 ```
-AGENTS.md  CLAUDE.md  README.md  THIRD_PARTY_NOTICES.md  TASKS.md  CHANGELOG.md  TEAM_FINAL_STATUS.md  .gitignore  .env.example
-demo/       demo_leads_1200.csv (1,200-row offline synthetic demo dataset, T-039)
-docs/       BRD.md  ARCHITECTURE.md  PROJECT_CONTEXT.md  DEMO_GUIDE.md  detection_evaluation.md (generated)  openapi.json (generated, 15 paths)
+AGENTS.md  CLAUDE.md  README.md  THIRD_PARTY_NOTICES.md  TASKS.md  CHANGELOG.md  .gitignore  .env.example
+docs/       BRD.md  ARCHITECTURE.md  PROJECT_CONTEXT.md  detection_evaluation.md (generated)  openapi.json (generated, 14 paths)
 report/     capstone final report (.docx, T-043)
 backend/    pyproject.toml (pytest + ruff config)  requirements{,-dev,-agent,-optional}.txt
   app/      main.py  config/  core/  api/v1/  schemas/  tools/  data/  ml/  explain/  scoring/  agent/

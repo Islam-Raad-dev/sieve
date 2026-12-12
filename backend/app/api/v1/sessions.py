@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import ValidationError
 
-from app.core.errors import SessionCorrupted, ValidationFailed
+from app.core.errors import SessionCorrupted
 from app.core.logging import get_logger
 from app.core.state import AppState, get_state
 from app.data.upload import parse_csv, validate_columns, validate_filename, validate_size
@@ -19,23 +18,6 @@ from app.schemas.workflow import SessionConfigResponse
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = get_logger("api.sessions")
 CHUNK = 1024 * 1024
-DEMO_DATASET_PATH = Path(__file__).resolve().parents[4] / "demo" / "demo_leads_1200.csv"
-DEMO_DEFAULT_CONFIG = {
-    "target_column": "converted",
-    "positive_label": "1",
-    "prediction_moment": "before contacting the client",
-    "confirmed_features": [
-        "industry",
-        "company_size",
-        "lead_source",
-        "country",
-        "pages_visited",
-        "emails_opened",
-        "days_since_first_touch",
-    ],
-    "primary_metric": "pr_auc",
-    "k": 30,
-}
 
 
 def storage_note(state: AppState) -> str:
@@ -97,30 +79,6 @@ async def create_session(
     validate_columns(parse_csv(data))  # reject empty/malformed files before anything is stored
     meta = state.store.create(data)
     log.info("Created session %s (%d bytes)", meta.session_id, len(data))
-    return _session_response(state, meta.session_id)
-
-
-@router.post(
-    "/demo",
-    status_code=status.HTTP_201_CREATED,
-    response_model=SessionResponse,
-    responses=ERROR_RESPONSES,
-    summary="Create a pre-configured offline demo session (T-039)",
-)
-def create_demo_session(state: Annotated[AppState, Depends(get_state)]) -> SessionResponse:
-    if not DEMO_DATASET_PATH.is_file():
-        raise ValidationFailed(
-            "Offline demo dataset is not available. Run python scripts/make_demo_leads.py."
-        )
-    data = DEMO_DATASET_PATH.read_bytes()
-    validate_columns(parse_csv(data))
-    meta = state.store.create(data)
-    state.registry.dispatch(
-        "set_session_config",
-        {"session_id": meta.session_id, "config": DEMO_DEFAULT_CONFIG},
-        state.tool_context,
-    )
-    log.info("Created offline demo session %s (%d bytes)", meta.session_id, len(data))
     return _session_response(state, meta.session_id)
 
 

@@ -138,87 +138,6 @@
         }
       }
     },
-    "/api/v1/sessions/demo": {
-      "post": {
-        "tags": [
-          "sessions"
-        ],
-        "summary": "Create a pre-configured offline demo session (T-039)",
-        "operationId": "create_demo_session_api_v1_sessions_demo_post",
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Session data damaged",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Session expired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Not implemented yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/sessions/{session_id}": {
       "get": {
         "tags": [
@@ -1400,7 +1319,7 @@
         },
         "responses": {
           "200": {
-            "description": "SSE stream with `status`, `delta`, `message`, and `done` events.",
+            "description": "SSE stream with `status`, `message`, and `done` events.",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -2100,26 +2019,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ModelComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "global_explanation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GlobalExplanation"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "scoring_summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScoringSummary"
               },
               {
                 "type": "null"
@@ -2992,68 +2891,6 @@
           "leads"
         ],
         "title": "ScoringResult"
-      },
-      "ScoringSummary": {
-        "properties": {
-          "model_name": {
-            "type": "string",
-            "enum": [
-              "logistic_regression",
-              "random_forest",
-              "xgboost",
-              "tabpfn"
-            ],
-            "title": "Model Name"
-          },
-          "model_version": {
-            "type": "string",
-            "title": "Model Version"
-          },
-          "score_kind": {
-            "type": "string",
-            "enum": [
-              "calibrated_probability",
-              "relative_score"
-            ],
-            "title": "Score Kind"
-          },
-          "scored_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Scored Count"
-          },
-          "warning_count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Warning Count",
-            "default": 0
-          },
-          "top_score": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Top Score"
-          },
-          "scored_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Scored At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "model_name",
-          "model_version",
-          "score_kind",
-          "scored_count",
-          "scored_at"
-        ],
-        "title": "ScoringSummary"
       },
       "SessionConfigRequest": {
         "properties": {

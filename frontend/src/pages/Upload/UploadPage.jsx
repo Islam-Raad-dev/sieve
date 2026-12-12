@@ -56,22 +56,6 @@ export default function UploadPage() {
     }
   }
 
-  async function loadDemo() {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await api.createDemoSession();
-      setCreated(result);
-      setSessionId(result.session_id);
-      setNotice('Loaded the offline 1,200-lead demo dataset with recommended setup.');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function remove() {
     if (!sessionId || !window.confirm(DELETE_CONFIRMATION)) return;
     setBusy(true);
@@ -113,9 +97,6 @@ export default function UploadPage() {
         />
         <button type="submit" disabled={!file || busy}>
           {busy ? 'Uploading…' : 'Upload'}
-        </button>
-        <button type="button" onClick={loadDemo} disabled={busy}>
-          Load offline demo dataset (1,200 leads)
         </button>
       </form>
 

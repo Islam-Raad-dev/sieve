@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.config.thresholds import get_thresholds
 from app.main import create_app
 
-UNTRAINED_CALLS = [
+STUB_CALLS = [
     ("get", "/eda", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
@@ -169,10 +169,9 @@ def test_export_report_contains_local_summary_without_raw_data(client, session_i
     report = res.json()
     assert report["session_id"] == session_id
     assert report["dataset"] == {"rows": 300, "columns": 11}
-    assert (
-        report["quality_findings"]
-        == client.get(f"/api/v1/sessions/{session_id}/quality").json()["findings"]
-    )
+    assert report["quality_findings"] == client.get(
+        f"/api/v1/sessions/{session_id}/quality"
+    ).json()["findings"]
     assert isinstance(report["user_overrides"], list)
     assert report["model_comparison"] is None
     assert report["limitations"]
@@ -261,30 +260,10 @@ def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
     assert report["thresholds"]["leakage_unusual_auc"] == get_thresholds().leakage_unusual_auc
 
 
-@pytest.mark.parametrize(("method", "path", "kwargs"), UNTRAINED_CALLS)
-def test_workflow_endpoints_require_prerequisites_and_return_zero_501(
-    client, session_id, method, path, kwargs
-):
+@pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
+def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
     res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
-    assert_error(res, 422, "VALIDATION_ERROR")
-
-
-def test_eda_endpoint_returns_aggregate_report_after_setup(client, session_id):
-    config = {
-        "target_column": "converted",
-        "positive_label": "1",
-        "prediction_moment": "before contacting the client",
-        "confirmed_features": ["company_size", "industry", "lead_source", "pages_visited"],
-    }
-    assert client.put(f"/api/v1/sessions/{session_id}/config", json=config).status_code == 200
-    res = client.get(f"/api/v1/sessions/{session_id}/eda")
-    assert res.status_code == 200, res.text
-    report = res.json()
-    assert report["session_id"] == session_id
-    assert 0.0 < report["conversion_rate"] < 1.0
-    assert report["analyzed_cohort"]["rows"] == 180  # 60% train split of 300 rows
-    assert report["charts"]
-    assert report["insights"]
+    assert_error(res, 501, "NOT_IMPLEMENTED")
 
 
 def test_job_status_endpoint(client, session_id):
@@ -315,68 +294,3 @@ def test_validation_errors_do_not_echo_values(client, session_id):
 
 def test_unknown_route_uses_error_format(client):
     assert_error(client.get("/api/v1/nope"), 404, "NOT_FOUND")
-
-
-def test_offline_demo_session_full_workflow_e2e(client):
-    """T-039 API E2E: demo session -> quality -> eda -> train -> explain -> score -> export."""
-    demo = client.post("/api/v1/sessions/demo")
-    assert demo.status_code == 201, demo.text
-    payload = demo.json()
-    sid = payload["session_id"]
-    assert payload["inspection"]["rows"] == 1200
-    assert payload["config"]["target_column"] == "converted"
-    assert payload["config"]["k"] == 30
-
-    quality = client.get(f"/api/v1/sessions/{sid}/quality")
-    assert quality.status_code == 200, quality.text
-    assert quality.json()["can_continue"] is True
-
-    eda = client.get(f"/api/v1/sessions/{sid}/eda")
-    assert eda.status_code == 200, eda.text
-    assert eda.json()["analyzed_cohort"]["rows"] == 720  # 60% train split of 1,200 rows
-
-    train = client.post(
-        f"/api/v1/sessions/{sid}/train",
-        json={"models": ["logistic_regression", "random_forest", "xgboost"], "seed": 42},
-    )
-    assert train.status_code == 202, train.text
-    job_id = train.json()["job_id"]
-    client.app.state.sieve.jobs.wait(job_id, timeout=90)
-    job = client.get(f"/api/v1/sessions/{sid}/jobs/{job_id}").json()
-    assert job["status"] == "SUCCEEDED", job
-
-    models = client.get(f"/api/v1/sessions/{sid}/models")
-    assert models.status_code == 200, models.text
-    comp = models.json()
-    assert comp["selected_model"] in {"logistic_regression", "random_forest", "xgboost"}
-    assert len(comp["baselines"]) == 2
-    selected = next(m for m in comp["models"] if m["model_name"] == comp["selected_model"])
-    assert selected["test_metrics"] is not None
-    assert selected["test_confidence_intervals"] is not None
-
-    g_exp = client.get(f"/api/v1/sessions/{sid}/explain/global")
-    assert g_exp.status_code == 200, g_exp.text
-    assert g_exp.json()["features"]
-
-    l_exp = client.post(f"/api/v1/sessions/{sid}/explain/local", json={"row_index": 0})
-    assert l_exp.status_code == 200, l_exp.text
-    assert len(l_exp.json()["contributions"]) == 7
-
-    new_csv = (
-        b"industry,company_size,lead_source,country,pages_visited,emails_opened,days_since_first_touch\n"
-        b"software,51-200,referral,AE,18,7,10\n"
-        b"retail,1-10,cold_outreach,EG,1,0,90\n"
-    )
-    scored = client.post(
-        f"/api/v1/sessions/{sid}/score",
-        files={"file": ("new_leads.csv", new_csv, "text/csv")},
-    )
-    assert scored.status_code == 200, scored.text
-    assert scored.json()["scored_count"] == 2
-
-    exported = client.get(f"/api/v1/sessions/{sid}/export")
-    assert exported.status_code == 200, exported.text
-    rep = exported.json()
-    assert rep["model_comparison"]["selected_model"] == comp["selected_model"]
-    assert rep["global_explanation"]["model_name"] == comp["selected_model"]
-    assert rep["scoring_summary"]["scored_count"] == 2

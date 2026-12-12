@@ -219,11 +219,11 @@ def test_ui_only_tools_stay_blocked_on_both_paths(
     assert all(r["error"]["code"] == "TOOL_NOT_ALLOWED" for r in explained_results(llm))
 
 
-def test_tool_validation_error_is_reported_cleanly(registry, ctx, session_id):
-    llm = FakeLLM(choose(("run_eda", {})), say("Save setup before running EDA."))
+def test_stub_tool_reports_not_implemented(registry, ctx, session_id):
+    llm = FakeLLM(choose(("run_eda", {})), say("EDA is not available yet."))
     run(registry, ctx, session_id, llm)
     [result] = explained_results(llm)
-    assert result["error"]["code"] == "VALIDATION_ERROR"
+    assert result["error"]["code"] == "NOT_IMPLEMENTED"
 
 
 def test_at_most_max_tool_calls_run(registry, ctx, session_id):
@@ -308,28 +308,7 @@ def test_chat_endpoint_answers_with_the_agent(llm_settings, fixture_bytes):
         llm_settings, fixture_bytes, FakeLLM(choose(("inspect_dataset", {})), say("300 leads."))
     )
     assert '"llm_available": true' in text
-    assert "event: delta" in text
     assert "event: message" in text and "300 leads." in text
-    assert text.rstrip().endswith("data: {}")
-
-
-def test_chat_endpoint_streams_long_answer_in_multiple_deltas(llm_settings, fixture_bytes):
-    long_reply = (
-        "Your uploaded dataset contains 300 leads across 11 columns. "
-        "No blocking data-quality issues were detected so you can proceed to training. "
-        "Review the calibration and baseline comparison after training finishes."
-    )
-    text = _chat(
-        llm_settings, fixture_bytes, FakeLLM(choose(("inspect_dataset", {})), say(long_reply))
-    )
-    deltas = [
-        json.loads(block.split("data:", 1)[1].strip())["text"]
-        for block in text.strip().split("\n\n")
-        if block.startswith("event: delta")
-    ]
-    assert len(deltas) >= 2
-    assert "".join(deltas) == long_reply
-    assert "event: message" in text
     assert text.rstrip().endswith("data: {}")
 
 

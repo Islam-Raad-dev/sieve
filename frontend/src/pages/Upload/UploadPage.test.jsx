@@ -52,18 +52,6 @@ describe('UploadPage', () => {
     expect(container.querySelector('script')).toBeNull();
   });
 
-  it('loads the pre-configured offline demo session when clicked', async () => {
-    renderPage();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Load offline demo dataset (1,200 leads)' }),
-    );
-    expect(mockApi.createDemoSession).toHaveBeenCalledTimes(1);
-    expect(
-      await screen.findByText(/Loaded the offline 1,200-lead demo dataset/),
-    ).toBeInTheDocument();
-    expect(window.sessionStorage.getItem('sieve.sessionId')).toBe(SESSION_ID);
-  });
-
   it('shows the backend error message when the upload is rejected', async () => {
     mockApi.createSession.mockRejectedValueOnce(
       new ApiError('MALFORMED_CSV', 'The CSV could not be read.', 400),

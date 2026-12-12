@@ -16,12 +16,10 @@ import pandas as pd
 
 from app.core.errors import AppError, SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
-from app.data.preprocess import ModelPreprocessor
 from app.explain.shap_explain import compute_grouped_shap
-from app.ml.calibration import apply_calibrator
 from app.schemas.common import Finding, Severity
 from app.schemas.workflow import RankedLead, ScoringResult
-from app.scoring.loader import RunBundle, load_run, load_validation_dataframe
+from app.scoring.loader import RunBundle, load_run, rebuild_split
 
 logger = logging.getLogger(__name__)
 
@@ -108,35 +106,18 @@ def validate_scoring_frame(
         columns = ", ".join(infinite)
         raise ValidationFailed(f"These columns must contain finite numbers: {columns}.")
 
-    if isinstance(bundle.pipeline, ModelPreprocessor):
-        _, diagnostics = bundle.pipeline.transform_with_diagnostics(frame)
-        seen_unseen: set[str] = set()
-        for diag in diagnostics:
-            if diag.code == "UNSEEN_CATEGORY" and diag.column not in seen_unseen:
-                seen_unseen.add(diag.column)
-                findings.append(
-                    _finding(
-                        "UNSEEN_CATEGORY",
-                        Severity.WARNING,
-                        "New category values",
-                        "This column has values the model did not see in training. "
-                        "Scores for those leads are less reliable.",
-                        diag.column,
-                    )
+    for column, seen in known_categories(bundle.pipeline).items():
+        if set(frame[column].dropna().astype(str)) - seen:
+            findings.append(
+                _finding(
+                    "UNSEEN_CATEGORY",
+                    Severity.WARNING,
+                    "New category values",
+                    "This column has values the model did not see in training. "
+                    "Scores for those leads are less reliable.",
+                    column,
                 )
-    else:
-        for column, seen in known_categories(bundle.pipeline).items():
-            if set(frame[column].dropna().astype(str)) - seen:
-                findings.append(
-                    _finding(
-                        "UNSEEN_CATEGORY",
-                        Severity.WARNING,
-                        "New category values",
-                        "This column has values the model did not see in training. "
-                        "Scores for those leads are less reliable.",
-                        column,
-                    )
-                )
+            )
 
     for column in frame.columns:
         if frame[column].isna().mean() > MAX_MISSING_SHARE:
@@ -160,12 +141,11 @@ class ScoredFrame:
 
 
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
-    """Score validated rows and rank descending, using input position for exact ties."""
-    is_calibrated = bundle.metadata.score_type == "calibrated"
-    if is_calibrated and bundle.calibrator is None:
-        raise SessionCorrupted("This calibrated run is missing its calibrator.")
-    if not is_calibrated and bundle.calibrator is not None:
-        raise SessionCorrupted("This relative-score run has an unexpected calibrator.")
+    """Score validated rows and rank by raw score, using input position for exact ties."""
+    if bundle.calibrator is not None or bundle.metadata.score_type == "calibrated":
+        raise NotImplementedError(
+            "Calibrated scoring waits for A3 to document how to apply calibrator.joblib (Q5)."
+        )
     try:
         matrix = bundle.pipeline.transform(frame)
     except AppError:
@@ -202,18 +182,9 @@ def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
         raise SessionCorrupted("The saved model returned invalid binary probabilities.")
 
     # The loader verifies that the fitted classes are ordered [0, 1].
-    raw_scores = probabilities[:, 1]
-    if is_calibrated:
-        try:
-            scores = apply_calibrator(raw_scores, bundle.calibrator)
-        except Exception:  # noqa: BLE001 - isolate calibrator inference errors
-            raise SessionCorrupted("The saved calibrator could not calibrate the scores.") from None
-        score_kind: Literal["calibrated_probability", "relative_score"] = "calibrated_probability"
-    else:
-        scores = raw_scores
-        score_kind = "relative_score"
+    scores = probabilities[:, 1]
     order = np.lexsort((np.arange(row_count), -scores))
-    return ScoredFrame(scores=scores, order=order, score_kind=score_kind)
+    return ScoredFrame(scores=scores, order=order, score_kind="relative_score")
 
 
 def _factor_labels(contributions: np.ndarray, columns: list[str]) -> list[str]:
@@ -241,8 +212,8 @@ def score_leads(
     factors: dict[int, list[str]] = {}
     top_positions = [int(p) for p in scored.order[:factor_rows]]
     try:
-        val_features = load_validation_dataframe(store, session_id, bundle, record)
-        grouped = compute_grouped_shap(bundle, val_features, frame.iloc[top_positions])
+        split = rebuild_split(store, session_id, bundle, record)
+        grouped = compute_grouped_shap(bundle, split.X_valid, frame.iloc[top_positions])
         for row, position in enumerate(top_positions):
             factors[position] = _factor_labels(grouped.values[row], grouped.columns)
     except Exception:  # noqa: BLE001 - optional explanations must not discard a valid ranking
@@ -265,7 +236,7 @@ def score_leads(
         )
         for rank, position in enumerate(scored.order, start=1)
     ]
-    result = ScoringResult(
+    return ScoringResult(
         session_id=session_id,
         model_name=bundle.metadata.model_type,
         model_version=f"{bundle.metadata.run_id} (v{record.model_version})",
@@ -274,31 +245,3 @@ def score_leads(
         leads=leads,
         warnings=findings,
     )
-    _save_scoring_summary(store, session_id, result)
-    return result
-
-
-SCORING_SUMMARY_FILENAME = "scoring_summary.json"
-
-
-def _save_scoring_summary(store: SessionStore, session_id: str, result: ScoringResult) -> None:
-    """Persist an aggregate, PII-free summary of the latest scoring run for export."""
-    from datetime import UTC, datetime
-
-    from app.core.session_store import atomic_write_json
-    from app.schemas.workflow import ScoringSummary
-
-    summary = ScoringSummary(
-        model_name=result.model_name,
-        model_version=result.model_version,
-        score_kind=result.score_kind,
-        scored_count=result.scored_count,
-        warning_count=sum(1 for w in result.warnings if w.severity == Severity.WARNING),
-        top_score=result.leads[0].score if result.leads else None,
-        scored_at=datetime.now(UTC),
-    )
-    try:
-        path = store.resolve_in_session(session_id, SCORING_SUMMARY_FILENAME)
-        atomic_write_json(path, summary.model_dump(mode="json"))
-    except Exception:  # noqa: BLE001 - optional export summary must not fail scoring
-        logger.warning("Could not persist latest scoring summary.")

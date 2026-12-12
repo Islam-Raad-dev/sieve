@@ -21,7 +21,6 @@ export const MOCK_SESSION_ID = session.session_id;
 const routes = [
   ['GET', /^\/health$/, () => health],
   ['POST', /^\/sessions$/, () => session],
-  ['POST', /^\/sessions\/demo$/, () => session],
   ['GET', /^\/sessions\/[^/]+$/, () => session],
   ['DELETE', /^\/sessions\/[^/]+$/, () => ({ session_id: MOCK_SESSION_ID, deleted: true })],
   ['PUT', /^\/sessions\/[^/]+\/config$/, () => config],

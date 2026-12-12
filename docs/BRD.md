@@ -165,11 +165,11 @@ All MUST requirements met and demonstrated end to end on a fixture or demo datas
 model comparison beats the baselines or honestly reports that it does not; the app runs
 without the LLM; report, slides, and demo delivered on time.
 
-## 13. Datasets and licenses (checked 2026-11-25; T-041 verification updated 2026-12-12)
+## 13. Datasets and licenses (checked 2026-11-25)
 | Dataset | Use | License | Citation / notes |
 |---|---|---|---|
-| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | MIT, according to the dataset card (read 2026-12-06). Local file download unavailable as of 2026-12-12 (`data/leadforge` absent; not verified locally). | Palachy Affek, S. LeadForge B2B Lead Scoring [Dataset]. Hugging Face. Target `converted_within_90_days`. The ready-made splits share accounts (about 93% of test accounts in the intermediate one), so make our own group split. `total_touches_all` is a deliberate leakage column; review `opportunity_*` / `expected_acv` too |
-| UCI Bank Marketing (id 222) | Secondary benchmark, different domain | CC BY 4.0, verified on the UCI page on 2026-12-05 and downloaded locally on 2026-12-12 (`bank-additional-full.csv`, 2014 release, gitignored under `data/uci-bank/`) | Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. `duration` is leakage for "before contacting" |
+| LeadForge B2B Lead Scoring (`shaypal5/leadforge-lead-scoring-v1`, Hugging Face) | Primary, synthetic | MIT, according to the dataset card (read 2026-12-06). Confirm for the exact version downloaded (T-041). | Palachy Affek, S. LeadForge B2B Lead Scoring [Dataset]. Hugging Face. Target `converted_within_90_days`. The ready-made splits share accounts (about 93% of test accounts in the intermediate one), so make our own group split. `total_touches_all` is a deliberate leakage column; review `opportunity_*` / `expected_acv` too |
+| UCI Bank Marketing (id 222) | Secondary benchmark, different domain | CC BY 4.0, verified on the UCI page on 2026-12-05 (`bank-additional`, 2014 release) | Moro, S., Rita, P., & Cortez, P. (2014). Bank Marketing [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. `duration` is leakage for "before contacting" |
 
 Never combine the two datasets. Datasets are downloaded by script and never committed.
 

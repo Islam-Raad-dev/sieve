@@ -21,7 +21,6 @@ export function makeMockApi() {
   return {
     health: ok(health),
     createSession: ok(session),
-    createDemoSession: ok(session),
     getSession: ok(session),
     deleteSession: ok({ session_id: session.session_id, deleted: true }),
     putConfig: ok(config),
