@@ -114,6 +114,7 @@ def _model_result_from_record(
         reason=None,
         validation_metrics=record.validation_metrics,
         test_metrics=record.test_metrics,
+        test_confidence_intervals=record.test_confidence_intervals,
         training_time_s=record.training_time_s,
         inference_time_s=record.inference_time_s,
         calibrated=record.score_type == "calibrated",

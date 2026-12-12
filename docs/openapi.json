@@ -2435,6 +2435,40 @@
         ],
         "title": "LocalExplanationRequest"
       },
+      "MetricConfidenceInterval": {
+        "properties": {
+          "lower": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Lower"
+          },
+          "upper": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Upper"
+          },
+          "confidence_level": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Confidence Level",
+            "default": 0.95
+          },
+          "n_bootstrap": {
+            "type": "integer",
+            "minimum": 10.0,
+            "title": "N Bootstrap",
+            "default": 500
+          }
+        },
+        "type": "object",
+        "required": [
+          "lower",
+          "upper"
+        ],
+        "title": "MetricConfidenceInterval",
+        "description": "Bootstrap percentile confidence interval for one holdout test metric (T-037)."
+      },
       "Metrics": {
         "properties": {
           "precision": {
@@ -2648,6 +2682,20 @@
                 "type": "null"
               }
             ]
+          },
+          "test_confidence_intervals": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/MetricConfidenceInterval"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Confidence Intervals"
           },
           "training_time_s": {
             "anyOf": [

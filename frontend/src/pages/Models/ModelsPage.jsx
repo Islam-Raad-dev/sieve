@@ -22,6 +22,14 @@ const TABPFN_LICENSE_URL = 'https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob
 const ACTIVE_JOB_STATUSES = new Set(['QUEUED', 'RUNNING']);
 
 const fmt = (v) => (typeof v === 'number' ? v.toFixed(3) : null);
+const fmtWithCi = (v, ci) => {
+  const base = fmt(v);
+  if (base === null) return null;
+  if (ci && typeof ci.lower === 'number' && typeof ci.upper === 'number') {
+    return `${base} (${ci.lower.toFixed(3)}–${ci.upper.toFixed(3)})`;
+  }
+  return base;
+};
 const fmtSeconds = (v) => (typeof v === 'number' ? `${v.toFixed(2)}s` : null);
 
 function formatSelectionBasis(basis) {
@@ -377,25 +385,56 @@ function Models({ sessionId, pollIntervalMs }) {
                     <DataTable
                       columns={[
                         { key: 'name', label: 'Model' },
-                        { key: 'pr_auc', label: 'PR-AUC', render: (r) => fmt(r.m?.pr_auc) },
+                        {
+                          key: 'pr_auc',
+                          label: 'PR-AUC',
+                          render: (r) => fmtWithCi(r.m?.pr_auc, r.ci?.pr_auc),
+                        },
                         {
                           key: 'p_at_k',
                           label: pAtKLabel,
-                          render: (r) => fmt(r.m?.precision_at_k),
+                          render: (r) => fmtWithCi(r.m?.precision_at_k, r.ci?.precision_at_k),
                         },
-                        { key: 'roc_auc', label: 'ROC-AUC', render: (r) => fmt(r.m?.roc_auc) },
-                        { key: 'f1', label: 'F1', render: (r) => fmt(r.m?.f1) },
-                        { key: 'brier', label: 'Brier', render: (r) => fmt(r.m?.brier) },
-                        { key: 'log_loss', label: 'Log loss', render: (r) => fmt(r.m?.log_loss) },
+                        {
+                          key: 'roc_auc',
+                          label: 'ROC-AUC',
+                          render: (r) => fmtWithCi(r.m?.roc_auc, r.ci?.roc_auc),
+                        },
+                        {
+                          key: 'f1',
+                          label: 'F1',
+                          render: (r) => fmtWithCi(r.m?.f1, r.ci?.f1),
+                        },
+                        {
+                          key: 'brier',
+                          label: 'Brier',
+                          render: (r) => fmtWithCi(r.m?.brier, r.ci?.brier),
+                        },
+                        {
+                          key: 'log_loss',
+                          label: 'Log loss',
+                          render: (r) => fmtWithCi(r.m?.log_loss, r.ci?.log_loss),
+                        },
                       ]}
                       rows={[
-                        { name: selectedEntry.model_name, m: selectedEntry.test_metrics },
+                        {
+                          name: selectedEntry.model_name,
+                          m: selectedEntry.test_metrics,
+                          ci: selectedEntry.test_confidence_intervals,
+                        },
                         ...testBaselines.map((b) => ({
                           name: `baseline: ${b.name}`,
                           m: b.test_metrics,
+                          ci: null,
                         })),
                       ]}
                     />
+                    {selectedEntry.test_confidence_intervals ? (
+                      <p className="muted" style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>
+                        Ranges in parentheses are 95% bootstrap confidence intervals (500 resamples
+                        of the single holdout test evaluation).
+                      </p>
+                    ) : null}
                   </section>
                 ) : null}
               </>

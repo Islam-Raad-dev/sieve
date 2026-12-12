@@ -1293,6 +1293,7 @@ def train_models_job(
             run_id=winner.run_id,
             k=config.k,
             calibrator=winner.calibrator,
+            seed=seed,
         )
         test_evaluation_count = evaluator.touch_count
         merged_warnings = list(winner.experiment_record.warnings)
@@ -1302,6 +1303,7 @@ def train_models_job(
                 "selected_for_test": True,
                 "test_evaluation_count": test_evaluation_count,
                 "test_metrics": test_metrics,
+                "test_confidence_intervals": evaluator.test_confidence_intervals,
                 "warnings": merged_warnings,
             }
         )

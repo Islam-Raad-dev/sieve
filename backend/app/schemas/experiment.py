@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.workflow import CalibrationReport, Metrics
+from app.schemas.workflow import CalibrationReport, MetricConfidenceInterval, Metrics
 
 
 class DatasetFingerprint(BaseModel):
@@ -70,6 +70,7 @@ class ExperimentRecord(BaseModel):
     test_evaluation_count: int = 0
     validation_metrics: Metrics
     test_metrics: Metrics | None = None
+    test_confidence_intervals: dict[str, MetricConfidenceInterval] | None = None
     training_time_s: float
     inference_time_s: float | None = None
     warnings: list[str] = Field(default_factory=list)
