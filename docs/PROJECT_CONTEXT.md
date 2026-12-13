@@ -2,13 +2,31 @@
 
 ## Current status
 
-The H5-F integration is on `kareem.dev`, with the merge of main `902292b` pending human review.
-Main includes A3 PR #34 and PR #35's saved-cohort EDA. Production training publishes T-015 models
-with Full split provenance. The combined branch ranks leads with all four core models and explains
-historical LR, Random Forest and XGBoost runs. Mock mode displays sample fixtures.
+The A4 production integration at `ffb0593` on `kareem.dev` includes fetched main `902292b`,
+with A3 PR #34 and PR #35's saved-cohort EDA. The branch ranks leads with all four core models
+and explains historical LR, Random Forest and XGBoost runs. Mock mode displays sample fixtures.
 Task status lives in TASKS.md.
 
-## Last session - A4 production integration (H5-F, 2026-12-13)
+## Last session - A4 release verification (H7-A, 2026-12-13)
+
+- The first A4 PR covers fitted T-015 preprocessing, validated Full provenance, loaded calibration,
+  four-model scoring, and three-model SHAP. LR and XGBoost explain raw log-odds. Random Forest
+  explains raw class-1 probability. Historical replay and current-feature privacy checks remain.
+- The native TabPFN CPU lifecycle uses `fit_preprocessors`. H5-F verified exact offline reload
+  parity for a relative-scoring run. H7-A passed seven real checkpoint tests, including legacy
+  reload, saved calibrator use and native categorical/missing-value serialization. TabPFN SHAP
+  and KV-cache work remain a separate follow-up.
+- Full frontend verification passed 96 tests plus lint and build. Installed Vitest 3.2.7 differs
+  from the pinned 4.1.12. The Plotly chunk warning remains. Live OpenAPI, Ruff and pip check passed.
+- The continued full backend run finished with 1,445 passed, 21 skipped and one collection
+  error. The local environment lacks pinned `openpyxl==3.1.5` for the WBS tests. The same collection
+  error reproduced on archived main. The complete exact-pin verification remains a release gate.
+- Real Chrome verified the calibrated LR upload-to-Explain-and-Score flow and relative TabPFN
+  Score with explicit Explain unavailability. The successful run delayed its first job-status read.
+  Ordinary polling reproduced a Windows job-record sharing violation, also reproduced on fetched
+  main `902292b`. A6 owns the shared job coordination follow-up.
+
+## Previous A4 session - production integration (H5-F, 2026-12-13)
 
 - The A4 loader checks the paired run documents, fitted policy and descriptions, model/feature
   schema, saved calibration, and the published winner. See [A3 artifact contract](A3_ARTIFACT_CONTRACT.md).

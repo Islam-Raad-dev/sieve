@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-13 — A4 production PR verification (T-025–T-028)
+
+- Reviewed four-model Score and three-model SHAP delivery against the merged A3 contract.
+  TabPFN Explain and SHAP factors remain unavailable. Native `fit_preprocessors` scoring is
+  supported, with TabPFN attribution and KV-cache evaluation planned separately.
+
 ## 2026-12-13 — A4 production T-015 and Full provenance (T-025–T-028)
 
 - Score and historical Explain load the published A3 model through the matching fitted T-015
