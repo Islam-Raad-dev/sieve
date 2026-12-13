@@ -1,282 +1,158 @@
-"""Aggregate exploratory data analysis (A2, T-017)."""
+"""A6 adapter for A2's cohort-bound EDA core (T-017)."""
 
 from __future__ import annotations
 
-from typing import Any
+import hashlib
 
-import numpy as np
 import pandas as pd
 
 from app.core.errors import ValidationFailed
+from app.core.session_store import SessionStore
+from app.data.eda_core import compute_eda
+from app.data.eda_types import (
+    EdaColumns,
+    EdaContext,
+    EdaOptions,
+    membership_digest,
+)
 from app.data.split import fingerprint_dataframe
-from app.schemas.workflow import ChartSpec, EdaReport
+from app.data.split_artifacts import load_split_artifact, load_train_rows
+from app.data.upload import parse_csv
+from app.schemas.workflow import EdaReport
 
 
-def _positive_codes(series: pd.Series, positive_label: str | None) -> tuple[pd.Series, str]:
-    if series.dropna().nunique() != 2:
-        raise ValidationFailed("EDA requires a target column with exactly two known classes.")
-    if positive_label is None:
-        normalized = set(series.dropna().map(str).unique())
-        if normalized == {"True", "False"}:
-            positive_label = "True"
-        elif normalized == {"1", "0"}:
-            positive_label = "1"
-        elif normalized == {"yes", "no"}:
-            positive_label = "yes"
-        elif normalized == {"1.0", "0.0"}:
-            positive_label = "1.0"
-        else:
-            raise ValidationFailed("A positive label is required for this target.")
-    codes = series.map(lambda value: 1 if pd.notna(value) and str(value) == positive_label else 0)
-    if codes.sum() == 0 or codes.sum() == len(codes):
-        raise ValidationFailed("EDA requires one or more rows in each target class.")
-    return codes, positive_label
+def run_eda(store: SessionStore, session_id: str) -> EdaReport:
+    """Adapt A2 EDA aggregates to the public report contract."""
+    meta = store.load(session_id)
+    if meta.config is None:
+        raise ValidationFailed("EDA requires saved setup and an active training cohort.")
+    active = meta.active_eda_cohort
+    if not isinstance(active, dict):
+        raise ValidationFailed("EDA requires an active training cohort. Train the models first.")
 
+    run_id = active.get("run_id")
+    split_ref = active.get("split_artifact_ref")
+    config_snapshot = active.get("config_snapshot")
+    if not isinstance(run_id, str) or not isinstance(split_ref, str):
+        raise ValidationFailed("The active training cohort reference is incomplete.")
+    if config_snapshot != meta.config:
+        raise ValidationFailed(
+            "The setup changed after training. Train the models again before running EDA."
+        )
 
-def _chart(chart_id: str, title: str, x: list[Any], y: list[float], y_title: str) -> ChartSpec:
-    return ChartSpec(
-        id=chart_id,
-        title=title,
-        plotly={
-            "data": [{"type": "bar", "x": x, "y": y}],
-            "layout": {"title": {"text": title}, "xaxis": {"title": {"text": "Value"}},
-                       "yaxis": {"title": {"text": y_title}}},
+    artifact = load_split_artifact(store, session_id, run_id)
+    if split_ref != f"runs/{run_id}/split.json":
+        raise ValidationFailed("The active EDA cohort does not reference a valid split artifact.")
+
+    data = store.dataset_path(session_id).read_bytes()
+    frame = parse_csv(data)
+    train = load_train_rows(store, session_id, run_id, source_frame=frame)
+    target_column = meta.config["target_column"]
+    positive_label = meta.config.get("positive_label")
+    if not isinstance(positive_label, str) or not positive_label:
+        raise ValidationFailed("EDA requires the saved positive target label.")
+    negative_labels = sorted(
+        {
+            str(value)
+            for value in frame[target_column].dropna().unique()
+            if str(value) != positive_label
         },
+        key=str,
     )
+    if len(negative_labels) != 1:
+        raise ValidationFailed("EDA requires exactly two target labels.")
 
-
-def run_eda(
-    session_id: str,
-    df: pd.DataFrame,
-    target_column: str,
-    *,
-    positive_label: str | None = None,
-    cohort_positions: list[int] | None = None,
-    approved_columns: list[str] | None = None,
-    personal_data_columns: list[str] | None = None,
-    min_group_size: int | None = None,
-    split_artifact_ref: str | None = None,
-    effective_config_hash: str | None = None,
-) -> EdaReport:
-    """Build aggregate EDA for an explicitly supplied training cohort."""
-    if cohort_positions is None:
-        raise ValidationFailed("EDA requires an explicit training-cohort membership.")
-    if min_group_size is not None and (isinstance(min_group_size, bool) or min_group_size < 2):
-        raise ValidationFailed("The small-group threshold must be an integer of at least 2.")
-    if target_column not in df.columns:
-        raise ValidationFailed("The target column is not available.")
-    if len(cohort_positions) != len(set(cohort_positions)):
-        raise ValidationFailed("The training cohort contains duplicate row positions.")
-    if any(
-        not isinstance(position, int) or isinstance(position, bool)
-        for position in cohort_positions
-    ):
-        raise ValidationFailed("The training cohort positions must be integers.")
-    if any(position < 0 or position >= len(df) for position in cohort_positions):
-        raise ValidationFailed("The training cohort contains an invalid row position.")
-
-    cohort = df.iloc[cohort_positions].copy()
-    pii = set(personal_data_columns or [])
-    if approved_columns is None:
-        approved_columns = [
-            str(column)
-            for column in cohort.columns
-            if str(column) != target_column and str(column) not in pii
-        ]
-    approved_columns = [
-        column
-        for column in approved_columns
-        if column in cohort.columns and column != target_column and column not in pii
-    ]
-
-    target_positions = cohort[target_column].notna()
-    cohort_known = cohort.loc[target_positions].copy()
-    cohort_known = cohort_known.reset_index(drop=True)
-    codes, resolved_positive_label = _positive_codes(
-        cohort_known[target_column], positive_label
-    )
-
-    conversion_rate = float(codes.mean())
-    distribution: dict[str, int] = {
-        str(label): int(count)
-        for label, count in cohort_known[target_column].astype(str).value_counts().items()
+    confirmed = meta.config.get("confirmed_features") or []
+    personal = set(meta.config.get("personal_data_columns") or [])
+    excluded = {
+        target_column,
+        *personal,
+        meta.config.get("group_column"),
+        meta.config.get("time_column"),
     }
-
-    charts: list[ChartSpec] = [
-        ChartSpec(
-            id="target_distribution",
-            title="Known-outcome target distribution",
-            plotly={
-                "data": [
-                    {
-                        "type": "bar",
-                        "x": list(distribution),
-                        "y": list(distribution.values()),
-                    }
-                ],
-                "layout": {
-                    "title": {"text": "Known-outcome target distribution"},
-                    "xaxis": {"title": {"text": "Target value"}},
-                    "yaxis": {"title": {"text": "Lead count"}},
-                },
-            },
-        )
+    approved = [
+        column
+        for column in confirmed
+        if isinstance(column, str)
+        and column in frame.columns
+        and column not in excluded
     ]
+    numeric = tuple(column for column in approved if pd.api.types.is_numeric_dtype(frame[column]))
+    categorical = tuple(column for column in approved if column not in numeric)
 
-    insights: list[str] = [
-        f"Known-outcome conversion rate is {conversion_rate:.2%}.",
-        f"EDA used {len(cohort_known)} training-cohort rows with known outcomes.",
-    ]
-    limitations: list[str] = [
-        "Aggregates describe the supplied training cohort and do not imply feature causality.",
-    ]
-
-    missingness: dict[str, float] = {}
-    suppressed_groups = 0
-    for column in approved_columns:
-        series = cohort_known[column]
-        missingness[column] = float(series.isna().mean())
-
-        if pd.api.types.is_numeric_dtype(series):
-            values = pd.to_numeric(series, errors="coerce")
-            valid = values.notna()
-            if valid.sum() >= 2 and codes.loc[valid].nunique() >= 1:
-                try:
-                    binned = pd.qcut(values.loc[valid], q=min(4, valid.sum()), duplicates="drop")
-                    by_bin = cohort_known.loc[valid].assign(_bin=binned).groupby(
-                        "_bin", observed=True
-                    )
-                    labels = [str(index) for index in by_bin.indices]
-                    rates = [
-                        float(codes.loc[indices].mean())
-                        for indices in by_bin.indices.values()
-                    ]
-                    charts.append(
-                        _chart(
-                            f"conversion_{column}",
-                            f"Conversion by {column}",
-                            labels,
-                            rates,
-                            "Conversion rate",
-                        )
-                    )
-                except (TypeError, ValueError):
-                    limitations.append(f"Conversion-by-feature chart unavailable for {column}.")
-        else:
-            counts = series.fillna("<missing>").astype(str).value_counts().head(20)
-            labels: list[str] = []
-            rates: list[float] = []
-            for label, count in counts.items():
-                if min_group_size is not None and int(count) < min_group_size:
-                    suppressed_groups += 1
-                    continue
-                mask = series.fillna("<missing>").astype(str) == label
-                labels.append(label)
-                rates.append(float(codes.loc[mask].mean()))
-            if labels:
-                charts.append(
-                    _chart(
-                        f"conversion_{column}",
-                        f"Conversion by {column}",
-                        labels,
-                        rates,
-                        "Conversion rate",
-                    )
-                )
-
-    charts.append(
-        ChartSpec(
-            id="missingness",
-            title="Feature missingness",
-            plotly={
-                "data": [
-                    {
-                        "type": "bar",
-                        "x": list(missingness),
-                        "y": [missingness[column] for column in missingness],
-                    }
-                ],
-                "layout": {
-                    "title": {"text": "Feature missingness"},
-                    "xaxis": {"title": {"text": "Approved feature"}},
-                    "yaxis": {"title": {"text": "Missing fraction"}, "range": [0, 1]},
-                },
-            },
-        )
+    options = EdaOptions(
+        histogram_bins=8,
+        top_categories=20,
+        max_rows=max(len(frame), 1),
+        max_features=max(len(approved), 1),
+        max_input_cells=max(len(train) * len(train.columns), len(frame) * len(frame.columns), 1),
+        max_categories=20,
+        max_correlation_pairs=100,
+        max_charts=50,
+        max_output_bytes=500_000,
+        max_label_chars=64,
+        disclosure=None,
+    )
+    context = EdaContext(
+        session_id=session_id,
+        cohort="train",
+        dataset_sha256=active.get("dataset_sha256")
+        if isinstance(active.get("dataset_sha256"), str)
+        else hashlib.sha256(data).hexdigest(),
+        analyzed_dataframe_sha256=fingerprint_dataframe(train),
+        membership_sha256=membership_digest(tuple(artifact.train)),
+        source_rows=len(frame),
+        original_positions=tuple(artifact.train),
+        run_id=run_id,
+        split_artifact_ref=split_ref,
+    )
+    analysis = compute_eda(
+        train,
+        EdaColumns(
+            target_column=target_column,
+            positive_label=positive_label,
+            negative_label=negative_labels[0],
+            numeric_columns=numeric,
+            categorical_columns=categorical,
+            personal_data_columns=tuple(sorted(personal)),
+            excluded_columns=tuple(
+                column
+                for column in excluded
+                if isinstance(column, str) and column not in (target_column, None)
+            ),
+            group_column=meta.config.get("group_column"),
+            time_column=meta.config.get("time_column"),
+        ),
+        context,
+        options,
     )
 
-    numeric_columns = [
-        column
-        for column in approved_columns
-        if pd.api.types.is_numeric_dtype(cohort_known[column])
-        and pd.to_numeric(cohort_known[column], errors="coerce").notna().sum() >= 2
-    ]
-    correlations: dict[str, float] = {}
-    if len(numeric_columns) >= 2:
-        numeric = cohort_known[numeric_columns].apply(pd.to_numeric, errors="coerce")
-        correlation = numeric.corr(method="spearman", min_periods=2)
-        for left_index, left in enumerate(numeric_columns):
-            for right in numeric_columns[left_index + 1 :]:
-                value = correlation.loc[left, right]
-                if pd.notna(value) and np.isfinite(value):
-                    correlations[f"{left}::{right}"] = float(value)
-        if correlations:
-            charts.append(
-                ChartSpec(
-                    id="numeric_correlations",
-                    title="Pairwise numeric Spearman relationships",
-                    plotly={
-                        "data": [
-                            {
-                                "type": "heatmap",
-                                "x": list(numeric_columns),
-                                "y": list(numeric_columns),
-                                "z": correlation.round(6).fillna(0).to_numpy().tolist(),
-                                "zmin": -1,
-                                "zmax": 1,
-                            }
-                        ],
-                        "layout": {"title": {"text": "Pairwise numeric Spearman relationships"}},
-                    },
-                )
-            )
-
-    if suppressed_groups:
-        limitations.append(
-            f"{suppressed_groups} categorical group(s) were withheld by the "
-            "caller-provided small-group threshold."
-        )
-
-    fingerprint = fingerprint_dataframe(cohort_known)
     return EdaReport(
         session_id=session_id,
-        conversion_rate=conversion_rate,
-        target_distribution=distribution,
-        charts=charts,
-        insights=insights,
+        analysis_status="suppressed",
+        conversion_rate=analysis.conversion_rate,
+        target_distribution=analysis.target_distribution,
+        charts=[],
+        insights=list(analysis.insights),
         analyzed_cohort={
-            "rows": len(cohort_known),
-            "source_rows": len(cohort),
-            "approved_features": approved_columns,
-            "positive_label": resolved_positive_label,
+            "rows": len(train),
+            "source_rows": len(frame),
+            "approved_features": approved,
+            "positive_label": positive_label,
         },
         dataset_fingerprint={
-            "sha256": fingerprint,
-            "rows": len(cohort_known),
-            "columns": cohort_known.shape[1],
+            "sha256": active.get("dataset_sha256"),
+            "rows": len(frame),
+            "columns": len(frame.columns),
         },
         provenance={
-            "cohort_source": "explicit_training_cohort",
-            "split_artifact_ref": split_artifact_ref,
-            "effective_config_hash": effective_config_hash,
-            "target_column": target_column,
+            "cohort_source": "active_saved_training_cohort",
+            "run_id": run_id,
+            "split_artifact_ref": split_ref,
         },
-        summary={
-            "known_outcome_rows": len(cohort_known),
-            "missing_target_rows": len(cohort) - len(cohort_known),
-            "approved_feature_count": len(approved_columns),
-            "pii_columns_excluded": sorted(pii),
-            "numeric_relationship_count": len(correlations),
-        },
-        limitations=limitations,
+        summary=analysis.role_counts,
+        limitations=[
+            "EDA aggregates require an approved disclosure policy before chart data is released.",
+            "This report uses only the saved training cohort.",
+        ],
     )

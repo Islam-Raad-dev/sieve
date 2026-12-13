@@ -1493,6 +1493,36 @@ def train_models_job(
             best_effort_restore_bytes(baselines_path, prior_baselines_bytes)
         raise
 
+    active_run_id = selected_run_id
+    if active_run_id is None:
+        active_run_id = next(
+            (
+                run_id
+                for run_id in run_ids
+                if session_store.resolve_in_session(
+                    session_id, RUNS_DIRNAME, run_id, SPLIT_FILENAME
+                ).is_file()
+            ),
+            None,
+        )
+    if active_run_id is not None:
+        split_ref = f"{RUNS_DIRNAME}/{active_run_id}/{SPLIT_FILENAME}"
+        active_meta = session_store.load(session_id)
+        session_store.save_metadata(
+            active_meta.model_copy(
+                update={
+                    "active_eda_cohort": {
+                        "run_id": active_run_id,
+                        "split_artifact_ref": split_ref,
+                        "dataset_sha256": hashlib.sha256(
+                            session_store.dataset_path(session_id).read_bytes()
+                        ).hexdigest(),
+                        "config_snapshot": config.model_dump(mode="json"),
+                    }
+                }
+            )
+        )
+
     return {
         "run_ids": run_ids,
         "selected_model": selected_model,

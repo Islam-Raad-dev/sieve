@@ -5,6 +5,15 @@
 - Added: T-037 deterministic 95% bootstrap confidence intervals on single-touch holdout test metrics (`SingleTouchTestEvaluator`, additive `ModelResult.test_confidence_intervals` in `docs/openapi.json`, and `ModelsPage.jsx` display).
 - Changed: deprecated legacy LR helpers relocated to `app.ml.legacy_compat` with re-exports in `app.ml.contracts` and preserved `StringCategoryCaster.__module__ = "app.ml.contracts"` for joblib reload compatibility; non-A3 A4/A5/A6 changes reverted to `main` after review.
 
+## 2026-12-12: Connect saved-cohort EDA core and add status-safe frontend states
+- Added: Azzahraa's cohort-bound EDA core is now the active T-017 implementation.
+- Added: successful training records `active_eda_cohort`; config changes invalidate it.
+- Added: `run_eda` adapter validates the active split and dataset, loads saved train rows,
+  calls the A2 core, and returns additive available/suppressed/unavailable status fields.
+- Updated: frontend EDA no longer renders suppressed/unavailable rates as zero.
+- Verified: 1219 backend tests passed, 17 skipped; 84 frontend tests passed; Ruff, lint,
+  formatting and production build passed.
+
 ## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
 - Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
   validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts

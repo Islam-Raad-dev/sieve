@@ -28,6 +28,7 @@ from sklearn.linear_model import LogisticRegression
 from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
 from app.core.export import build_report
+from app.data.eda import run_eda
 from app.data.split import SplitRatios, fingerprint_dataframe
 from app.data.split_artifacts import (
     SPLIT_FILENAME,
@@ -154,6 +155,35 @@ def _configure_session(
     )
     store.save_metadata(meta.model_copy(update={"config": cfg.model_dump(mode="json")}))
     return session.session_id
+
+
+def test_successful_training_persists_active_eda_cohort(store, fixture_bytes):
+    session_id = _configure_session(
+        store,
+        fixture_bytes("clean_leads.csv"),
+        ["industry", "pages_visited", "emails_opened"],
+    )
+
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"], "seed": 42},
+        lambda _progress, _message: None,
+        store=store,
+        thresholds=_SMALL_THRESHOLDS,
+        enforce_sufficiency_gate=True,
+    )
+
+    active = store.load(session_id).active_eda_cohort
+    assert active is not None
+    assert active["run_id"] == result["selected_run_id"]
+    assert active["split_artifact_ref"] == (
+        f"runs/{result['selected_run_id']}/{SPLIT_FILENAME}"
+    )
+    assert active["dataset_sha256"]
+
+    report = run_eda(store, session_id)
+    assert report.session_id == session_id
+    assert report.analysis_status == "suppressed"
+    assert report.provenance["run_id"] == result["selected_run_id"]
 
 
 def test_production_training_uses_a2_shared_split_for_every_model_and_never_calls_temporary_split(

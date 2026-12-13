@@ -1850,17 +1850,41 @@
             "type": "string",
             "title": "Session Id"
           },
+          "analysis_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "suppressed",
+              "unavailable"
+            ],
+            "title": "Analysis Status",
+            "default": "available"
+          },
           "conversion_rate": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Conversion Rate"
           },
           "target_distribution": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Target Distribution"
           },
           "charts": {
@@ -1937,8 +1961,6 @@
         "type": "object",
         "required": [
           "session_id",
-          "conversion_rate",
-          "target_distribution",
           "charts",
           "insights"
         ],
