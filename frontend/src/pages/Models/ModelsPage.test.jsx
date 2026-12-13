@@ -479,4 +479,17 @@ describe('ModelsPage', () => {
       models: ['logistic_regression', 'random_forest', 'xgboost'],
     });
   });
+
+  it('shows 95% bootstrap confidence intervals on the holdout test evaluation when present', async () => {
+    const withCi = structuredClone(comparisonWithTest);
+    withCi.models[1].test_confidence_intervals = {
+      pr_auc: { lower: 0.51, upper: 0.67, confidence_level: 0.95, n_bootstrap: 500 },
+      brier: { lower: 0.12, upper: 0.2, confidence_level: 0.95, n_bootstrap: 500 },
+    };
+    api.getModels.mockResolvedValueOnce(withCi);
+
+    renderPage();
+    expect(await screen.findByText('0.590 (0.510–0.670)')).toBeInTheDocument();
+    expect(screen.getByText(/95% bootstrap confidence intervals/)).toBeInTheDocument();
+  });
 });

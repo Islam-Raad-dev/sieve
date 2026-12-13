@@ -24,6 +24,7 @@ from app.ml.storage import (
     load_baselines_record,
     load_evaluation_record,
     load_experiment_record,
+    verify_run_split_level,
 )
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import (
@@ -114,6 +115,7 @@ def _model_result_from_record(
         reason=None,
         validation_metrics=record.validation_metrics,
         test_metrics=record.test_metrics,
+        test_confidence_intervals=record.test_confidence_intervals,
         training_time_s=record.training_time_s,
         inference_time_s=record.inference_time_s,
         calibrated=record.score_type == "calibrated",
@@ -163,6 +165,7 @@ def _compare_from_evaluation(
             if not isinstance(run_id, str):
                 raise SessionCorrupted("Saved evaluation entry is missing its run_id.")
             record = load_experiment_record(store, session_id, run_id)
+            verify_run_split_level(store, session_id, run_id, record=record)
             models.append(_model_result_from_record(record, primary_metric, best_baseline_score))
         elif status in ("skipped", "failed"):
             try:
@@ -209,6 +212,8 @@ def _compare_from_runs_fallback(store: SessionStore, session_id: str) -> ModelCo
     baselines = _parse_baselines(baselines_data.get("baselines"))
 
     records = [load_experiment_record(store, session_id, rid) for rid in run_ids]
+    for record in records:
+        verify_run_split_level(store, session_id, record.run_id, record=record)
     latest_by_model: dict[str, ExperimentRecord] = {}
     for record in sorted(records, key=lambda r: r.timestamp):
         latest_by_model[record.model_name] = record
