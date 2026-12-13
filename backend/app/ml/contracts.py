@@ -41,6 +41,7 @@ RUN_METADATA_SCHEMA_VERSION = 1
 DEFAULT_TABPFN_FIT_MODE: Literal["fit_preprocessors"] = "fit_preprocessors"
 TabPFNFitMode = Literal["fit_preprocessors", "fit_with_cache"]
 OutputRepresentation = Literal["dense_float64", "pandas_dataframe"]
+SplitLevel = Literal["outer", "full"]
 
 
 class ExcludedColumn(BaseModel):
@@ -71,6 +72,7 @@ class RunMetadata(BaseModel):
     seed: int
     dataset_fingerprint: DatasetFingerprint | None = None
     split_artifact_ref: str | None = None
+    split_level: SplitLevel | None = None
     split_class_balance: dict[str, dict[str, int]] | None = None
     preprocessing_version: str | None = None
     preprocessing_metadata: dict[str, Any] | None = None
@@ -184,6 +186,7 @@ __all__ = [
     "PreprocessorBundle",
     "RunMetadata",
     "SplitBuilder",
+    "SplitLevel",
     "StringCategoryCaster",
     "TabPFNFitMode",
     "effective_tabpfn_fit_mode",

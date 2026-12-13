@@ -52,6 +52,13 @@ class ExperimentRecord(BaseModel):
             "(runs/<run_id>/split.json) when mandatory for this run; null for legacy runs."
         ),
     )
+    split_level: Literal["outer", "full"] | None = Field(
+        default=None,
+        description=(
+            "Durable split-level discriminator written by A3 ('full' for verified Full Level "
+            "60/10/10/20 runs; 'outer' or null for historical outer-only runs)."
+        ),
+    )
     class_imbalance: ClassImbalanceRecord | None = None
     preprocessing_config: dict[str, Any]
     preprocessing_version: str | None = None

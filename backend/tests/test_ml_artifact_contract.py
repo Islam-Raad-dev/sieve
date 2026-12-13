@@ -16,9 +16,12 @@ import pytest
 from sklearn.base import clone
 
 import app.ml.train as train_mod
+from app.core.errors import SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore
 from app.data.preprocess import describe_fitted_preprocessor
+from app.data.split_artifacts import FULL_ARTIFACT_FIELDS, SPLIT_FILENAME, load_split_artifact
 from app.ml import contracts, legacy_compat
+from app.ml.compare import compare_models
 from app.ml.contracts import (
     DEFAULT_TABPFN_FIT_MODE,
     RunMetadata,
@@ -35,6 +38,8 @@ from app.ml.storage import (
     METADATA_FILENAME,
     PIPELINE_FILENAME,
     RUNS_DIRNAME,
+    save_run_artifacts,
+    verify_run_split_level,
 )
 from app.ml.train import train_logistic_regression_run, train_models_job, train_tabpfn_run
 from app.schemas.experiment import DatasetFingerprint, ExperimentRecord
@@ -122,6 +127,7 @@ def test_legacy_compat_reexports_and_pickle_identity(tmp_path: Path) -> None:
     }
     parsed = RunMetadata.model_validate_json(json.dumps(legacy_meta_payload), strict=True)
     assert parsed.dataset_fingerprint is None
+    assert parsed.split_level is None
     assert parsed.split_class_balance is None
     assert parsed.preprocessing_version is None
     assert parsed.fit_mode is None
@@ -163,9 +169,12 @@ def test_run_metadata_experiment_record_and_evaluation_contract(tmp_path: Path) 
             (run_dir / EXPERIMENT_RECORD_FILENAME).read_bytes(), strict=True
         )
 
-        # Split ref, positive_label, effective class counts, dataset fingerprint in metadata.json
+        # Split ref, split_level, positive_label, effective class counts, dataset fingerprint
         assert meta.split_artifact_ref == f"runs/{rid}/split.json"
         assert record.split_artifact_ref == meta.split_artifact_ref
+        assert meta.split_level == "full"
+        assert record.split_level == "full"
+        assert verify_run_split_level(store, session_id, rid) == "full"
         split_doc = json.loads(
             store.resolve_in_session(session_id, meta.split_artifact_ref).read_text(
                 encoding="utf-8"
@@ -323,3 +332,191 @@ def test_nothing_marked_selected_without_evaluation_json(
         for rec_path in runs_root.glob(f"*/{EXPERIMENT_RECORD_FILENAME}"):
             rec = ExperimentRecord.model_validate_json(rec_path.read_bytes(), strict=True)
             assert rec.selected_for_test is False
+
+
+def test_new_full_runs_persist_split_level_full_in_both_documents(tmp_path: Path) -> None:
+    """New Full runs write split_level='full' in metadata.json and experiment_record.json."""
+    store, session_id, _ = _configured_session(tmp_path)
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression", "random_forest"]},
+        lambda _p, _m: None,
+        store=store,
+    )
+    assert len(result["run_ids"]) == 2
+    for rid in result["run_ids"]:
+        run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, rid)
+        raw_meta = json.loads((run_dir / METADATA_FILENAME).read_text(encoding="utf-8"))
+        raw_rec = json.loads((run_dir / EXPERIMENT_RECORD_FILENAME).read_text(encoding="utf-8"))
+        assert raw_meta["split_level"] == "full"
+        assert raw_rec["split_level"] == "full"
+        assert verify_run_split_level(store, session_id, rid) == "full"
+
+    comparison = compare_models(store, session_id)
+    assert comparison.selected_model == result["selected_model"]
+
+    # Non-Full standalone run leaves split_level as None (historical-compatible).
+    df = pd.read_csv(FIXTURE_CSV)
+    feats = [c for c in df.columns if c not in ("converted", "lead_id")]
+    split = temporary_prepare_split(
+        df, target_column="converted", positive_label="1", confirmed_features=feats, seed=42
+    )
+    fp = DatasetFingerprint(sha256="c" * 64, rows=len(df), columns=len(df.columns))
+    lr_prep = train_mod.build_preprocessor(
+        "logistic_regression", train_mod.build_preprocessing_config("logistic_regression", split)
+    )
+    standalone = train_logistic_regression_run(
+        split,
+        lr_prep,
+        dataset=fp,
+        prediction_moment="lead_created",
+        primary_metric="pr_auc",
+        k=20,
+        calibrate=True,
+    )
+    assert standalone.metadata.split_level is None
+    assert standalone.experiment_record.split_level is None
+
+
+def test_declared_full_run_with_missing_full_split_fields_is_rejected(tmp_path: Path) -> None:
+    """A run declared split_level='full' must never be accepted if Full split fields are missing."""
+    store, session_id, _ = _configured_session(tmp_path)
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"]},
+        lambda _p, _m: None,
+        store=store,
+    )
+    rid = result["run_ids"][0]
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, rid)
+    split_path = run_dir / SPLIT_FILENAME
+    meta_path = run_dir / METADATA_FILENAME
+    original_split = split_path.read_text(encoding="utf-8")
+    original_meta = meta_path.read_text(encoding="utf-8")
+
+    # 1. Strip all Full-only fields from split.json so it parses as a valid outer-only v2 split.
+    outer_only_split = json.loads(original_split)
+    for field in FULL_ARTIFACT_FIELDS:
+        outer_only_split.pop(field, None)
+    split_path.write_text(json.dumps(outer_only_split), encoding="utf-8")
+    loaded_split = load_split_artifact(store, session_id, rid)
+    assert loaded_split.calibration is None and loaded_split.effective_partition_sizes is None
+    with pytest.raises(SessionCorrupted, match="split_level='full'"):
+        verify_run_split_level(store, session_id, rid)
+    with pytest.raises(SessionCorrupted, match="split_level='full'"):
+        compare_models(store, session_id)
+
+    # 2. Remove effective_partition_sizes alone from split.json -> rejected.
+    partial_split = json.loads(original_split)
+    partial_split.pop("effective_partition_sizes", None)
+    split_path.write_text(json.dumps(partial_split), encoding="utf-8")
+    with pytest.raises(SessionCorrupted):
+        verify_run_split_level(store, session_id, rid)
+    with pytest.raises(SessionCorrupted):
+        compare_models(store, session_id)
+
+    # 3. Restore split.json, but strip calibration/selection counts from metadata.json -> rejected.
+    split_path.write_text(original_split, encoding="utf-8")
+    degraded_meta = json.loads(original_meta)
+    degraded_meta["split_class_balance"] = {
+        k: v
+        for k, v in degraded_meta["split_class_balance"].items()
+        if k not in ("calibration", "selection")
+    }
+    meta_path.write_text(json.dumps(degraded_meta), encoding="utf-8")
+    with pytest.raises(SessionCorrupted, match="split_level='full'"):
+        verify_run_split_level(store, session_id, rid)
+    with pytest.raises(SessionCorrupted, match="split_level='full'"):
+        compare_models(store, session_id)
+
+
+def test_historical_outer_only_control_without_split_level_still_passes(tmp_path: Path) -> None:
+    """A valid historical outer-only run (split_level absent, no Full fields) still loads."""
+    store, session_id, _ = _configured_session(tmp_path)
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"]},
+        lambda _p, _m: None,
+        store=store,
+    )
+    rid = result["run_ids"][0]
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, rid)
+
+    # Convert persisted run to historical outer-only format: omit split_level & Full fields.
+    meta_doc = json.loads((run_dir / METADATA_FILENAME).read_text(encoding="utf-8"))
+    meta_doc.pop("split_level", None)
+    meta_doc["split_class_balance"] = {
+        k: v
+        for k, v in meta_doc["split_class_balance"].items()
+        if k not in ("calibration", "selection")
+    }
+    (run_dir / METADATA_FILENAME).write_text(json.dumps(meta_doc), encoding="utf-8")
+
+    rec_doc = json.loads((run_dir / EXPERIMENT_RECORD_FILENAME).read_text(encoding="utf-8"))
+    rec_doc.pop("split_level", None)
+    rec_doc["split_class_balance"] = {
+        k: v
+        for k, v in rec_doc["split_class_balance"].items()
+        if k not in ("calibration", "selection")
+    }
+    (run_dir / EXPERIMENT_RECORD_FILENAME).write_text(json.dumps(rec_doc), encoding="utf-8")
+
+    split_doc = json.loads((run_dir / SPLIT_FILENAME).read_text(encoding="utf-8"))
+    for field in FULL_ARTIFACT_FIELDS:
+        split_doc.pop(field, None)
+    (run_dir / SPLIT_FILENAME).write_text(json.dumps(split_doc), encoding="utf-8")
+
+    parsed_meta = RunMetadata.model_validate_json(
+        (run_dir / METADATA_FILENAME).read_bytes(), strict=True
+    )
+    parsed_rec = ExperimentRecord.model_validate_json(
+        (run_dir / EXPERIMENT_RECORD_FILENAME).read_bytes(), strict=True
+    )
+    assert parsed_meta.split_level is None
+    assert parsed_rec.split_level is None
+    assert verify_run_split_level(store, session_id, rid) is None
+    comparison = compare_models(store, session_id)
+    assert comparison.selected_model == "logistic_regression"
+
+
+@pytest.mark.parametrize(
+    ("meta_level", "rec_level"),
+    [("full", "outer"), ("outer", "full"), ("full", None), (None, "full")],
+)
+def test_split_level_mismatch_between_metadata_and_experiment_record_rejected(
+    tmp_path: Path, meta_level: str | None, rec_level: str | None
+) -> None:
+    """Any split_level disagreement between metadata.json and experiment_record.json is rejected."""
+    store, session_id, _ = _configured_session(tmp_path)
+    result = train_models_job(
+        {"session_id": session_id, "models": ["logistic_regression"]},
+        lambda _p, _m: None,
+        store=store,
+    )
+    rid = result["run_ids"][0]
+    run_dir = store.resolve_in_session(session_id, RUNS_DIRNAME, rid)
+
+    meta_doc = json.loads((run_dir / METADATA_FILENAME).read_text(encoding="utf-8"))
+    rec_doc = json.loads((run_dir / EXPERIMENT_RECORD_FILENAME).read_text(encoding="utf-8"))
+    meta_doc["split_level"] = meta_level
+    rec_doc["split_level"] = rec_level
+    (run_dir / METADATA_FILENAME).write_text(json.dumps(meta_doc), encoding="utf-8")
+    (run_dir / EXPERIMENT_RECORD_FILENAME).write_text(json.dumps(rec_doc), encoding="utf-8")
+
+    with pytest.raises(SessionCorrupted, match="mismatched split_level"):
+        verify_run_split_level(store, session_id, rid)
+    with pytest.raises(SessionCorrupted, match="mismatched split_level"):
+        compare_models(store, session_id)
+
+    # save_run_artifacts also refuses writing mismatched split_level values.
+    parsed_meta = RunMetadata.model_validate(meta_doc)
+    parsed_rec = ExperimentRecord.model_validate(rec_doc)
+    model = joblib.load(run_dir / "model.joblib")
+    pipeline = joblib.load(run_dir / PIPELINE_FILENAME)
+    with pytest.raises(ValidationFailed, match="agree on split_level"):
+        save_run_artifacts(
+            store,
+            session_id,
+            rid,
+            model=model,
+            pipeline=pipeline,
+            metadata=parsed_meta,
+            experiment_record=parsed_rec,
+        )

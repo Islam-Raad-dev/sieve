@@ -1019,6 +1019,10 @@ def _persist_and_verify_a2_splits(
                 or artifact.seed != seed
                 or artifact.split_strategy != prepared.split_strategy
                 or artifact.full_level_thresholds != expected_threshold_map
+                or artifact.effective_partition_sizes is None
+                or artifact.effective_class_balance is None
+                or artifact.effective_duplicate_overlap_counts is None
+                or (config.group_column is not None and artifact.effective_group_counts is None)
                 or artifact.train != prepared.train_indices
                 or artifact.valid != prepared.valid_indices
                 or artifact.calibration != prepared.cal_indices
@@ -1365,9 +1369,11 @@ def train_models_job(
                     run_id=run.run_id,
                     model=run.model,
                     pipeline=run.pipeline,
-                    metadata=run.metadata.model_copy(update={"split_artifact_ref": split_ref}),
+                    metadata=run.metadata.model_copy(
+                        update={"split_artifact_ref": split_ref, "split_level": "full"}
+                    ),
                     experiment_record=run.experiment_record.model_copy(
-                        update={"split_artifact_ref": split_ref}
+                        update={"split_artifact_ref": split_ref, "split_level": "full"}
                     ),
                     calibrator=run.calibrator,
                 )
