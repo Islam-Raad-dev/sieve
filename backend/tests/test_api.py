@@ -11,7 +11,6 @@ from app.config.thresholds import get_thresholds
 from app.main import create_app
 
 STUB_CALLS = [
-    ("get", "/eda", {}),
     ("get", "/explain/global", {}),
     ("post", "/explain/local", {"json": {"row_index": 0}}),
     ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
@@ -186,6 +185,16 @@ def test_export_report_includes_quality_findings(client, fixture_bytes):
 
     assert report["quality_findings"] == quality["findings"]
     assert any(finding["code"] == "TOO_FEW_ROWS" for finding in report["quality_findings"])
+
+
+def test_export_report_rejects_invalid_evaluation(client, settings, session_id):
+    runs_dir = settings.storage_root / session_id / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    (runs_dir / "evaluation.json").write_text("{not-json", encoding="utf-8")
+
+    res = client.get(f"/api/v1/sessions/{session_id}/export")
+
+    assert res.status_code == 409
 
 
 def test_quality_report_without_config_runs_target_free_checks(client, session_id):

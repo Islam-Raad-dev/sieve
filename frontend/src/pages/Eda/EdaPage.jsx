@@ -6,7 +6,14 @@ import { RequireSession } from '../../components/RequireSession.jsx';
 import { ApiStates } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
-function Eda({ sessionId }) {
+export function formatHistoricalConversionRate(eda) {
+  if (eda.analysis_status !== 'available' || eda.conversion_rate == null) {
+    return 'Not available';
+  }
+  return `${(eda.conversion_rate * 100).toFixed(1)}%`;
+}
+
+export function Eda({ sessionId }) {
   const result = useApi(() => api.getEda(sessionId), [sessionId]);
   return (
     <ApiStates result={result}>
@@ -15,13 +22,23 @@ function Eda({ sessionId }) {
           <section className="eda-summary">
             <div>
               <p className="summary-label">Historical conversion rate</p>
-              <p className="big-number">{(eda.conversion_rate * 100).toFixed(1)}%</p>
+              <p className="big-number">{formatHistoricalConversionRate(eda)}</p>
             </div>
             <p className="eda-summary-note">
               Descriptive patterns from your historical leads. These patterns do not imply cause and
               effect.
             </p>
           </section>
+          {eda.analysis_status !== 'available' && eda.limitations?.length > 0 ? (
+            <section className="eda-summary">
+              <h2>Why this view is limited</h2>
+              <ul>
+                {eda.limitations.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="eda-insights">
             <h2>What stands out</h2>
             <ul>

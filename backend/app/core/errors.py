@@ -80,6 +80,12 @@ class JobNotFound(AppError):
     message = "This job does not exist."
 
 
+class HeavyJobInProgress(AppError):
+    status_code = 409
+    code = "HEAVY_JOB_IN_PROGRESS"
+    message = "A heavy job is already running. Wait for it to finish before starting another."
+
+
 class UploadError(AppError):
     status_code = 400
     code = "INVALID_UPLOAD"

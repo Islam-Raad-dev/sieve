@@ -95,10 +95,16 @@ class ChartSpec(BaseModel):
 
 class EdaReport(BaseModel):
     session_id: str
-    conversion_rate: float = Field(ge=0, le=1)
-    target_distribution: dict[str, int]
+    analysis_status: Literal["available", "suppressed", "unavailable"] = "available"
+    conversion_rate: float | None = Field(default=None, ge=0, le=1)
+    target_distribution: dict[str, int] | None = None
     charts: list[ChartSpec]
     insights: list[str] = Field(description="Descriptive, non-causal statements.")
+    analyzed_cohort: dict[str, Any] | None = None
+    dataset_fingerprint: dict[str, Any] | None = None
+    provenance: dict[str, Any] | None = None
+    summary: dict[str, Any] | None = None
+    limitations: list[str] = Field(default_factory=list)
 
 
 # --- training & jobs (T-019..T-024) --------------------------------------------------

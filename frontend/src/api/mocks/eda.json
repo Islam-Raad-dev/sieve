@@ -1,5 +1,6 @@
 {
   "session_id": "0123456789abcdef0123456789abcdef",
+  "analysis_status": "available",
   "conversion_rate": 0.323,
   "target_distribution": { "0": 203, "1": 97 },
   "charts": [

@@ -23,6 +23,7 @@ from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 
 from app.config.thresholds import get_thresholds
 from app.core.errors import ValidationFailed
+from app.core.export import build_report
 from app.main import create_app
 from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import (
@@ -824,6 +825,11 @@ def test_full_api_imbalanced_10_pct_fixture_trains_lr_rf_xgboost_under_default_t
         tested = [m for m in cmp.models if m.test_metrics is not None]
         assert len(tested) == 1
         assert tested[0].model_name == cmp.selected_model
+
+        report = build_report(state.store, session_id, [])
+        assert report.model_comparison is not None
+        assert report.model_comparison.selected_model == cmp.selected_model
+        assert report.model_comparison.selection_basis == cmp.selection_basis
 
 
 def test_direct_train_models_job_enforces_injected_thresholds(store, fixture_bytes):
