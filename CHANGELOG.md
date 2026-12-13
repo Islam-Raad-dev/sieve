@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11: Chat answers stream word by word (T-032)
+- Added: the chat answer appears piece by piece while the assistant writes it, in one answer
+  bubble, with "Thinking…" until the first words arrive.
+- Added: hidden reasoning text and Markdown marks are removed while streaming, even when split
+  across pieces.
+- Changed: each SSE `message` event is now a piece of the answer to append, not a whole message.
+
 ## 2026-12-10: Refresh implementation status and export findings
 - Updated: README reflects all four core models and the implemented warning-acknowledgement flow.
 - Fixed: `/export` includes findings from the shared quality service (T-034).

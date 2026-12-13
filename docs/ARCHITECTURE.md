@@ -110,9 +110,12 @@ calls `mark_interrupted()`. Interrupted jobs are never resumed; the user restart
 ## 6. Chat streaming
 `POST /sessions/{id}/chat` returns `text/event-stream` with events:
 `status` (`{llm_available, reason, notice}`), `message` (`{text}`), `done` (`{}`).
+Each `message` carries the next piece of one answer; the chat panel appends the pieces to a
+single answer bubble (T-032). Without an LLM only `status` (with the reason) and `done` are sent.
 The React client (`streamChat` in `frontend/src/api/client.js`) reads the stream with `fetch`.
-Target design (T-030/T-031): agent selects tools via the registry → tool outputs →
-`build_llm_input()` (the only place that builds LLM input) → Groq (OpenAI-compatible API) → streamed text.
+Flow (T-030..T-032): the agent selects tools via the registry → tool outputs →
+`app/agent/llm_input.py` (the only module that builds LLM input) → Groq (OpenAI-compatible API,
+`"stream": true`) → answer pieces cleaned of reasoning blocks and Markdown → `message` events.
 
 ## 7. Security boundaries
 - Uploaded files: extension `.csv`, size limit, binary check, UTF-8 only, pandas parse; nothing
