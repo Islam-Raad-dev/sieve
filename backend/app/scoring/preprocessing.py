@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -12,6 +14,35 @@ from app.data.preprocess import ModelPreprocessor, describe_fitted_preprocessor
 from app.data.preprocess_metadata import PreprocessingMetadata
 from app.data.preprocess_schema import PreprocessingConfig
 from app.ml.contracts import RunMetadata
+from app.schemas.experiment import ExperimentRecord
+
+T015_PREPROCESSING_VERSION = "a2_t015-v1"
+
+
+def validate_saved_a2_preprocessor(
+    pipeline: ModelPreprocessor, metadata: RunMetadata, record: ExperimentRecord
+) -> None:
+    """Bind both persisted descriptions and the released JSON policy to the fitted pipeline."""
+    fitted = validate_a2_preprocessor(pipeline, metadata)
+    error = "The saved T-015 preprocessing contract does not match the fitted pipeline."
+    try:
+        config = dict(record.preprocessing_config)
+        if config.pop("source", None) != "a2_t015":
+            raise ValueError("Unexpected T-015 policy source.")
+        policy = PreprocessingConfig.model_validate_json(json.dumps(config))
+        descriptions = tuple(
+            PreprocessingMetadata.model_validate_json(json.dumps(document.preprocessing_metadata))
+            for document in (metadata, record)
+        )
+    except (TypeError, ValueError):
+        raise SessionCorrupted(error) from None
+    if (
+        policy != pipeline.config_
+        or any(description != fitted for description in descriptions)
+        or metadata.output_representation != fitted.output_representation
+        or tuple(metadata.categorical_indices) != fitted.categorical_indices
+    ):
+        raise SessionCorrupted(error)
 
 
 def _dense_feature_sources(

@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.sparse import issparse, sparray, spmatrix
 
 from app.core.errors import AppError, SessionCorrupted
 from app.data.preprocess import ModelPreprocessor
@@ -19,7 +20,7 @@ PROBABILITY_SUM_TOLERANCE = 1e-7
 
 def transform_features(
     bundle: RunBundle, frame: pd.DataFrame, *, for_explanation: bool = False
-) -> tuple[np.ndarray | pd.DataFrame, tuple[PreprocessingDiagnostic, ...]]:
+) -> tuple[np.ndarray | pd.DataFrame | sparray | spmatrix, tuple[PreprocessingDiagnostic, ...]]:
     """Transform once using the fitted policy and validate the representation for inference."""
     pipeline = bundle.pipeline
     description = (
@@ -48,7 +49,10 @@ def transform_features(
     error = f"The saved preprocessing pipeline returned {output}."
     if getattr(matrix, "shape", None) != (len(frame), len(bundle.metadata.feature_names_out)):
         raise SessionCorrupted(error)
-    if description is not None and description.output_representation == "pandas_dataframe":
+    if description is None:
+        if not isinstance(matrix, np.ndarray) and not issparse(matrix):
+            raise SessionCorrupted(error)
+    elif description.output_representation == "pandas_dataframe":
         if (
             not isinstance(matrix, pd.DataFrame)
             or tuple(matrix.columns) != description.feature_names_out
@@ -64,9 +68,10 @@ def transform_features(
             )
         ):
             raise SessionCorrupted(error)
-    elif not isinstance(matrix, np.ndarray) or (
-        description is not None
-        and (matrix.dtype != np.dtype("float64") or not np.isfinite(matrix).all())
+    elif (
+        not isinstance(matrix, np.ndarray)
+        or matrix.dtype != np.dtype("float64")
+        or not np.isfinite(matrix).all()
     ):
         raise SessionCorrupted(error)
     return matrix, diagnostics

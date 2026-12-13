@@ -7,7 +7,7 @@ import numpy as np
 from sklearn.utils.validation import check_is_fitted
 
 from app.core.errors import SessionCorrupted
-from app.ml.contracts import RunMetadata
+from app.ml.contracts import DEFAULT_TABPFN_FIT_MODE, RunMetadata, effective_tabpfn_fit_mode
 from app.ml.tabpfn_support import (
     TABPFN_DEFAULT_CHECKPOINT,
     TABPFN_LICENSE_NOTE,
@@ -24,6 +24,17 @@ TABPFN_DEVICE_UNAVAILABLE = (
 
 def validate_tabpfn_record(metadata: RunMetadata, record: ExperimentRecord) -> str:
     params = record.hyperparameters
+    mode = effective_tabpfn_fit_mode(metadata)
+    saved_mode = params.get("fit_mode")
+    if (
+        mode != DEFAULT_TABPFN_FIT_MODE
+        or ("fit_mode" in params and saved_mode != mode)
+        or (
+            metadata.preprocessing_version is not None
+            and (metadata.fit_mode != mode or saved_mode != mode)
+        )
+    ):
+        raise SessionCorrupted("This saved TabPFN model has an unsupported fit mode.")
     device = params.get("device")
     if device not in ("cpu", "cuda", "mps"):
         raise SessionCorrupted("This saved TabPFN model has invalid device metadata.")
@@ -106,10 +117,18 @@ def validate_fitted_tabpfn(model: Any, metadata: RunMetadata, record: Experiment
         raise SessionCorrupted("This fitted TabPFN model has an unexpected class contract.")
     width = len(metadata.feature_names_out)
     rows = sum(record.split_class_balance["train"].values())
-    if model.n_features_in_ != width or model.feature_names_in_ is not None:
+    if metadata.output_representation == "pandas_dataframe":
+        names_match = np.array_equal(model.feature_names_in_, metadata.feature_names_out)
+        categories_match = (
+            list(model.categorical_features_indices_ or []) == metadata.categorical_indices
+        )
+    else:
+        names_match = model.feature_names_in_ is None
+        categories_match = not model.categorical_features_indices_
+    if model.n_features_in_ != width or not names_match or not categories_match:
         raise SessionCorrupted("This fitted TabPFN model has an unexpected feature schema.")
     if (
-        model.fit_mode != "fit_preprocessors"
+        model.fit_mode != effective_tabpfn_fit_mode(metadata)
         or not isinstance(model.executor_, InferenceEngineCachePreprocessing)
         or not model.executor_.ensemble_members
         or model.n_train_samples_ != rows

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13 — A4 production T-015 and Full provenance (T-025–T-028)
+
+- Score and historical Explain load the published A3 model through the matching fitted T-015
+  policy and lineage. The legacy ColumnTransformer and both LR replay families remain supported.
+- Declared Full runs require a consistent marker, complete split artifact, and matching dataset,
+  label and counts. Explain reuses verified outer validation rows in their saved order.
+- TabPFN Score accepts native fitted DataFrame inputs in `fit_preprocessors` mode. TabPFN
+  attribution and production KV-cache activation remain H6 work.
+
 ## 2026-12-12 — A4 consumer foundations (T-025–T-028)
 
 - Historical Explain reconciles saved Full provenance with the fitted run while using the

@@ -436,6 +436,11 @@ def legacy_authoritative_selection(store, session_id, run):
     (run.run_dir / "experiment_record.json").write_text(
         legacy_record.model_dump_json(), encoding="utf-8"
     )
+    # The historical writer kept partition counts in the experiment record only.
+    metadata_path = run.run_dir / "metadata.json"
+    metadata = json.loads(metadata_path.read_bytes())
+    metadata.pop("split_class_balance", None)
+    metadata_path.write_text(json.dumps(metadata), encoding="utf-8")
     data = {
         "schema_version": 1,
         "selection_basis": "validation",
@@ -826,12 +831,12 @@ def test_explicit_run_validates_split_references(
     load_binary.assert_not_called()
 
 
-@pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost"])
+@pytest.mark.parametrize(("model_name", "seed"), [("logistic_regression", 2), ("xgboost", 3)])
 def test_authoritative_calibrated_winner_scores_via_saved_calibrator(
-    store, model_name, monkeypatch
+    store, model_name, seed, monkeypatch
 ):
     # This synthetic dataset produces genuinely calibrated winners through the production job.
-    session_id = store.create(to_csv_bytes(make_leads(seed=2))).session_id
+    session_id = store.create(to_csv_bytes(make_leads(seed=seed))).session_id
     selection = _publish_training_selection(store, session_id, model_name)
     winner = selection["selected_run_id"]
     alternate = build_model_run(store, session_id)
@@ -970,7 +975,7 @@ def test_calibrator_execution_failure_is_not_an_optional_factor_failure(
 
 @pytest.mark.parametrize(
     ("seed", "score_kind"),
-    [(1, "relative_score"), (2, "calibrated_probability")],
+    [(1, "relative_score"), (3, "calibrated_probability")],
 )
 def test_random_forest_winner_and_explicit_override(store, seed, score_kind):
     session_id = store.create(to_csv_bytes(make_leads(seed=seed))).session_id

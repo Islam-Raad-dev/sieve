@@ -29,9 +29,12 @@ def historical_validation(
 ) -> tuple[pd.DataFrame, ValidationProvenance]:
     """Recover persisted rows or replay eligible markerless LR runs with no split file.
 
-    An authoritative caller may require Full membership once the producer declares it.
+    A declared Full run already has one verified snapshot from the loader.
     """
     meta = bundle.metadata
+    if bundle.full_validation_rows is not None:
+        return bundle.full_validation_rows, "persisted"
+    require_full = require_full or meta.split_level == "full"
     error = "The saved split does not match the fitted run. Retrain to recreate it."
     try:
         path = store.session_dir(session_id) / RUNS_DIRNAME / meta.run_id / SPLIT_FILENAME
@@ -39,7 +42,7 @@ def historical_validation(
             raise SessionCorrupted(error)
         mode = path.lstat().st_mode
     except FileNotFoundError:
-        if require_full or meta.split_artifact_ref is not None:
+        if require_full or meta.split_level is not None or meta.split_artifact_ref is not None:
             raise SessionCorrupted(
                 "The required saved validation split is missing. Retrain to recreate it."
             ) from None

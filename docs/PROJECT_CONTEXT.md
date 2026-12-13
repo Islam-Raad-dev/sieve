@@ -2,12 +2,32 @@
 
 ## Current status
 
-The pending A4 synchronization targets merged main at `6edd56e`. It includes PR #35's
-saved-cohort EDA, the released T-015 and T-016 interfaces, T-048 and the existing export,
-four-model training, dashboard, and Groq chat. The combined branch ranks leads with all four
-core models and explains historical LR, Random Forest and XGBoost runs. Production adoption
-of the final T-015 preprocessor and Full split is pending A3. Mock mode displays sample fixtures.
+The H5-F integration is on `kareem.dev`, with the merge of main `902292b` pending human review.
+Main includes A3 PR #34 and PR #35's saved-cohort EDA. Production training publishes T-015 models
+with Full split provenance. The combined branch ranks leads with all four core models and explains
+historical LR, Random Forest and XGBoost runs. Mock mode displays sample fixtures.
 Task status lives in TASKS.md.
+
+## Last session - A4 production integration (H5-F, 2026-12-13)
+
+- The A4 loader checks the paired run documents, fitted policy and descriptions, model/feature
+  schema, saved calibration, and the published winner. See [A3 artifact contract](A3_ARTIFACT_CONTRACT.md).
+- Both documents identify a declared Full run. Score and Explain reject missing or damaged required
+  provenance. Historical SHAP uses one verified snapshot in exact outer validation order.
+  Eligible markerless LR still replays only when the split is absent. Optional attribution failures
+  still preserve valid ranks. Current PII safeguards, UI-only tools and T-048 remain in effect.
+- Native TabPFN consumes `fit_preprocessors` artifacts. H6 must benchmark fitted-context cache modes
+  on the final native pipeline and validate reproducible SHAP against exact small coalitions under
+  explicit runtime and memory limits. See the external H5-F evidence before changing availability.
+- The bounded native CPU run published and scored two identical uploads. A fresh offline process
+  with an empty checkpoint cache matched pre-serialization scores exactly, with refitting and
+  executor initialization blocked. This run selected relative scoring. TabPFN Explain and factors
+  remain unavailable.
+- Focused verification passed 17 tests on the merged-main archive and 361 integrated backend cases
+  (five checkpoint-dependent tests skipped in the empty-cache suite), including live OpenAPI. Public
+  cases covered LR stratified, XGBoost group and RF chronological splits, plus EDA invalidation.
+  Frontend Models, Score, Explain and API passed 27 tests with installed Vitest 3.2.7 (lock 4.1.12).
+  Ruff, pip check, frontend lint and build passed. Comprehensive verification remains H7.
 
 ## Prior main handoffs
 
@@ -834,7 +854,7 @@ saved v2 split provenance. Eligible LR runs can also use validated stratified re
   removing it from `app.ml.contracts`. Keep the exact legacy replay behavior while validating
   the eventual T-015 and T-016 Full artifact contracts separately.
 
-## Last session - A4 consumer foundations
+## Previous A4 session - consumer foundations before PR #34
 
 - **Baseline** `kareem.dev` at `0700124`, with main `6edd56e` pending as a merge. PR #35
   supplies active saved-cohort EDA, config invalidation, and its status-aware UI. Its EDA

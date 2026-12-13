@@ -1,4 +1,4 @@
-"""Use the released A2 contracts without enabling new A3 artifacts in production."""
+"""Validate released A2 fitted representations and historical split compatibility."""
 
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ def test_reconcile_full_runs_and_preserve_order(store, full_run, monkeypatch, da
         historical_validation(store, session_id, bundle, record, require_full=True)
 
 
-def test_production_loader_keeps_t015_artifact_dispatch_disabled(store, full_run):
+def test_untagged_t015_pipeline_cannot_enter_the_legacy_loader(store, full_run):
     session_id, legacy, record = full_run
     frame = pd.DataFrame({"number": [1, 2, 3, 4]})
     policy = PreprocessingConfig(

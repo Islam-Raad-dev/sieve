@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import Mock
 
 import numpy as np
@@ -10,12 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config.thresholds import get_thresholds
-from app.data.split_artifacts import SPLIT_FILENAME, load_split_artifact
+from app.data.preprocess import ModelPreprocessor
+from app.data.split_artifacts import FULL_ARTIFACT_FIELDS, SPLIT_FILENAME, load_split_artifact
 from app.data.upload import parse_csv
 from app.explain.history import historical_validation
 from app.main import create_app
-from app.ml.storage import RUNS_DIRNAME, load_evaluation_record
+from app.ml.storage import EVALUATION_FILENAME, RUNS_DIRNAME, load_evaluation_record
 from app.ml.tabpfn_support import has_local_tabpfn_v2_weights
+from app.schemas.workflow import SessionConfigRequest
 from app.scoring.loader import load_run, select_run_id
 from app.scoring.score import score_leads
 from app.scoring.uploads import parse_new_leads
@@ -100,7 +103,7 @@ def test_score_validation_uses_existing_http_errors(client, monkeypatch):
     assert_error(upload(client, path, b"company_size\n30\n"), 413, "FILE_TOO_LARGE")
 
 
-def _train_public_run(client, historical, columns, model_name, *, timeout=30):
+def _train_public_run(client, historical, columns, model_name, *, timeout=60, **split_settings):
     state = client.app.state.sieve
     created = upload(client, "/api/v1/sessions", historical, "historical.csv")
     assert created.status_code == 201, created.text
@@ -111,6 +114,7 @@ def _train_public_run(client, historical, columns, model_name, *, timeout=30):
         "positive_label": "1",
         "confirmed_features": columns,
         "prediction_moment": "before first demo",
+        **split_settings,
     }
     configured = client.put(f"{path}/config", json=config)
     assert configured.status_code == 200, configured.text
@@ -145,6 +149,9 @@ def _assert_published_run(store, session_id, publication):
     expected_ref = f"{RUNS_DIRNAME}/{winner}/{SPLIT_FILENAME}"
     assert selected["split_artifact_ref"] == bundle.metadata.split_artifact_ref == expected_ref
     assert record.split_artifact_ref == expected_ref
+    assert bundle.metadata.split_level == record.split_level == "full"
+    assert bundle.metadata.preprocessing_version == record.preprocessing_version == "a2_t015-v1"
+    assert type(bundle.pipeline) is ModelPreprocessor
     assert selected["calibration_method"] == bundle.metadata.calibration_method
     assert selected["score_type"] == bundle.metadata.score_type == record.score_type
     return bundle, record
@@ -165,12 +172,31 @@ def _assert_saved_score_parity(result, bundle, leads):
     np.testing.assert_array_equal([row["score"] for row in result["leads"]], expected[order])
 
 
-@pytest.mark.parametrize("model_name", ["logistic_regression", "xgboost", "random_forest"])
-def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(client, model_name):
+@pytest.mark.parametrize(
+    ("model_name", "strategy"),
+    [
+        ("logistic_regression", "stratified"),
+        ("xgboost", "group"),
+        ("random_forest", "chronological"),
+    ],
+)
+def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(
+    client, model_name, strategy, monkeypatch
+):
     store = client.app.state.sieve.store
-    historical = to_csv_bytes(make_leads(1200, seed=2))
+    frame = make_leads(1200, seed=2)
+    split_settings = {}
+    if strategy == "group":
+        frame["account_group"] = [f"g{i // 4:04}" for i in range(len(frame))]
+        split_settings["group_column"] = "account_group"
+    elif strategy == "chronological":
+        frame["first_seen"] = pd.date_range("2024-01-01", periods=len(frame), freq="h").astype(str)
+        split_settings["time_column"] = "first_seen"
+    historical = to_csv_bytes(frame)
     columns = ["industry", "lead_source", "company_size", "noise"]
-    session_id, publication = _train_public_run(client, historical, columns, model_name)
+    session_id, publication = _train_public_run(
+        client, historical, columns, model_name, **split_settings
+    )
     path = f"/api/v1/sessions/{session_id}"
     winner = publication["selected_run_id"]
     alternate = build_model_run(store, session_id, features=columns)
@@ -186,8 +212,10 @@ def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(client, 
     rows, provenance = historical_validation(store, session_id, bundle, record)
     assert provenance == "persisted"
     assert split.schema_version == 2
+    assert split.split_strategy == strategy
     assert rows.index.tolist() == split.valid
     assert set(rows.index).isdisjoint(split.train + split.test)
+    assert set(rows.index) == set(split.calibration) | set(split.selection)
     assert len(rows) == sum(
         sum(record.split_class_balance[part].values()) for part in ("calibration", "selection")
     )
@@ -239,6 +267,7 @@ def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(client, 
 
     for seed in (3, 5):
         new = make_leads(12, seed=seed)[columns]
+        new.loc[0, "industry"] = "synthetic-unseen-industry"
         upload_bytes = to_csv_bytes(pd.concat([new, new.iloc[[0]]], ignore_index=True))
         uploaded = parse_new_leads(upload_bytes)
         scored = upload(client, f"{path}/score", upload_bytes, f"new-{seed}.csv")
@@ -247,6 +276,8 @@ def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(client, 
         assert ranked == score_leads(store, session_id, uploaded).model_dump(mode="json")
         assert ranked["model_version"] == f"{winner} (v1.0)"
         assert any(row["top_factors"] for row in ranked["leads"])
+        assert "UNSEEN_CATEGORY" in [finding["code"] for finding in ranked["warnings"]]
+        assert "synthetic-unseen-industry" not in scored.text
         _assert_saved_score_parity(ranked, bundle, uploaded)
         twins = [item for item in ranked["leads"] if item["row_index"] in (0, len(new))]
         assert [item["row_index"] for item in twins] == [0, len(new)]
@@ -259,28 +290,69 @@ def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(client, 
     split_path = runs / winner / SPLIT_FILENAME
     original_split = split_path.read_bytes()
     split_path.unlink()
-    for damage in ("missing", "corrupt"):
+    for damage in ("missing", "corrupt", "stripped"):
         if damage == "corrupt":
             split_path.write_bytes(b"{")
+        elif damage == "stripped":
+            outer = json.loads(original_split)
+            for field in FULL_ARTIFACT_FIELDS:
+                outer.pop(field, None)
+            split_path.write_text(json.dumps(outer), encoding="utf-8")
+            assert load_split_artifact(store, session_id, winner).calibration is None
         assert_error(client.get(f"{path}/explain/global"), 409, "SESSION_CORRUPTED")
         assert_error(
             client.post(f"{path}/explain/local", json={"row_index": index}),
             409,
             "SESSION_CORRUPTED",
         )
-        response = upload(client, f"{path}/score", upload_bytes)
-        assert response.status_code == 200, response.text
-        result = response.json()
-        if model_name == "logistic_regression":
-            assert result["leads"] == [dict(row, top_factors=[]) for row in ranked["leads"]]
-            assert [item["code"] for item in result["warnings"]] == [
-                *[item["code"] for item in ranked["warnings"]],
-                "TOP_FACTORS_UNAVAILABLE",
-            ]
-            _assert_saved_score_parity(result, bundle, uploaded)
-        else:
-            assert result == ranked
+        assert_error(upload(client, f"{path}/score", upload_bytes), 409, "SESSION_CORRUPTED")
     split_path.write_bytes(original_split)
+    if strategy == "stratified":
+        with monkeypatch.context() as context:
+            context.setattr("app.scoring.score.compute_grouped_shap", Mock(side_effect=ValueError))
+            optional = upload(client, f"{path}/score", upload_bytes)
+        assert optional.status_code == 200, optional.text
+        assert optional.json()["leads"] == [dict(row, top_factors=[]) for row in ranked["leads"]]
+        assert optional.json()["warnings"][-1]["code"] == "TOP_FACTORS_UNAVAILABLE"
+
+        evaluation_path = runs / EVALUATION_FILENAME
+        original_evaluation = evaluation_path.read_bytes()
+        altered_evaluation = json.loads(original_evaluation)
+        altered_evaluation["models"][0]["score_type"] = (
+            "relative" if record.score_type == "calibrated" else "calibrated"
+        )
+        evaluation_path.write_text(json.dumps(altered_evaluation), encoding="utf-8")
+        assert_error(upload(client, f"{path}/score", upload_bytes), 409, "SESSION_CORRUPTED")
+        evaluation_path.write_bytes(original_evaluation)
+
+        for filename, field, bad in (
+            ("metadata.json", "split_level", None),
+            ("metadata.json", "preprocessing_version", "a2_t015-v999"),
+            ("metadata.json", "preprocessing_metadata", None),
+            ("experiment_record.json", "preprocessing_config", {"source": "a2_t015"}),
+        ):
+            artifact_path = runs / winner / filename
+            original = artifact_path.read_bytes()
+            document = json.loads(original)
+            document[field] = bad
+            artifact_path.write_text(json.dumps(document), encoding="utf-8")
+            assert_error(upload(client, f"{path}/score", upload_bytes), 409, "SESSION_CORRUPTED")
+            artifact_path.write_bytes(original)
+
+        eda = client.get(f"{path}/eda")
+        assert eda.status_code == 200, eda.text
+        assert eda.json()["provenance"]["run_id"] == winner
+        config = {name: metadata.config[name] for name in SessionConfigRequest.model_fields}
+        config["personal_data_columns"] = ["industry"]
+        config["confirmed_features"] = [column for column in columns if column != "industry"]
+        assert client.put(f"{path}/config", json=config).status_code == 200
+        assert store.load(session_id).active_eda_cohort is None
+        assert_error(client.get(f"{path}/eda"), 422, "VALIDATION_ERROR")
+        assert_error(upload(client, f"{path}/score", upload_bytes), 422, "VALIDATION_ERROR")
+        assert_error(client.get(f"{path}/explain/global"), 422, "VALIDATION_ERROR")
+        config["personal_data_columns"] = []
+        config["confirmed_features"] = columns
+        assert client.put(f"{path}/config", json=config).status_code == 200
     (runs / winner / "model.joblib").write_bytes(b"damaged")
     assert_error(upload(client, f"{path}/score", upload_bytes), 409, "SESSION_CORRUPTED")
 

@@ -1,13 +1,4 @@
-"""Test helper (A4): save a REAL training run so A4 can work without waiting for A3.
-
-It calls A3's own model trainers and `save_run_artifacts`, so the files match
-exactly what the training job writes:
-
-    <session>/runs/<run_id>/model.joblib, pipeline.joblib, metadata.json, experiment_record.json
-
-[TEMPORARY] The two lines marked "A2 adapter" use the temporary split/preprocessing code.
-When T-015/T-016 are merged, change only those two lines.
-"""
+"""Write real models with the historical A3 preprocessing and split contracts for A4 tests."""
 
 from __future__ import annotations
 
@@ -21,8 +12,9 @@ from app.data.upload import parse_csv
 from app.ml.contracts import (
     PreparedSplit,
     RunMetadata,
-    temporary_build_preprocessor,  # A2 adapter
-    temporary_prepare_split,  # A2 adapter
+    temporary_build_preprocessor,
+    temporary_partition_validation_split,
+    temporary_prepare_split,
 )
 from app.ml.storage import save_run_artifacts
 from app.ml.train import (
@@ -38,7 +30,7 @@ class FixtureRun:
     run_id: str
     run_dir: Path
     metadata: RunMetadata
-    split: PreparedSplit  # in memory only: the real split is not persisted (open question Q2)
+    split: PreparedSplit
 
 
 def build_model_run(
@@ -68,6 +60,8 @@ def build_model_run(
         split, _ = prepare_run_split(
             frame, config, store=store, session_id=session_id, run_id=run_id, seed=seed
         )
+        # The historical producer saved only the outer membership, then partitioned it for A3.
+        split = temporary_partition_validation_split(split)
     else:
         split = temporary_prepare_split(frame, seed=seed, **config)
     preprocessor = temporary_build_preprocessor(
