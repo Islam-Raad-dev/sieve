@@ -30,7 +30,7 @@ from pydantic import ValidationError
 from app.core.errors import SessionCorrupted, ValidationFailed
 from app.core.session_store import SessionStore, atomic_write_bytes, atomic_write_json
 from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
-from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata
+from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata, SplitLevel
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName
 
@@ -152,6 +152,12 @@ def save_run_artifacts(
                 "The declared split_artifact_ref file must exist before saving run artifacts."
             )
 
+    if metadata.split_level != experiment_record.split_level:
+        raise ValidationFailed(
+            "Run metadata and experiment record must agree on split_level "
+            f"(metadata={metadata.split_level!r}, record={experiment_record.split_level!r})."
+        )
+
     if calibrator is not None:
         if not isinstance(calibrator, ProbabilityCalibrator):
             raise ValidationFailed("Calibrator artifact must be a ProbabilityCalibrator.")
@@ -250,6 +256,104 @@ def load_run_metadata(store: SessionStore, session_id: str, run_id: str) -> RunM
         return RunMetadata.model_validate(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError, ValidationError) as exc:
         raise SessionCorrupted("This run metadata file is damaged.") from exc
+
+
+def verify_run_split_level(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+    *,
+    metadata: RunMetadata | None = None,
+    record: ExperimentRecord | None = None,
+) -> SplitLevel | None:
+    """Verify split_level consistency across metadata.json, experiment_record.json, and split.json.
+
+    - Historical runs with missing/null (or ``"outer"``) ``split_level`` remain accepted.
+    - Any disagreement between ``metadata.json`` and ``experiment_record.json`` is rejected.
+    - A run declared ``split_level == "full"`` MUST carry Full-level split fields and is
+      never silently downgraded to a historical outer-only run.
+    """
+    validate_run_id(run_id)
+    store.load(session_id)
+
+    resolved_meta = metadata
+    if resolved_meta is None:
+        meta_path = store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, METADATA_FILENAME)
+        if meta_path.is_file() or record is None:
+            resolved_meta = load_run_metadata(store, session_id, run_id)
+
+    resolved_record = record
+    if resolved_record is None:
+        rec_path = store.resolve_in_session(
+            session_id, RUNS_DIRNAME, run_id, EXPERIMENT_RECORD_FILENAME
+        )
+        if rec_path.is_file() or resolved_meta is None:
+            resolved_record = load_experiment_record(store, session_id, run_id)
+
+    if resolved_meta is not None and resolved_record is not None:
+        if resolved_meta.split_level != resolved_record.split_level:
+            raise SessionCorrupted(
+                f"Run '{run_id}' has mismatched split_level between metadata.json "
+                f"({resolved_meta.split_level!r}) and experiment_record.json "
+                f"({resolved_record.split_level!r})."
+            )
+        level: SplitLevel | None = resolved_meta.split_level
+    elif resolved_meta is not None:
+        level = resolved_meta.split_level
+    else:
+        assert resolved_record is not None
+        level = resolved_record.split_level
+
+    if level != "full":
+        return level
+
+    # Declared Full run: refuse downgrade when split_artifact_ref, metadata counts, or
+    # Full-only split.json fields are missing.
+    if resolved_meta is not None and not resolved_meta.split_artifact_ref:
+        raise SessionCorrupted(
+            f"Run '{run_id}' is declared split_level='full' but metadata.json is missing "
+            "split_artifact_ref."
+        )
+    if resolved_record is not None and not resolved_record.split_artifact_ref:
+        raise SessionCorrupted(
+            f"Run '{run_id}' is declared split_level='full' but experiment_record.json is "
+            "missing split_artifact_ref."
+        )
+
+    required_full_parts = {"train", "calibration", "selection", "test"}
+    if resolved_meta is not None and resolved_meta.split_class_balance is not None:
+        if not required_full_parts.issubset(resolved_meta.split_class_balance):
+            raise SessionCorrupted(
+                f"Run '{run_id}' is declared split_level='full' but metadata.json "
+                "split_class_balance is missing Full-level partitions (calibration/selection)."
+            )
+    if resolved_record is not None and resolved_record.split_class_balance:
+        if not required_full_parts.issubset(resolved_record.split_class_balance):
+            raise SessionCorrupted(
+                f"Run '{run_id}' is declared split_level='full' but experiment_record.json "
+                "split_class_balance is missing Full-level partitions (calibration/selection)."
+            )
+
+    from app.data.split_artifacts import load_split_artifact
+
+    artifact = load_split_artifact(store, session_id, run_id)
+    has_full_fields = (
+        artifact.schema_version == 2
+        and artifact.calibration is not None
+        and artifact.selection is not None
+        and artifact.positive_label is not None
+        and artifact.full_level_thresholds is not None
+        and artifact.effective_partition_sizes is not None
+        and artifact.effective_class_balance is not None
+        and artifact.effective_duplicate_overlap_counts is not None
+        and (artifact.group_column is None or artifact.effective_group_counts is not None)
+    )
+    if not has_full_fields:
+        raise SessionCorrupted(
+            f"Run '{run_id}' is declared split_level='full' but split.json is missing "
+            "required Full-level split fields; refusing downgrade to outer-only."
+        )
+    return "full"
 
 
 def load_calibrator(

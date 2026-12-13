@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.workflow import CalibrationReport, Metrics
+from app.schemas.workflow import CalibrationReport, MetricConfidenceInterval, Metrics
 
 
 class DatasetFingerprint(BaseModel):
@@ -52,8 +52,20 @@ class ExperimentRecord(BaseModel):
             "(runs/<run_id>/split.json) when mandatory for this run; null for legacy runs."
         ),
     )
+    split_level: Literal["outer", "full"] | None = Field(
+        default=None,
+        description=(
+            "Durable split-level discriminator written by A3 ('full' for verified Full Level "
+            "60/10/10/20 runs; 'outer' or null for historical outer-only runs)."
+        ),
+    )
     class_imbalance: ClassImbalanceRecord | None = None
     preprocessing_config: dict[str, Any]
+    preprocessing_version: str | None = None
+    preprocessing_metadata: dict[str, Any] | None = None
+    output_representation: Literal["dense_float64", "pandas_dataframe"] | None = None
+    categorical_indices: list[int] = Field(default_factory=list)
+    fit_mode: Literal["fit_preprocessors", "fit_with_cache"] | None = None
     model_name: str
     model_version: str
     score_type: Literal["relative", "calibrated"] = "relative"
@@ -65,6 +77,7 @@ class ExperimentRecord(BaseModel):
     test_evaluation_count: int = 0
     validation_metrics: Metrics
     test_metrics: Metrics | None = None
+    test_confidence_intervals: dict[str, MetricConfidenceInterval] | None = None
     training_time_s: float
     inference_time_s: float | None = None
     warnings: list[str] = Field(default_factory=list)
