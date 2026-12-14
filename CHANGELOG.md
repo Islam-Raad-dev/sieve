@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: Verified Full Train recovery (T-017)
+- Reused one validated CSV snapshot for exact saved Train recovery; optional caller frames
+  receive the complete native Full validation on a defensive copy, followed by a byte recheck.
+- Preserved artifact schemas, atomic writes, historical readers and current EDA API behavior.
+  Added 162 recovery/EDA composition cases with mandatory native Full-reader coverage.
+
 ## 2026-12-12: A3 integration of T-015/T-016, fit_mode, bootstrap CIs, and legacy_compat (PR #34, A3-only)
 - Added: A3 production wiring of A2 T-016 Full Level 60/10/10/20 splits and A2 T-015 model-specific `ModelPreprocessor` (`preprocessing_version`, `preprocessing_metadata`, `output_representation`, `categorical_indices`), TabPFN `fit_mode` persistence, additive `RunMetadata` fields (`dataset_fingerprint`, `split_class_balance`), `evaluation.json` selected-run candidate invariants, and `docs/A3_ARTIFACT_CONTRACT.md`.
 - Added: durable `split_level` discriminator (`"full"` | `"outer"` | `null`) in `RunMetadata` and `ExperimentRecord`, persisted as `"full"` on verified Full runs and enforced by `verify_run_split_level` (rejecting mismatches and Full runs with stripped Full split fields while keeping historical outer-only runs compatible).

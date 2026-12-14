@@ -2,6 +2,12 @@
 
 ## Current status
 
+A2 publication update (2026-12-14): the authorized isolated branch
+`a2/verified-recovery-identities` starts from main `902292b`. Its Train recovery uses the
+native Full reader and one validated source snapshot. The existing active EDA adapter,
+HTTP 422 behavior and shared API schemas are preserved. Original worktrees/stashes and
+Draft PR #29 remain untouched. The following team status is a preserved historical snapshot.
+
 As of 2026-12-12 (`main` through PR #28), upload, saved setup,
 quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
 four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
@@ -26,6 +32,17 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / author:** 2026-12-14, Azzahraa (A2), authorized clean feature branch from `902292b`.
+- **Done:** Reconciled validated Train snapshot reuse with main's complete Full reader.
+  Defensive optional-frame validation, saved iloc order, index labels and final byte checks
+  are retained; schema, writer, historical readers and A3 implementation are unchanged.
+- **Checks:** 162 recovery/saved-Train EDA cases passed with native Full coverage; Ruff,
+  changed-file formatting and whitespace passed. No dependencies changed.
+- **Next / limits:** Add the independently tested identity slice in the second logical commit.
+  No pre-training manifest, lock lifecycle, API/cloud integration or production-policy approval
+  is included. This replaces the remaining recovery work from PR #29, which stays open/Draft.
+
+### Previous session (A3, 2026-12-12; preserved)
 - **Date / author:** 2026-12-12, Islam (area A3, branch `islam.dev`, PR #34).
 - **Done:** Scoped PR #34 to A3-only after Kareem's review (reverted A4/A5/A6 files to `origin/main`). Keeps A2 PR #25 (`full_level=True`) and PR #26 (T-015 `ModelPreprocessor`) wiring in `backend/app/ml/`, `fit_mode` persistence, `app.ml.legacy_compat` re-exports (`StringCategoryCaster.__module__ == "app.ml.contracts"`), T-037 deterministic 95% bootstrap CIs (`ModelsPage.jsx` + additive `docs/openapi.json`), `RunMetadata` `dataset_fingerprint` + `split_class_balance`, `evaluation.json` selection invariants, `test_ml_artifact_contract.py`, and `docs/A3_ARTIFACT_CONTRACT.md`.
 - **Tests:** Backend `ruff check backend/` clean, `ruff format --check` clean on all 25 A3 files, `pytest -q` → **1139 passed, 12 skipped**. Frontend `npm run lint`, `npm test` → **11 files / 83 passed**, `npm run build` passed.

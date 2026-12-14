@@ -116,12 +116,20 @@ def _path(store: SessionStore, session_id: str, run_id: str) -> Path:
     return store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, SPLIT_FILENAME)
 
 
-def _validate_against_dataset(artifact: SplitArtifact, data: bytes) -> pd.DataFrame:
+def _validate_dataset_bytes(artifact: SplitArtifact, data: bytes) -> None:
     # Check bytes before parsing, so even invalid replacement CSV gets the mismatch error.
     if artifact.dataset.sha256 != hashlib.sha256(data).hexdigest():
         raise ValidationFailed("The dataset fingerprint does not match the saved split artifact.")
-    frame = parse_csv(data)
-    if artifact.dataset != _fingerprint(data, frame):
+
+
+def _validate_against_dataset(artifact: SplitArtifact, data: bytes) -> pd.DataFrame:
+    _validate_dataset_bytes(artifact, data)
+    return _validate_against_frame(artifact, parse_csv(data))
+
+
+def _validate_against_frame(artifact: SplitArtifact, frame: pd.DataFrame) -> pd.DataFrame:
+    """Share all source/membership checks with callers preserving original index labels."""
+    if frame.shape != (artifact.dataset.rows, artifact.dataset.columns):
         raise SessionCorrupted("The saved split dataset dimensions are invalid.")
     if artifact.schema_version == 2 and artifact.source_dataframe_sha256 is None:
         raise SessionCorrupted("The split artifact is missing its source dataframe fingerprint.")
@@ -269,8 +277,14 @@ def save_split_artifact(
     return f"{RUNS_DIRNAME}/{run_id}/{SPLIT_FILENAME}"
 
 
-def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> SplitArtifact:
-    """Load a split and verify schema, original dataset bytes, and exact row membership."""
+def _load_validated_snapshot(
+    store: SessionStore, session_id: str, run_id: str
+) -> tuple[SplitArtifact, pd.DataFrame]:
+    """Keep the parsed, fully validated source snapshot with its matching artifact.
+
+    Private to A2; no cache or caller-owned frame is retained. Row recovery can reuse
+    this snapshot rather than parsing and validating the same CSV a second time.
+    """
     path = _path(store, session_id, run_id)
     try:
         artifact = SplitArtifact.model_validate_json(path.read_bytes())
@@ -278,7 +292,13 @@ def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> Sp
         raise SessionCorrupted("This split artifact is missing or damaged.") from exc
     if artifact.run_id != run_id:
         raise SessionCorrupted("The split artifact does not belong to the requested run.")
-    _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    frame = _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
+    return artifact, frame
+
+
+def load_split_artifact(store: SessionStore, session_id: str, run_id: str) -> SplitArtifact:
+    """Load a split and verify schema, original dataset bytes, and exact row membership."""
+    artifact, _ = _load_validated_snapshot(store, session_id, run_id)
     return artifact
 
 
@@ -295,6 +315,31 @@ def load_validation_rows(store: SessionStore, session_id: str, run_id: str) -> p
     return frame.iloc[artifact.valid].copy()
 
 
+def _load_train_snapshot(
+    store: SessionStore,
+    session_id: str,
+    run_id: str,
+    *,
+    source_frame: pd.DataFrame | None = None,
+) -> tuple[SplitArtifact, pd.DataFrame]:
+    """Share the validated artifact and isolated Train snapshot within A2.
+
+    Public consumers perform their final byte recheck after preparing their result.
+    This helper never exposes the full source frame or establishes cohort authority.
+    """
+    artifact, frame = _load_validated_snapshot(store, session_id, run_id)
+    if artifact.schema_version != 2 or artifact.source_dataframe_sha256 is None:
+        raise ValidationFailed(
+            "This legacy split artifact has no verified source dataframe provenance. "
+            "Train rows cannot be recovered safely."
+        )
+    if source_frame is not None:
+        if not isinstance(source_frame, pd.DataFrame):
+            raise ValidationFailed("Train recovery requires an original parsed source dataframe.")
+        frame = _validate_against_frame(artifact, source_frame.copy(deep=True))
+    return artifact, frame.iloc[artifact.train].copy()
+
+
 def load_train_rows(
     store: SessionStore,
     session_id: str,
@@ -302,29 +347,17 @@ def load_train_rows(
     *,
     source_frame: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Recover the exact saved train rows without rerunning or regenerating a split."""
-    artifact = load_split_artifact(store, session_id, run_id)
-    if artifact.schema_version != 2 or artifact.source_dataframe_sha256 is None:
-        raise ValidationFailed(
-            "This legacy split artifact has no verified source dataframe provenance. "
-            "Train rows cannot be recovered safely."
-        )
-    frame = (
-        source_frame.copy(deep=True)
-        if source_frame is not None
-        else _validate_against_dataset(artifact, store.dataset_path(session_id).read_bytes())
-    )
-    if source_frame is not None:
-        if frame.shape != (artifact.dataset.rows, artifact.dataset.columns):
-            raise SessionCorrupted("The saved split dataset dimensions are invalid.")
-        if fingerprint_dataframe(frame) != artifact.source_dataframe_sha256:
-            raise ValidationFailed(
-                "The source dataframe fingerprint does not match the saved split artifact."
-            )
-    data = store.dataset_path(session_id).read_bytes()
-    if hashlib.sha256(data).hexdigest() != artifact.dataset.sha256:
-        raise ValidationFailed("The dataset fingerprint does not match the saved split artifact.")
-    return frame.iloc[artifact.train].copy()
+    """Recover isolated Train rows in saved iloc order, preserving original index labels.
+
+    All byte/frame, membership and Full checks run through the shared saved reader.
+    Caller frames are defensively copied before validation; no splitter or fitting runs.
+    This verifies saved-run provenance, not active pre-training cohort/configuration
+    authority or consistency with A3's separate model metadata. V1 recovery is refused.
+    """
+    artifact, train = _load_train_snapshot(store, session_id, run_id, source_frame=source_frame)
+    # Recheck after preparing rows, selecting only from the already validated local frame.
+    _validate_dataset_bytes(artifact, store.dataset_path(session_id).read_bytes())
+    return train
 
 
 def load_effective_rows(
