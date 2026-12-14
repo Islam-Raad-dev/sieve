@@ -45,7 +45,6 @@ export async function mockRequest(method, path) {
 export function mockChatEvents() {
   return [
     { event: 'status', data: { llm_available: false, reason: health.llm.reason } },
-    { event: 'message', data: { text: 'Chat is not implemented yet (T-031).' } },
     { event: 'done', data: {} },
   ];
 }
