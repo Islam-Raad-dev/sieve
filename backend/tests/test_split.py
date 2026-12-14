@@ -477,6 +477,7 @@ def test_artifact_recovers_positions_after_target_exclusions(store, leads):
 def test_a3_training_accepts_a2_builder_without_schema_changes(store, leads):
     from datetime import UTC, datetime
 
+    from app.config.thresholds import get_thresholds
     from app.schemas.workflow import SessionConfigResponse
 
     session = store.create(leads.to_csv(index=False).encode())
@@ -498,14 +499,25 @@ def test_a3_training_accepts_a2_builder_without_schema_changes(store, leads):
     assert result["split_strategy"] == "stratified"
     assert result["models"][0]["status"] == "ok"
     assert len(result["run_ids"]) == 1
-    # Use the real A3 run ID as the existing association contract, without a schema edit.
+    # A3 now persists a Full Level v2 split artifact for the run; re-saving the same Full Level
+    # split is idempotent and preserves outer validation recovery for A4.
     run_id = result["run_ids"][0]
     original = parse_csv(store.dataset_path(session.session_id).read_bytes())
-    split = split_dataset(original, "converted", seed=42)
+    artifact = load_split_artifact(store, session.session_id, run_id)
+    assert artifact.calibration is not None and artifact.selection is not None
+    split = split_dataset(
+        original,
+        "converted",
+        seed=42,
+        full_level=True,
+        positive_label="1",
+        thresholds=get_thresholds().model_copy(
+            update=artifact.full_level_thresholds or {},
+        ),
+    )
     assert (
         save_split_artifact(store, session.session_id, run_id, split) == f"runs/{run_id}/split.json"
     )
-    artifact = load_split_artifact(store, session.session_id, run_id)
     assert load_experiment_record(store, session.session_id, run_id).dataset == artifact.dataset
     prepared = prepare_split(
         original,

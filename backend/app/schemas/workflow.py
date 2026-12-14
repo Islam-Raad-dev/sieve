@@ -95,8 +95,9 @@ class ChartSpec(BaseModel):
 
 class EdaReport(BaseModel):
     session_id: str
-    conversion_rate: float = Field(ge=0, le=1)
-    target_distribution: dict[str, int]
+    analysis_status: Literal["available", "suppressed", "unavailable"] = "available"
+    conversion_rate: float | None = Field(default=None, ge=0, le=1)
+    target_distribution: dict[str, int] | None = None
     charts: list[ChartSpec]
     insights: list[str] = Field(description="Descriptive, non-causal statements.")
     analyzed_cohort: dict[str, Any] | None = None
@@ -141,6 +142,15 @@ class Metrics(BaseModel):
     log_loss: float | None = None
 
 
+class MetricConfidenceInterval(BaseModel):
+    """Bootstrap percentile confidence interval for one holdout test metric (T-037)."""
+
+    lower: float = Field(ge=0.0)
+    upper: float = Field(ge=0.0)
+    confidence_level: float = Field(default=0.95, gt=0.0, lt=1.0)
+    n_bootstrap: int = Field(default=500, ge=10)
+
+
 class CalibrationCurveBin(BaseModel):
     bin_index: int = Field(ge=0)
     bin_lower: float = Field(ge=0.0, le=1.0)
@@ -181,6 +191,7 @@ class ModelResult(BaseModel):
     reason: str | None = None
     validation_metrics: Metrics | None = None
     test_metrics: Metrics | None = None
+    test_confidence_intervals: dict[str, MetricConfidenceInterval] | None = None
     training_time_s: float | None = None
     inference_time_s: float | None = None
     calibrated: bool = False

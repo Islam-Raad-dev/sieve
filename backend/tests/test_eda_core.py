@@ -533,6 +533,7 @@ def test_plotly_specs_and_additive_response_contract_are_preserved(frame, column
     )
     assert report.model_dump(mode="json") == {
         "session_id": "a" * 32,
+        "analysis_status": "available",
         "conversion_rate": result.conversion_rate,
         "target_distribution": result.target_distribution,
         "charts": [chart.model_dump(mode="json") for chart in charts],
@@ -599,6 +600,7 @@ def test_public_service_requires_explicit_training_cohort(frame):
     with pytest.raises(
         ValidationFailed, match=r"^EDA requires an explicit training-cohort membership\.$"
     ):
+    with pytest.raises(TypeError):
         run_eda("a" * 32, frame, "converted")
 
 
@@ -617,6 +619,8 @@ def test_public_eda_endpoint_remains_unwired(settings, store, frame):
             "message": "This feature is not implemented yet (T-017).",
         }
     }
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_nearby_large_integers_are_not_silently_collapsed(frame, columns, options):

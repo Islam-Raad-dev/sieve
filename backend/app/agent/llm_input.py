@@ -281,9 +281,11 @@ TOOL_FILTERS: dict[str, ToolFilter] = {
     ),
     "run_eda": _sub(
         {
+            "analysis_status": fixed_text,
             "conversion_rate": number,
             "target_distribution": _label_counts,
             "insights": _list_of(fixed_text),
+            "limitations": _list_of(fixed_text),
         }
     ),
     "explain_global": _sub(

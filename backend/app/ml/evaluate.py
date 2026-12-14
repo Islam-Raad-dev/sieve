@@ -31,7 +31,11 @@ from app.ml.calibration import (
     validate_binary_labels,
     validate_probability_scores,
 )
-from app.schemas.workflow import Metrics, ModelName, PrimaryMetric
+from app.schemas.workflow import MetricConfidenceInterval, Metrics, ModelName, PrimaryMetric
+
+DEFAULT_BOOTSTRAP_SAMPLES = 500
+DEFAULT_CONFIDENCE_LEVEL = 0.95
+_LOG_LOSS_EPS = 1e-15
 
 _VALID_PRIMARY_METRICS = {m.value for m in PrimaryMetric}
 _MODEL_TIE_ORDER: dict[ModelName, int] = {
@@ -167,6 +171,147 @@ def select_best_model(
     )
 
 
+def compute_bootstrap_confidence_intervals(
+    y_true: Sequence[int],
+    y_score: Sequence[float],
+    *,
+    k: int | None,
+    seed: int,
+    threshold: float = 0.5,
+    n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
+    confidence_level: float = DEFAULT_CONFIDENCE_LEVEL,
+) -> dict[str, MetricConfidenceInterval]:
+    """Deterministic percentile bootstrap CIs on already-computed holdout test scores (T-037).
+
+    Never touches test features or re-runs inference; resamples `(y_true, y_score)` pairs
+    with replacement using a fixed seed (`seed + 1009`).
+    """
+    y = validate_binary_labels(y_true)
+    scores = validate_probability_scores(y_score, allow_empty=False, name="y_score")
+    if len(y) != len(scores):
+        raise ValueError("y_true and y_score must be non-empty 1D sequences of equal length.")
+    if n_bootstrap < 10:
+        raise ValueError("n_bootstrap must be at least 10.")
+    if not (0.0 < confidence_level < 1.0):
+        raise ValueError("confidence_level must be strictly between 0 and 1.")
+
+    n = len(y)
+    if n < 2:
+        return {}
+
+    order = np.argsort(-scores, kind="mergesort")
+    y_s = y[order].astype(np.float64)
+    scores_s = scores[order].astype(np.float64)
+
+    rng = np.random.default_rng((int(seed) + 1009) % (2**32))
+    weights = rng.multinomial(n, np.full(n, 1.0 / n, dtype=np.float64), size=n_bootstrap).astype(
+        np.float64
+    )
+
+    alpha = (1.0 - confidence_level) / 2.0
+    low_q, high_q = 100.0 * alpha, 100.0 * (1.0 - alpha)
+
+    def _ci(values: np.ndarray, *, unit_bound: bool = True) -> MetricConfidenceInterval | None:
+        finite = values[np.isfinite(values)]
+        if len(finite) < 2:
+            return None
+        lo = float(np.percentile(finite, low_q))
+        hi = float(np.percentile(finite, high_q))
+        if unit_bound:
+            lo = float(np.clip(lo, 0.0, 1.0))
+            hi = float(np.clip(hi, 0.0, 1.0))
+        else:
+            lo = max(0.0, lo)
+            hi = max(lo, hi)
+        if hi < lo:
+            lo, hi = hi, lo
+        return MetricConfidenceInterval(
+            lower=lo,
+            upper=hi,
+            confidence_level=confidence_level,
+            n_bootstrap=n_bootstrap,
+        )
+
+    out: dict[str, MetricConfidenceInterval] = {}
+
+    # Brier & log loss (exact weighted averages)
+    sq_err = (scores_s - y_s) ** 2
+    brier_vals = (weights @ sq_err) / float(n)
+    clipped = np.clip(scores_s, _LOG_LOSS_EPS, 1.0 - _LOG_LOSS_EPS)
+    ll_per_row = -(y_s * np.log(clipped) + (1.0 - y_s) * np.log(1.0 - clipped))
+    ll_vals = (weights @ ll_per_row) / float(n)
+
+    # Thresholded precision, recall, F1
+    pred = (scores_s >= threshold).astype(np.float64)
+    tp = weights @ (pred * y_s)
+    fp = weights @ (pred * (1.0 - y_s))
+    fn = weights @ ((1.0 - pred) * y_s)
+    prec_vals = np.divide(tp, tp + fp, out=np.zeros(n_bootstrap), where=(tp + fp) > 0)
+    rec_vals = np.divide(tp, tp + fn, out=np.zeros(n_bootstrap), where=(tp + fn) > 0)
+    f1_denom = 2.0 * tp + fp + fn
+    f1_vals = np.divide(2.0 * tp, f1_denom, out=np.zeros(n_bootstrap), where=f1_denom > 0)
+
+    # Ranking metrics (PR-AUC and ROC-AUC) aggregated across tied score groups
+    group_starts = np.r_[0, np.flatnonzero(scores_s[:-1] != scores_s[1:]) + 1]
+    w_pos_grp = np.add.reduceat(weights * y_s, group_starts, axis=1)
+    w_tot_grp = np.add.reduceat(weights, group_starts, axis=1)
+    cum_tp = np.cumsum(w_pos_grp, axis=1)
+    cum_tot = np.cumsum(w_tot_grp, axis=1)
+    cum_fp = cum_tot - cum_tp
+    total_pos = cum_tp[:, -1]
+    total_neg = cum_fp[:, -1]
+    both_classes = (total_pos > 0) & (total_neg > 0)
+
+    if np.any(both_classes):
+        tp_v = cum_tp[both_classes]
+        fp_v = cum_fp[both_classes]
+        tot_v = cum_tot[both_classes]
+        p_v = total_pos[both_classes][:, None]
+        n_v = total_neg[both_classes][:, None]
+
+        tpr = tp_v / p_v
+        fpr = fp_v / n_v
+        prec_curve = np.divide(tp_v, tot_v, out=np.zeros_like(tp_v), where=tot_v > 0)
+
+        delta_tpr = np.diff(tpr, axis=1, prepend=0.0)
+        pr_auc_vals = np.sum(delta_tpr * prec_curve, axis=1)
+
+        delta_fpr = np.diff(fpr, axis=1, prepend=0.0)
+        tpr_prev = np.hstack([np.zeros((len(tpr), 1)), tpr[:, :-1]])
+        roc_auc_vals = np.sum(delta_fpr * 0.5 * (tpr + tpr_prev), axis=1)
+
+        if (ci := _ci(pr_auc_vals)) is not None:
+            out["pr_auc"] = ci
+        if (ci := _ci(roc_auc_vals)) is not None:
+            out["roc_auc"] = ci
+
+    if k is not None:
+        eff_k = min(int(k), n)
+        cum_w = np.cumsum(weights, axis=1)
+        cum_pos_rows = np.cumsum(weights * y_s, axis=1)
+        patk_vals = np.empty(n_bootstrap, dtype=np.float64)
+        for b in range(n_bootstrap):
+            cut = int(np.searchsorted(cum_w[b], eff_k, side="left"))
+            prev_w = float(cum_w[b, cut - 1]) if cut > 0 else 0.0
+            prev_pos = float(cum_pos_rows[b, cut - 1]) if cut > 0 else 0.0
+            rem = eff_k - prev_w
+            patk_vals[b] = (prev_pos + rem * y_s[cut]) / float(eff_k)
+        if (ci := _ci(patk_vals)) is not None:
+            out["precision_at_k"] = ci
+
+    for name, vals, unit_bound in (
+        ("precision", prec_vals, True),
+        ("recall", rec_vals, True),
+        ("f1", f1_vals, True),
+        ("brier", brier_vals, True),
+        ("log_loss", ll_vals, False),
+    ):
+        if (ci := _ci(vals, unit_bound=unit_bound)) is not None:
+            out[name] = ci
+
+    return out
+
+
 class SingleTouchTestEvaluator:
     """Guard guaranteeing the holdout test split is evaluated at most once (FR-013)."""
 
@@ -175,6 +320,7 @@ class SingleTouchTestEvaluator:
         self._y_test = validate_binary_labels(y_test)
         self._touch_count = 0
         self._evaluated_run_id: str | None = None
+        self._test_confidence_intervals: dict[str, MetricConfidenceInterval] | None = None
 
     @property
     def touch_count(self) -> int:
@@ -188,6 +334,10 @@ class SingleTouchTestEvaluator:
     def y_test(self) -> np.ndarray:
         return self._y_test
 
+    @property
+    def test_confidence_intervals(self) -> dict[str, MetricConfidenceInterval] | None:
+        return self._test_confidence_intervals
+
     def evaluate_once(
         self,
         model: Any,
@@ -197,6 +347,8 @@ class SingleTouchTestEvaluator:
         k: int | None,
         threshold: float = 0.5,
         calibrator: Any | None = None,
+        seed: int | None = None,
+        n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
     ) -> tuple[Metrics, list[str]]:
         """Score the selected model on the test set once without refitting anything."""
         if self._touch_count >= 1:
@@ -206,12 +358,30 @@ class SingleTouchTestEvaluator:
         self._touch_count += 1
         self._evaluated_run_id = run_id
 
-        X_test_t = pipeline.transform(self._X_test)
+        warnings: list[str] = []
+        if hasattr(pipeline, "transform_with_diagnostics"):
+            X_test_t, diagnostics = pipeline.transform_with_diagnostics(self._X_test)
+            for diag in diagnostics:
+                if getattr(diag, "code", None) == "UNSEEN_CATEGORY":
+                    warnings.append(
+                        f"Column '{diag.column}' had {diag.count} row(s) with unseen category "
+                        "value(s) in the test split."
+                    )
+        else:
+            X_test_t = pipeline.transform(self._X_test)
         y_test_raw = model.predict_proba(X_test_t)[:, -1]
         y_test_score = apply_calibrator(y_test_raw, calibrator)
         metrics = compute_metrics(self._y_test, y_test_score, k=k, threshold=threshold)
+        if seed is not None:
+            self._test_confidence_intervals = compute_bootstrap_confidence_intervals(
+                self._y_test,
+                y_test_score,
+                k=k,
+                seed=seed,
+                threshold=threshold,
+                n_bootstrap=n_bootstrap,
+            )
 
-        warnings: list[str] = []
         clamp_warn = k_clamp_warning(k, len(self._y_test), "test")
         if clamp_warn:
             warnings.append(clamp_warn)

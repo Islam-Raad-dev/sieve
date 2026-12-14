@@ -17,6 +17,37 @@
   isolated Train copy in exact saved order, preserving original index labels. Historical v1 row
   recovery remains refused; pre-training cohort authority and production EDA wiring remain pending.
 
+## 2026-12-12: A3 integration of T-015/T-016, fit_mode, bootstrap CIs, and legacy_compat (PR #34, A3-only)
+- Added: A3 production wiring of A2 T-016 Full Level 60/10/10/20 splits and A2 T-015 model-specific `ModelPreprocessor` (`preprocessing_version`, `preprocessing_metadata`, `output_representation`, `categorical_indices`), TabPFN `fit_mode` persistence, additive `RunMetadata` fields (`dataset_fingerprint`, `split_class_balance`), `evaluation.json` selected-run candidate invariants, and `docs/A3_ARTIFACT_CONTRACT.md`.
+- Added: durable `split_level` discriminator (`"full"` | `"outer"` | `null`) in `RunMetadata` and `ExperimentRecord`, persisted as `"full"` on verified Full runs and enforced by `verify_run_split_level` (rejecting mismatches and Full runs with stripped Full split fields while keeping historical outer-only runs compatible).
+- Added: T-037 deterministic 95% bootstrap confidence intervals on single-touch holdout test metrics (`SingleTouchTestEvaluator`, additive `ModelResult.test_confidence_intervals` in `docs/openapi.json`, and `ModelsPage.jsx` display).
+- Changed: deprecated legacy LR helpers relocated to `app.ml.legacy_compat` with re-exports in `app.ml.contracts` and preserved `StringCategoryCaster.__module__ = "app.ml.contracts"` for joblib reload compatibility; non-A3 A4/A5/A6 changes reverted to `main` after review.
+
+## 2026-12-12: Connect saved-cohort EDA core and add status-safe frontend states
+- Added: Azzahraa's cohort-bound EDA core is now the active T-017 implementation.
+- Added: successful training records `active_eda_cohort`; config changes invalidate it.
+- Added: `run_eda` adapter validates the active split and dataset, loads saved train rows,
+  calls the A2 core, and returns additive available/suppressed/unavailable status fields.
+- Updated: frontend EDA no longer renders suppressed/unavailable rates as zero.
+- Verified: 1219 backend tests passed, 17 skipped; 84 frontend tests passed; Ruff, lint,
+  formatting and production build passed.
+
+## 2026-12-10: Full Level leakage-aware partitions (T-016, integration pending)
+- Added: opt-in A2 Full Level 60/10/10/20 splitting, preserving the original outer
+  validation cohort for SHAP. Inner group assignment is single-pass; chronological cuts
+  use timestamps and proportions, keep ties together, and never search target labels.
+- Added: exact duplicate isolation across all four effective partitions, including
+  calibration vs selection, with actual encoded class/group counts and configurable
+  operational minimums from the existing thresholds. No global 1,000-row requirement.
+- Extended: internal schema v2 split artifacts with paired calibration/selection positions,
+  Full diagnostics and the operational threshold snapshot. Historical v2 recovery remains
+  supported; missing inner membership is never regenerated and old files are not rewritten.
+- Added: one-pass preparation/provenance for multiple A3 run IDs and exact four-partition
+  recovery. A3/A4 production wiring remains pending; Basic Level and T-015 are unchanged.
+- Fixed: failed split-artifact writes remove only empty directories created by that save,
+  preserving existing directories/files, concurrent valid artifacts and the original error.
+- Verified: frozen main-reference outer membership, exact 19/20 class and 4/5 group
+  boundaries, odd validation sizes, unequal groups and atomic-write failure recovery.
 ## 2026-12-12: A6 export and independent EDA integration work
 - Fixed: report export now uses saved `evaluation.json` model selection and selection basis, and does
   not infer a selected model when authoritative evaluation is missing.

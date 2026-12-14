@@ -78,13 +78,25 @@ class _DeterministicFakeTabPFN:
         self._weights: np.ndarray | None = None
         self._bias: float = 0.0
 
-    def fit(self, X: np.ndarray, y: np.ndarray) -> _DeterministicFakeTabPFN:
+    def _to_numeric(self, X: object) -> np.ndarray:
+        if isinstance(X, pd.DataFrame):
+            cols = []
+            for name in X.columns:
+                series = X[name]
+                if isinstance(series.dtype, pd.CategoricalDtype):
+                    cols.append(series.cat.codes.to_numpy(dtype=np.float64))
+                else:
+                    cols.append(pd.to_numeric(series, errors="coerce").to_numpy(dtype=np.float64))
+            return np.column_stack(cols) if cols else np.empty((len(X), 0), dtype=np.float64)
+        return np.asarray(X, dtype=np.float64)
+
+    def fit(self, X: object, y: np.ndarray) -> _DeterministicFakeTabPFN:
         if self.fail_with is not None:
             raise self.fail_with
-        arr = np.asarray(X, dtype=np.float64)
+        arr = self._to_numeric(X)
         rng = np.random.default_rng(self.seed)
-        pos_mean = arr[y == 1].mean(axis=0)
-        neg_mean = arr[y == 0].mean(axis=0)
+        pos_mean = np.nanmean(arr[y == 1], axis=0)
+        neg_mean = np.nanmean(arr[y == 0], axis=0)
         direction = np.nan_to_num(pos_mean - neg_mean, nan=0.0)
         norm = float(np.linalg.norm(direction)) or 1.0
         self._weights = direction / norm + rng.normal(0.0, 1e-4, size=arr.shape[1])
@@ -92,9 +104,9 @@ class _DeterministicFakeTabPFN:
         self.classes_ = np.array([0, 1], dtype=np.int64)
         return self
 
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+    def predict_proba(self, X: object) -> np.ndarray:
         assert self._weights is not None
-        arr = np.nan_to_num(np.asarray(X, dtype=np.float64), nan=0.0)
+        arr = np.nan_to_num(self._to_numeric(X), nan=0.0)
         logits = np.clip(arr @ self._weights + self._bias, -20.0, 20.0)
         p1 = 1.0 / (1.0 + np.exp(-logits))
         return np.column_stack([1.0 - p1, p1])

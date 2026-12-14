@@ -22,6 +22,7 @@ from app.ml.contracts import (
 from app.ml.evaluate import (
     SelectionCandidate,
     SingleTouchTestEvaluator,
+    compute_bootstrap_confidence_intervals,
     compute_metrics,
     k_clamp_warning,
     select_best_model,
@@ -423,8 +424,12 @@ def test_full_job_compares_lr_and_xgboost_and_evaluates_test_once(client, config
     assert lr_rec.split_strategy == xgb_rec.split_strategy
     assert lr_rec.split_class_balance == xgb_rec.split_class_balance
     assert lr_rec.dataset == xgb_rec.dataset
-    assert lr_rec.preprocessing_config["numeric_scaler"] == "standard"
-    assert xgb_rec.preprocessing_config["numeric_scaler"] == "none"
+    assert lr_rec.preprocessing_config["source"] == "a2_t015"
+    assert lr_rec.preprocessing_config["profile"] == "logistic_regression"
+    assert xgb_rec.preprocessing_config["source"] == "a2_t015"
+    assert xgb_rec.preprocessing_config["profile"] == "xgboost"
+    lr_dir = state.store.resolve_in_session(configured_session, RUNS_DIRNAME, lr_id)
+    assert joblib.load(lr_dir / PIPELINE_FILENAME).scaler_ is not None
 
     # Selection matches highest validation pr_auc (deterministic tie-break)
     expected_winner = select_best_model(
@@ -518,3 +523,52 @@ def test_tabpfn_only_job_skips_cleanly_without_touching_test(
     assert result["test_evaluation_count"] == 0
     for baseline in result["baselines"]:
         assert baseline["test_metrics"] is None
+
+
+def test_bootstrap_confidence_intervals_deterministic_valid_and_single_touch(
+    client, configured_session
+):
+    """T-037: deterministic 95% bootstrap CIs computed from single holdout evaluation."""
+    rng = np.random.default_rng(13)
+    y = np.array([1] * 60 + [0] * 140, dtype=np.int64)
+    scores = np.clip(0.25 + 0.45 * y + rng.normal(0.0, 0.15, size=len(y)), 0.01, 0.99)
+
+    ci_a = compute_bootstrap_confidence_intervals(y, scores, k=20, seed=42, n_bootstrap=200)
+    ci_b = compute_bootstrap_confidence_intervals(y, scores, k=20, seed=42, n_bootstrap=200)
+    assert ci_a == ci_b
+    point = compute_metrics(y, scores, k=20)
+    for key in (
+        "pr_auc",
+        "roc_auc",
+        "precision_at_k",
+        "f1",
+        "precision",
+        "recall",
+        "brier",
+        "log_loss",
+    ):
+        assert key in ci_a
+        interval = ci_a[key]
+        assert interval.lower <= interval.upper
+        assert interval.confidence_level == 0.95
+        assert interval.n_bootstrap == 200
+        val = getattr(point, key)
+        assert val is not None
+        assert interval.lower <= val + 0.15 and val <= interval.upper + 0.15
+
+    # End-to-end API: selected winner exposes CIs, non-selected model has None
+    state = client.app.state.sieve
+    res = client.post(
+        f"/api/v1/sessions/{configured_session}/train",
+        json={"models": ["logistic_regression", "xgboost"], "seed": 42},
+    )
+    assert res.status_code == 202
+    job_id = res.json()["job_id"]
+    state.jobs.wait(job_id, timeout=20)
+    cmp = client.get(f"/api/v1/sessions/{configured_session}/models").json()
+    winner = next(m for m in cmp["models"] if m["model_name"] == cmp["selected_model"])
+    loser = next(m for m in cmp["models"] if m["model_name"] != cmp["selected_model"])
+    assert winner["test_confidence_intervals"] is not None
+    assert "pr_auc" in winner["test_confidence_intervals"]
+    assert "brier" in winner["test_confidence_intervals"]
+    assert loser["test_confidence_intervals"] is None
