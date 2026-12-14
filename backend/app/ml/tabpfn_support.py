@@ -13,9 +13,10 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 TABPFN_MODEL_VERSION = "v2"
+TABPFN_DEFAULT_FIT_MODE: Literal["fit_preprocessors", "fit_with_cache"] = "fit_preprocessors"
 TABPFN_CHECKPOINT_REPO = "Prior-Labs/TabPFN-v2-clf"
 TABPFN_DEFAULT_CHECKPOINT = "tabpfn-v2-classifier-finetuned-zk73skhh.ckpt"
 
@@ -176,6 +177,7 @@ def create_tabpfn_v2_classifier(
     seed: int,
     device: str | None = None,
     model_path: Path | str | None = None,
+    fit_mode: Literal["fit_preprocessors", "fit_with_cache"] = TABPFN_DEFAULT_FIT_MODE,
 ) -> tuple[Any, dict[str, Any]]:
     """Construct a TabPFNClassifier explicitly pinned to `ModelVersion.V2` with local weights."""
     if model_path is None:
@@ -204,6 +206,7 @@ def create_tabpfn_v2_classifier(
             model_path=str(resolved_path),
             device=resolved_device,
             random_state=seed,
+            fit_mode=fit_mode,
             ignore_pretraining_limits=False,
             n_preprocessing_jobs=1,
         )
@@ -216,6 +219,7 @@ def create_tabpfn_v2_classifier(
         "model_version": TABPFN_MODEL_VERSION,
         "checkpoint": resolved_path.name,
         "device": resolved_device,
+        "fit_mode": fit_mode,
         "n_estimators": "auto",
         "ignore_pretraining_limits": False,
         "n_preprocessing_jobs": 1,

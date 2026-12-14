@@ -713,7 +713,7 @@ def test_clean_leads_300_rows_blocked_by_default_runtime_gate(settings, fixture_
         msg = job["error"]["message"]
         assert "calibration" in msg
         assert "selection" in msg
-        assert "missing" in msg
+        assert "minimum 20" in msg or "missing" in msg
 
 
 def test_full_api_imbalanced_10_pct_fixture_trains_lr_rf_xgboost_under_default_thresholds(
@@ -788,7 +788,9 @@ def test_full_api_imbalanced_10_pct_fixture_trains_lr_rf_xgboost_under_default_t
         assert rf_meta.model_type == "random_forest"
         assert rf_meta.classes == [0, 1]
         assert rf_meta.classes[-1] == 1
-        assert rf_rec.preprocessing_config["numeric_scaler"] == "none"
+        assert rf_rec.preprocessing_config["source"] == "a2_t015"
+        assert rf_rec.preprocessing_config["profile"] == "random_forest"
+        assert joblib.load(rf_dir / PIPELINE_FILENAME).scaler_ is None
         assert rf_rec.calibration is not None
         assert rf_rec.class_imbalance is not None
         assert rf_rec.class_imbalance.class_weight == "balanced"

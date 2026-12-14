@@ -26,6 +26,14 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / author:** 2026-12-12, Islam (area A3, branch `islam.dev`, PR #34).
+- **Done:** Scoped PR #34 to A3-only after Kareem's review (reverted A4/A5/A6 files to `origin/main`). Keeps A2 PR #25 (`full_level=True`) and PR #26 (T-015 `ModelPreprocessor`) wiring in `backend/app/ml/`, `fit_mode` persistence, `app.ml.legacy_compat` re-exports (`StringCategoryCaster.__module__ == "app.ml.contracts"`), T-037 deterministic 95% bootstrap CIs (`ModelsPage.jsx` + additive `docs/openapi.json`), `RunMetadata` `dataset_fingerprint` + `split_class_balance`, `evaluation.json` selection invariants, `test_ml_artifact_contract.py`, and `docs/A3_ARTIFACT_CONTRACT.md`.
+- **Tests:** Backend `ruff check backend/` clean, `ruff format --check` clean on all 25 A3 files, `pytest -q` → **1139 passed, 12 skipped**. Frontend `npm run lint`, `npm test` → **11 files / 83 passed**, `npm run build` passed.
+- **Files changed:** `backend/app/ml/*`, `backend/app/schemas/{experiment,workflow}.py`, `backend/tests/{test_ml_*,test_split}.py`, `frontend/src/pages/Models/ModelsPage{.jsx,.test.jsx}`, `docs/{openapi.json,A3_ARTIFACT_CONTRACT.md,PROJECT_CONTEXT.md}`, `TASKS.md`, `CHANGELOG.md`.
+- **Next step:** Review/merge PR #34 with Kareem and Azzahraa, run joint A3/A4 checks against Kareem's multi-model loader and two older LR golden fixtures, and run the TabPFN `fit_preprocessors` vs `fit_with_cache` re-benchmark on the final T-015 pipeline.
+- **Open issues:** Main's A4 `loader.py` is still LR v1.0-only until Kareem's A4 PR merges; two external older LR golden fixtures are not on `main` (unverified here); live TabPFN `fit_with_cache` benchmark pending.
+
+### Previous session (A6, 2026-12-12; preserved)
 - **Date / author:** 2026-12-12, Kefah (area A6, branch `kefah.dev`).
 - **Done:** Adopted Azzahraa's T-017 EDA core, added an A6 adapter for the active saved training
   cohort, persisted and invalidated active-cohort metadata, wired `run_eda` through registry/API,
