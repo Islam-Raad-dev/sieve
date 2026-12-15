@@ -22,6 +22,12 @@
 - Score and Explain share the training process lock. Shared inference validates fitted T-015
   dense and native DataFrame output in isolated consumer tests. Production adoption awaits A3.
 
+## 2026-12-13: Chat answers stream word by word (T-032)
+- Added: the chat answer appears piece by piece while the assistant writes it, in one answer
+  bubble, with "Thinking…" until the first words arrive.
+- Added: hidden reasoning text and Markdown marks are removed while streaming, even when split
+  across pieces.
+- Changed: each SSE `message` event is now a piece of the answer to append, not a whole message.
 ## 2026-12-12: A3 integration of T-015/T-016, fit_mode, bootstrap CIs, and legacy_compat (PR #34, A3-only)
 - Added: A3 production wiring of A2 T-016 Full Level 60/10/10/20 splits and A2 T-015 model-specific `ModelPreprocessor` (`preprocessing_version`, `preprocessing_metadata`, `output_representation`, `categorical_indices`), TabPFN `fit_mode` persistence, additive `RunMetadata` fields (`dataset_fingerprint`, `split_class_balance`), `evaluation.json` selected-run candidate invariants, and `docs/A3_ARTIFACT_CONTRACT.md`.
 - Added: durable `split_level` discriminator (`"full"` | `"outer"` | `null`) in `RunMetadata` and `ExperimentRecord`, persisted as `"full"` on verified Full runs and enforced by `verify_run_split_level` (rejecting mismatches and Full runs with stripped Full split fields while keeping historical outer-only runs compatible).

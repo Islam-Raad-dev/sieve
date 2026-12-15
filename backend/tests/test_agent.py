@@ -1,4 +1,4 @@
-"""T-031: the LangGraph chat agent, tested with a fake LLM (no network, no API key).
+"""T-031/T-032: the LangGraph chat agent, tested with a fake LLM (no network, no API key).
 
 Acceptance (TASKS.md): invalid tool calls are rejected, never corrected; numbers come only from
 tools. Also: the session is chosen by Sieve, LLM input stays filtered (NFR-003), and LLM or
@@ -19,6 +19,7 @@ from app.agent.graph import (
     MAX_TOOL_CALLS,
     UNSUPPORTED_NUMBERS_NOTE,
     Agent,
+    AnswerCleaner,
     build_graph,
     tool_definitions,
 )
@@ -32,19 +33,42 @@ from app.tools.builtin import build_registry
 from app.tools.registry import ToolContext
 
 
-class FakeLLM:
-    """Returns scripted replies in order and records every request."""
+class FailAfter:
+    """A streamed reply that sends `text`, then fails with `error`."""
 
-    def __init__(self, *replies: LLMReply | Exception) -> None:
+    def __init__(self, text: str, error: Exception) -> None:
+        self.text = text
+        self.error = error
+
+
+class FakeLLM:
+    """Returns scripted replies in order and records every request.
+
+    `chat` answers the tool-choosing call; `stream` answers the explain call in 3-character
+    pieces, so tags and Markdown marks are split across pieces as a real stream may do.
+    """
+
+    def __init__(self, *replies: LLMReply | FailAfter | Exception) -> None:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
 
-    def chat(self, messages, tools=None):
+    def _next(self, messages, tools):
         self.calls.append({"messages": messages, "tools": tools})
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+    def chat(self, messages, tools=None):
+        return self._next(messages, tools)
+
+    def stream(self, messages):
+        reply = self._next(messages, None)
+        text = reply.text if isinstance(reply, FailAfter) else reply.content
+        for i in range(0, len(text), 3):
+            yield text[i : i + 3]
+        if isinstance(reply, FailAfter):
+            raise reply.error
 
 
 def choose(*calls: tuple[str, dict[str, Any] | None]) -> LLMReply:
@@ -275,6 +299,36 @@ def test_markdown_is_removed_from_the_answer(registry, ctx, session_id):
     assert run(registry, ctx, session_id, llm) == "Summary\nYou have 3 warnings in lead__source."
 
 
+def test_llm_failure_mid_answer_keeps_the_text_and_adds_the_reason(registry, ctx, session_id):
+    llm = FakeLLM(choose(), FailAfter("You have 3 warn", LLMError("LLM_UNAVAILABLE", "Stopped.")))
+    assert run(registry, ctx, session_id, llm) == "You have 3 warn\n\nStopped."
+
+
+def test_answer_streams_in_several_pieces(registry, ctx, session_id):
+    llm = FakeLLM(choose(), say("Your data passed the checks, so you can train a model."))
+    pieces = list(Agent(registry, ctx, llm).stream(session_id, "Can I train?"))
+    assert len(pieces) > 1
+    assert "".join(pieces) == "Your data passed the checks, so you can train a model."
+
+
+@pytest.mark.parametrize(
+    ("pieces", "shown"),
+    [
+        (["<thi", "nk>secret plan</th", "ink>Hello"], "Hello"),
+        (["<think>never closed"], ""),
+        (["You have *", "*3*", "* warnings."], "You have 3 warnings."),
+        (["#", "# Summary\nAll ", "good."], "Summary\nAll good."),
+        (["  Hi", " there  "], "Hi there"),
+        (["a * b"], "a * b"),
+    ],
+)
+def test_answer_cleaner_never_shows_reasoning_or_markdown(pieces, shown):
+    cleaner = AnswerCleaner()
+    out = [cleaner.feed(p) for p in pieces] + [cleaner.finish()]
+    assert "".join(out) == shown
+    assert "think" not in "".join(out[:-1]) and "*" * 2 not in "".join(out)
+
+
 def test_empty_answer_is_replaced(registry, ctx, session_id):
     llm = FakeLLM(choose(), say("   "))
     assert run(registry, ctx, session_id, llm) == agent_graph.EMPTY_ANSWER
@@ -303,12 +357,19 @@ def _chat(llm_settings, fixture_bytes, llm) -> str:
         return res.text
 
 
-def test_chat_endpoint_answers_with_the_agent(llm_settings, fixture_bytes):
-    text = _chat(
-        llm_settings, fixture_bytes, FakeLLM(choose(("inspect_dataset", {})), say("300 leads."))
-    )
+def test_chat_endpoint_streams_the_answer_in_pieces(llm_settings, fixture_bytes):
+    answer = "Your file has 300 leads."
+    text = _chat(llm_settings, fixture_bytes, FakeLLM(choose(("inspect_dataset", {})), say(answer)))
     assert '"llm_available": true' in text
-    assert "event: message" in text and "300 leads." in text
+    pieces = [
+        json.loads(line[len("data: ") :])["text"]
+        for block in text.split("\n\n")
+        if block.startswith("event: message")
+        for line in block.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert len(pieces) > 1
+    assert "".join(pieces) == answer
     assert text.rstrip().endswith("data: {}")
 
 

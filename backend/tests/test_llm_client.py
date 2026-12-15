@@ -1,4 +1,4 @@
-"""T-031: the OpenAI-compatible LLM client (Groq), tested with httpx.MockTransport."""
+"""T-031/T-032: the OpenAI-compatible LLM client (Groq), tested with httpx.MockTransport."""
 
 from __future__ import annotations
 
@@ -106,6 +106,59 @@ def test_network_failure_and_unreadable_answer():
     with pytest.raises(LLMError) as err:
         client_for(lambda request: httpx.Response(200, text="not json")).chat([])
     assert err.value.code == "LLM_BAD_RESPONSE"
+
+
+def sse_body(*events: object) -> bytes:
+    lines = [f"data: {e if isinstance(e, str) else json.dumps(e)}\n\n" for e in events]
+    return "".join(lines).encode()
+
+
+def piece(text: str) -> dict:
+    return {"choices": [{"delta": {"content": text}}]}
+
+
+def test_stream_request_and_pieces():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        body = sse_body(
+            {"choices": [{"delta": {"role": "assistant"}}]},
+            piece("You have "),
+            piece("300 leads."),
+            {"choices": [], "x_groq": {"usage": {}}},
+            "[DONE]",
+            piece("ignored after DONE"),
+        )
+        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+
+    pieces = list(client_for(handler).stream([{"role": "user", "content": "hi"}]))
+    assert pieces == ["You have ", "300 leads."]
+    assert seen["body"]["stream"] is True and "tools" not in seen["body"]
+
+
+@pytest.mark.parametrize(
+    ("response", "code"),
+    [
+        (httpx.Response(429, text="slow down"), "LLM_RATE_LIMITED"),
+        (httpx.Response(200, content=sse_body("{not json")), "LLM_BAD_RESPONSE"),
+        (httpx.Response(200, content=sse_body({"error": {"message": KEY}})), "LLM_UNAVAILABLE"),
+    ],
+)
+def test_stream_errors_become_user_safe_llm_errors(response, code):
+    with pytest.raises(LLMError) as err:
+        list(client_for(lambda request: response).stream([]))
+    assert err.value.code == code
+    assert KEY not in err.value.message
+
+
+def test_stream_network_failure():
+    def offline(request):
+        raise httpx.ConnectError("no route")
+
+    with pytest.raises(LLMError) as err:
+        list(client_for(offline).stream([]))
+    assert err.value.code == "LLM_UNREACHABLE"
 
 
 def test_strip_reasoning_handles_unclosed_think_block():

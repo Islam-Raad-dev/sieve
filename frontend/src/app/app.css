@@ -241,6 +241,13 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  /* Stays in view while the page scrolls: the message box is always visible and only the
+     conversation scrolls (T-032). 5.5rem leaves room for the top bar. */
+  position: sticky;
+  top: 0;
+  align-self: start;
+  box-sizing: border-box;
+  height: calc(100vh - 5.5rem);
 }
 
 .chat h2 {
@@ -266,10 +273,59 @@ body {
   font-size: 0.8rem;
 }
 
-.chat textarea {
-  width: 100%;
-  min-height: 4rem;
-  box-sizing: border-box;
+.chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.4rem;
+  border: 1px solid rgb(105 112 138 / 20%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 82%);
+  box-shadow: 0 6px 16px rgb(75 79 128 / 6%);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.chat-composer:focus-within {
+  border-color: #6252b8;
+  box-shadow: 0 0 0 3px rgb(98 82 184 / 12%);
+}
+
+.chat-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.6rem;
+  max-height: 8rem;
+  padding: 0.5rem 0.55rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+}
+
+/* The focus ring is drawn around the whole composer (:focus-within). */
+.chat-composer textarea:focus-visible {
+  outline: none;
+}
+
+.chat-composer button {
+  align-self: flex-end;
+  min-height: 38px;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(120deg, #6252b8, #428f9a);
+  box-shadow: 0 6px 14px rgb(82 75 166 / 20%);
+  font: inherit;
+  font-weight: 700;
+}
+
+.chat-composer button:disabled {
+  opacity: 0.45;
+  box-shadow: none;
 }
 
 .chat-log {
@@ -277,6 +333,7 @@ body {
   padding: 0;
   margin: 0;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -288,6 +345,10 @@ body {
 .chat-log li {
   white-space: pre-wrap;
   margin-bottom: 0.5rem;
+}
+
+.chat-pending {
+  color: #69708a;
 }
 
 .notice {
@@ -906,12 +967,6 @@ select:focus-visible {
   background: rgb(255 255 255 / 62%);
 }
 
-.chat textarea {
-  border: 1px solid rgb(105 112 138 / 20%);
-  border-radius: 10px;
-  background: rgb(255 255 255 / 68%);
-}
-
 .page-heading {
   display: flex;
   align-items: center;
@@ -1483,6 +1538,8 @@ select:focus-visible {
     min-height: auto;
   }
   .chat {
+    position: static;
+    height: auto;
     min-height: 260px;
     border-right: none;
     border-left: none;

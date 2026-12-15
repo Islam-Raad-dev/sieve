@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -54,6 +55,10 @@ class LLMClient(Protocol):
     def chat(
         self, messages: list[dict[str, str]], tools: list[dict[str, Any]] | None = None
     ) -> LLMReply: ...
+
+    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
+        """Yield the answer's raw text pieces as the model writes them (T-032)."""
+        ...
 
 
 def strip_reasoning(text: str) -> str:
@@ -100,6 +105,36 @@ def _tool_calls(message: dict[str, Any]) -> list[ToolCall]:
             )
         )
     return calls
+
+
+_DONE = object()
+
+
+def _stream_piece(line: str) -> str | object | None:
+    """The content in one SSE line: text, `_DONE` at the end, or None for anything else."""
+    if not line.startswith("data:"):
+        return None
+    data = line[5:].strip()
+    if data == "[DONE]":
+        return _DONE
+    try:
+        event = json.loads(data)
+    except ValueError as exc:
+        raise LLMError(
+            "LLM_BAD_RESPONSE", "The assistant's answer could not be read. Please try again."
+        ) from exc
+    if not isinstance(event, dict):
+        return None
+    if "error" in event:
+        raise LLMError("LLM_UNAVAILABLE", "The assistant stopped answering. Please try again.")
+    choices = event.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
+    delta = choices[0].get("delta")
+    if not isinstance(delta, dict):
+        return None
+    content = delta.get("content")
+    return content if isinstance(content, str) else None
 
 
 class OpenAICompatibleClient:
@@ -154,6 +189,42 @@ class OpenAICompatibleClient:
                 "LLM_BAD_RESPONSE", "The assistant's answer could not be read. Please try again."
             ) from exc
         return LLMReply(content=strip_reasoning(str(content)), tool_calls=_tool_calls(message))
+
+    def stream(self, messages: list[dict[str, str]]) -> Iterator[str]:
+        """Yield raw content pieces from a streamed reply (`"stream": true`, OpenAI SSE format).
+
+        Reasoning blocks are not removed here, because a `<think>` tag can be split across
+        pieces; the agent's answer cleaner removes them.
+        """
+        body = {
+            "model": self._model,
+            "messages": messages,
+            "temperature": 0,
+            "max_tokens": MAX_ANSWER_TOKENS,
+            "stream": True,
+        }
+        try:
+            with (
+                httpx.Client(timeout=self._timeout, transport=self._transport) as client,
+                client.stream("POST", self._url, headers=self._headers, json=body) as res,
+            ):
+                if res.status_code != 200:
+                    raise _status_error(res.status_code)
+                for line in res.iter_lines():
+                    piece = _stream_piece(line)
+                    if piece is _DONE:
+                        return
+                    if piece:
+                        yield piece
+        except httpx.TimeoutException as exc:
+            raise LLMError(
+                "LLM_TIMEOUT", "The assistant took too long to answer. Please try again."
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError(
+                "LLM_UNREACHABLE",
+                "The assistant cannot be reached. Check the internet connection and try again.",
+            ) from exc
 
 
 def client_from_settings(settings: Settings) -> OpenAICompatibleClient:
