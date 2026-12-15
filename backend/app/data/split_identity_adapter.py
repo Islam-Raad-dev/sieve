@@ -8,9 +8,11 @@ explicitly by the caller because current Full artifacts do not record them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
+from numbers import Real
 
 import pandas as pd
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app.core.errors import ValidationFailed
 from app.core.session_store import SessionStore
@@ -18,9 +20,26 @@ from app.data.eda_identity import EDAAnalysisIdentity
 from app.data.eda_types import EdaColumns, EdaContext, EdaOptions, membership_digest
 from app.data.split import fingerprint_dataframe
 from app.data.split_artifacts import _load_train_snapshot, _validate_dataset_bytes
-from app.data.split_identity import CohortIdentity
+from app.data.split_identity import CohortIdentity, Version
 from app.ml.contracts import label_matches
 from app.schemas.workflow import SessionConfigRequest, SessionConfigResponse
+
+_VERSION_ADAPTER = TypeAdapter(Version)
+
+
+def _canonical_negative_label(value: object) -> str:
+    """Use the observed class after label_matches has validated any caller spelling.
+
+    Numeric cells use the same Decimal semantics as A3's matcher, without Decimal
+    context rounding. Text is exact and booleans retain their separate label semantics.
+    """
+    if isinstance(value, Real) and not isinstance(value, bool):
+        number = Decimal(str(value))
+        if number.is_zero():
+            return "0"
+        label = format(number, "f")
+        return label.rstrip("0").rstrip(".") if "." in label else label
+    return str(value)
 
 
 @dataclass(frozen=True)
@@ -44,7 +63,7 @@ class LoadedFullCohort:
         *,
         computation_version: str,
     ) -> EDAAnalysisIdentity:
-        """Bind explicit EDA roles to this snapshot's trusted feature/PII approval."""
+        """Bind ordered EDA roles, independently of the approval list's incidental order."""
         try:
             result = EDAAnalysisIdentity.from_cohort(
                 self.identity, columns, options, computation_version=computation_version
@@ -79,8 +98,8 @@ def load_full_cohort(
 
     config is an explicitly trusted caller input, not proof of a locked session. Match
     target/group/time and actual positive-class semantics against the saved artifact.
-    Preserve the artifact's positive-label spelling. Resolve a missing negative label
-    from verified Train class values; an explicit spelling must match that same class.
+    Preserve the artifact's positive-label spelling. Canonicalize the observed negative
+    class only after any explicit spelling matches it under existing label semantics.
     Both version tags are mandatory caller-owned metadata, never inferred/backfilled.
     """
     if not isinstance(config, SessionConfigRequest):
@@ -93,11 +112,15 @@ def load_full_cohort(
         raise ValidationFailed("The Full identity configuration belongs to another session.")
     if not config.positive_label:
         raise ValidationFailed("Full identity loading requires resolved positive-label semantics.")
-    if any(
-        type(tag) is not str or not tag.strip()
-        for tag in (semantics_version, sufficiency_policy_version)
-    ):
-        raise ValidationFailed("Explicit semantic and sufficiency policy versions are required.")
+    try:
+        semantics_version = _VERSION_ADAPTER.validate_python(semantics_version, strict=True)
+        sufficiency_policy_version = _VERSION_ADAPTER.validate_python(
+            sufficiency_policy_version, strict=True
+        )
+    except ValidationError:
+        raise ValidationFailed(
+            "Explicit semantic and sufficiency policy versions are required."
+        ) from None
     if negative_label is not None and (type(negative_label) is not str or not negative_label):
         raise ValidationFailed("The negative label must be explicit text when supplied.")
 
@@ -131,6 +154,7 @@ def load_full_cohort(
         raise ValidationFailed(
             "The negative-label semantics do not match the verified Full target."
         )
+    resolved_negative = _canonical_negative_label(negatives[0])
 
     try:
         identity = CohortIdentity(

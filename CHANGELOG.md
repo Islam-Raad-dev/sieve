@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15: A2 identity canonicalization review follow-up (T-017)
+- Normalize float signed zero and validated numeric negative-label aliases in identity
+  payloads; retain exact text/boolean class semantics and reject blank version tags.
+- Verify approved EDA selection changes only analysis identity; preserve meaningful role
+  order and ignore incidental approval-list ordering. Artifact/API serialization unchanged.
+- Separate Draft follow-up: `a2/identity-canonicalization-fixes` from main `9571213`.
+  PR #38 remains merged; production lifecycle/disclosure integration is not included.
+- Fresh final-candidate verification: exact-pinned backend 1792 passed / 16 skipped,
+  zero failures. Includes 861 A2/A3 and 51 API/tool cases; OpenAPI, Ruff, formatting and
+  whitespace checks passed. No dependency, artifact schema or public API changes.
+
 ## 2026-12-15: Reconcile A2 PR #38 with latest main (T-017)
 - Preserved the A2 recovery/identity guarantees and all merged chat-streaming changes.
   Combined both changelog entries; no implementation, API or artifact contract changed.
