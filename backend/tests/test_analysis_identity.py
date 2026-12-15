@@ -31,7 +31,7 @@ from app.data.eda_types import (
 )
 from app.data.split import fingerprint_dataframe
 from app.data.split_artifacts import load_split_artifact, load_train_rows
-from app.data.split_identity import CohortIdentity, _canonical_json
+from app.data.split_identity import CohortIdentity, VersionedIdentity, _canonical_json
 from tests.test_split_train_recovery import RUN_ID
 from tests.test_split_train_recovery import saved as saved
 
@@ -113,6 +113,100 @@ def _eda(cohort, columns, options, version="test-eda-v1"):
         options,
         computation_version=version,
     )
+
+
+def test_signed_zero_is_normalized_recursively_without_scalar_coercion():
+    negative = {"nested": [{"value": -0.0}, (1.25, -0.0)]}
+    positive = {"nested": [{"value": 0.0}, (1.25, 0.0)]}
+    assert _canonical_json(negative) == _canonical_json(positive)
+    assert (
+        hashlib.sha256(_canonical_json(negative).encode()).digest()
+        == hashlib.sha256(_canonical_json(positive).encode()).digest()
+    )
+    assert len({_canonical_json(value) for value in (0, 0.0, False, "0.0")}) == 4
+    assert _canonical_json((1.25, -1.25)) == "[1.25,-1.25]"
+    # Canonicalization does not mutate a caller's original container.
+    assert str(negative["nested"][0]["value"]) == "-0.0"
+
+
+def test_versioned_model_signed_zero_hash_and_roundtrip_are_stable():
+    class NumericIdentity(VersionedIdentity):
+        values: list[float]
+
+    first = NumericIdentity(values=[-0.0, 1.25])
+    second = NumericIdentity(values=[0.0, 1.25])
+    assert first.sha256 == second.sha256
+    assert first.canonical_payload() == second.canonical_payload()
+    assert "-0.0" not in first.canonical_json()
+    assert NumericIdentity.model_validate_json(first.canonical_json()).sha256 == second.sha256
+
+
+@pytest.mark.parametrize("field", ["semantic", "sufficiency", "algorithm", "analysis"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        " \t\r\n",
+        "\u00a0",
+        "\u2003",
+        None,
+        True,
+        1,
+        1.0,
+        b"v1",
+        [],
+        {},
+        np.nan,
+        np.inf,
+        np.str_("test-v1"),
+    ],
+)
+def test_all_identity_version_fields_reject_blank_or_malformed_inputs(
+    cohort_payload, cohort, columns, options, field, value
+):
+    with pytest.raises(ValidationError):
+        if field == "analysis":
+            _eda(cohort, columns, options, value)
+        else:
+            if field == "semantic":
+                cohort_payload["target"]["semantics_version"] = value
+            elif field == "sufficiency":
+                cohort_payload["policy"]["sufficiency"]["policy_version"] = value
+            else:
+                cohort_payload["policy"]["algorithm_version"] = value
+            CohortIdentity.model_validate(cohort_payload)
+
+
+@pytest.mark.parametrize("version", ["test-v1", "v2.0/labels", "版本-1", " v1 "])
+def test_valid_version_identifiers_are_preserved(cohort_payload, columns, options, version):
+    cohort_payload["target"]["semantics_version"] = version
+    cohort_payload["policy"]["algorithm_version"] = version
+    cohort_payload["policy"]["sufficiency"]["policy_version"] = version
+    cohort = CohortIdentity.model_validate(cohort_payload)
+    assert cohort.target.semantics_version == version
+    assert cohort.policy.algorithm_version == version
+    assert cohort.policy.sufficiency.policy_version == version
+    assert _eda(cohort, columns, options, version).computation_version == version
+
+
+def test_feature_selection_is_analysis_only_and_preserves_meaningful_order(
+    cohort, cohort_payload, columns, options
+):
+    first = _eda(cohort, columns.model_copy(update={"numeric_columns": ("x",)}), options)
+    second = _eda(cohort, columns.model_copy(update={"numeric_columns": ("z",)}), options)
+    assert first.cohort_sha256 == second.cohort_sha256 == cohort.sha256
+    assert first.sha256 != second.sha256
+    # JSON arrays and Python tuples express the same ordered role selection.
+    equivalent = EdaColumns.model_validate_json(columns.model_dump_json())
+    assert _eda(cohort, equivalent, options).sha256 == _eda(cohort, columns, options).sha256
+    reordered = columns.model_copy(update={"numeric_columns": ("z", "x")})
+    assert _eda(cohort, reordered, options).sha256 != _eda(cohort, columns, options).sha256
+    # Actual row membership remains a cohort-level change, independent of selected features.
+    cohort_payload["membership"]["train"] = (80, *range(1, 60))
+    cohort_payload["membership"]["test"] = (0, *range(81, 100))
+    changed = CohortIdentity.model_validate(cohort_payload)
+    assert changed.sha256 != cohort.sha256
+    assert _eda(changed, columns, options).cohort_sha256 != first.cohort_sha256
 
 
 def test_canonical_json_reference_order_unicode_and_domain_separation(cohort, columns, options):

@@ -13,13 +13,21 @@ import json
 import math
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from app.core.errors import ValidationFailed
 from app.data.split import DEFAULT_RATIOS, SplitRatios
 
+
+def _nonblank_version(value: object) -> str:
+    """Reject missing version content without rewriting caller-owned version identifiers."""
+    if type(value) is not str or not value.strip():
+        raise ValueError("Identity versions must contain non-whitespace native text.")
+    return value
+
+
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-Version = Annotated[str, Field(min_length=1)]
+Version = Annotated[str, Field(strict=True, min_length=1), BeforeValidator(_nonblank_version)]
 Position = Annotated[int, Field(ge=0)]
 
 
@@ -36,7 +44,8 @@ def _plain(value: object, active: set[int] | None = None) -> Any:
     if type(value) is float:
         if not math.isfinite(value):
             raise ValueError("Identity numbers must be finite.")
-        return value
+        # Signed zero is one float value; retain the float/int/bool/text distinctions.
+        return 0.0 if value == 0.0 else value
     if isinstance(value, BaseModel):
         if set(value.__dict__) - set(type(value).model_fields) or value.model_extra:
             raise ValueError("Identity models cannot contain undeclared fields.")
@@ -76,7 +85,7 @@ def _canonical_json(value: object) -> str:
     """sieve-python-json-v1: sorted keys, compact ASCII JSON, finite scalars, ordered arrays.
 
     This is an explicit Python JSON format, not a claim of RFC 8785 compatibility.
-    Unicode is not normalized and numeric strings are not parsed.
+    Float signed zero is normalized. Unicode and numeric strings are not rewritten.
     """
     return json.dumps(
         _plain(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False

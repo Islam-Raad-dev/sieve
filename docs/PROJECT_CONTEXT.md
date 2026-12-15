@@ -2,6 +2,17 @@
 
 ## Current status
 
+2026-12-15 identity review follow-up: `a2/identity-canonicalization-fixes` is an
+owner-authorized isolated branch from main `9571213`, which already includes merged
+PR #38. It contains only the seven-file review-fix delta and accompanying handoff notes.
+The verified patch is retained, with an additional pre-coercion native-string version
+check and ten focused regression cases. All previous worktrees,
+local changes, safety stashes and backup references are preserved. This is a separate
+Draft follow-up targeting main; PR #38 stays merged and unchanged, and #29 stays closed.
+T-017 remains IN_PROGRESS pending the documented production adoption.
+
+### Reconciliation snapshot (2026-12-15; preserved)
+
 2026-12-15 reconciliation: PR #38 (`a2/verified-recovery-identities`) incorporates main
 `257c25b` (Nataly's merged chat-streaming PR #36). The only conflict was the changelog
 header insertion; both complete dated entries are retained. All ten A2 Python source/test
@@ -42,6 +53,37 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / scope:** 2026-12-15, Azzahraa (A2), authorized clean Draft follow-up to PR #38.
+- **Fixes:** Recursive float signed-zero normalization preserves int/bool/text distinctions.
+  Shared strict nonblank versions cover cohort fields, saved-run loading and analysis IDs;
+  native-string checks run before Pydantic can coerce NumPy string scalars.
+  Negative labels are validated with A3's existing matcher, then derived canonically from
+  the observed class: numeric aliases agree; text is exact and booleans remain separate.
+- **Identity boundary:** Selected ordered EDA roles belong to EDAAnalysisIdentity. The
+  incidental order of trusted confirmed_features does not affect either digest. Role order
+  itself remains meaningful for EDA feature IDs/chart order. Model settings are separate;
+  saved dataset/split policy and actual membership remain bound to CohortIdentity.
+- **Publication / branch policy:** The owner explicitly authorized this isolated
+  `a2/identity-canonicalization-fixes` follow-up exception to the personal-branch workflow.
+  It does not relax AGENTS.md's general branch rules, main protection, independent review,
+  passing CI or non-force-push requirements. PR #38 remains merged; it is not reopened or
+  edited. This follow-up remains Draft until the owner requests a peer-review handoff.
+- **Review audit:** Islam's single summary review contains all five requests; GitHub
+  returned zero inline comments/threads. No review was dismissed or thread resolved.
+- **Verification:** Fresh final candidate on this worktree: Python 3.11.15, all 17
+  direct pins match, full backend 1792 passed / 16 skipped / zero failures or deselections
+  (4 third-party deprecation warnings, 252.73s). Includes 861 A2/A3 compatibility cases,
+  354 cases in the two modified identity/adapter test files, 51 API/tool cases and two
+  OpenAPI checks. Ruff backend/scripts, changed-file format, whitespace and pip check
+  passed; generated OpenAPI unchanged. Skips: optional LangGraph (11), absent UCI data,
+  Windows symlink permissions and uncached real TabPFN weights (3). No dependency or
+  other-owner implementation changes. Previous source/intermediate results are historical.
+- **Next:** Peer review of this separate Draft follow-up and passing GitHub CI before
+  merge. Islam is the requested reviewer if GitHub permits Draft review requests; otherwise
+  request his review at the Ready-for-Review handoff. No approval, review dismissal, inline
+  resolution or merge is performed. Production lifecycle/cloud work stays separate.
+
+### Previous session (A2 reconciliation, 2026-12-15; preserved)
 - **Date / scope:** 2026-12-15, Azzahraa (A2), authorized reconciliation on PR #38 branch.
 - **Done:** Created `refs/backup/a2/pr38/pre-main-20261215-0a4fcb3`; merged main `257c25b`.
   Resolved only CHANGELOG.md by retaining both full entries in date order. Nataly's
@@ -77,6 +119,13 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
   API/cloud integration or production-policy approval is included. T-017 stays IN_PROGRESS.
 
 ### A2 identity interfaces and provisional contract
+- Review corrections retain identity format 1 and `sieve-python-json-v1`. Float signed
+  zero and validated numeric negative-label aliases now have one canonical spelling; this
+  corrects previously noncanonical hashes. Derive new cohort/analysis IDs together from
+  verified saved artifacts; no historical artifact or existing stored identity is rewritten.
+  Valid nonblank version identifiers keep their exact spelling; no new version grammar or
+  production policy tag is invented. Consumers use the verified target labels returned by
+  the adapter when constructing EDA roles.
 - `load_train_rows(store, session_id, run_id, *, source_frame=None) -> DataFrame` retains
   the existing public contract. Positions are saved iloc membership; original labels/order
   survive. V1 remains inspectable but cannot recover Train rows without source provenance.

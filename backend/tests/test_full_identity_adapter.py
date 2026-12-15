@@ -10,6 +10,7 @@ import json
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -274,8 +275,10 @@ def test_response_configuration_must_belong_to_requested_session(
     [
         ("semantics_version", ""),
         ("semantics_version", None),
+        ("semantics_version", np.str_("test-v1")),
         ("sufficiency_policy_version", " "),
         ("sufficiency_policy_version", 1),
+        ("sufficiency_policy_version", np.str_("test-v1")),
         ("negative_label", "won"),
         ("negative_label", "RAW_SECRET"),
         ("negative_label", 0),
@@ -306,6 +309,49 @@ def test_analysis_roles_cannot_bypass_trusted_feature_and_pii_approval(
         roles = saved.columns.model_copy(update={"personal_data_columns": ()})
     with pytest.raises(ValidationFailed, match="feature/PII approval"):
         _analyze(loaded, saved, columns=roles)
+
+
+def test_approval_order_is_incidental_but_selected_roles_change_only_analysis(
+    store, native_full_run, caller_versions
+):
+    saved = native_full_run
+    config = _config(saved)
+    loaded = _load(store, saved, caller_versions)
+    reordered = config.model_copy(update={"confirmed_features": config.confirmed_features[::-1]})
+    equivalent = load_full_cohort(
+        store, saved.session_id, saved.run_id, reordered, **caller_versions
+    )
+    first = loaded.analysis_identity(
+        saved.columns, saved.options, computation_version="test-eda-v1"
+    )
+    assert equivalent.identity.sha256 == loaded.identity.sha256
+    assert (
+        equivalent.analysis_identity(
+            saved.columns, saved.options, computation_version="test-eda-v1"
+        ).sha256
+        == first.sha256
+    )
+    roles = saved.columns.model_copy(update={"numeric_columns": ("budget",)})
+    restricted = config.model_copy(
+        update={"confirmed_features": ["budget", *roles.categorical_columns]}
+    )
+    selected = load_full_cohort(
+        store, saved.session_id, saved.run_id, restricted, **caller_versions
+    )
+    second = selected.analysis_identity(roles, saved.options, computation_version="test-eda-v1")
+    assert second.cohort_sha256 == first.cohort_sha256 == selected.identity.sha256
+    assert second.sha256 != first.sha256
+    assert "confirmed_features" not in selected.identity.canonical_json()
+
+
+@pytest.mark.parametrize("version", ["", " \t\n", None, True, 1, b"v1", {}, []])
+def test_analysis_version_boundary_uses_shared_safe_validation(
+    store, native_full_run, caller_versions, version
+):
+    saved = native_full_run
+    loaded = _load(store, saved, caller_versions)
+    with pytest.raises(ValidationFailed, match="identity inputs"):
+        loaded.analysis_identity(saved.columns, saved.options, computation_version=version)
 
 
 @pytest.mark.parametrize("policy", [None, DisclosurePolicy(min_cell_count=241)])
@@ -431,24 +477,41 @@ def test_full_excluded_target_membership_is_saved_not_inferred(store, caller_ver
     "kind,saved_positive,configured_positive,expected_negative",
     [
         ("integer", "1", "1.0", "0"),
-        ("float", "1", "1.0", "0.0"),
+        ("float", "1", "1.0", "0"),
+        ("fractional", "3.5", "3.50", "2.5"),
         ("boolean", "true", "TRUE", "False"),
         ("text", "won", "won", "lost"),
+        ("numeric_text", "won", "won", "0.00"),
+        ("boolean_text", "won", "won", "false"),
     ],
 )
+@pytest.mark.parametrize("missing_target", [False, True])
 def test_real_source_label_resolution_uses_existing_matching_semantics(
-    store, caller_versions, kind, saved_positive, configured_positive, expected_negative
+    store,
+    caller_versions,
+    kind,
+    saved_positive,
+    configured_positive,
+    expected_negative,
+    missing_target,
 ):
     labels = {
         "integer": [0, 1],
         "float": [0.0, 1.0],
+        "fractional": [2.5, 3.5],
         "boolean": [False, True],
         "text": ["lost", "won"],
+        "numeric_text": ["0.00", "won"],
+        "boolean_text": ["false", "won"],
     }[kind]
     frame = pd.DataFrame({"converted": labels * 400, "amount": range(800)})
     if kind == "float":
         # CSV keeps decimal representation, and the loader verifies its parsed dtype.
         assert frame.converted.dtype == "float64"
+    if missing_target:
+        if kind == "boolean":
+            frame["converted"] = frame.converted.astype(object)
+        frame.loc[len(frame)] = {"converted": None, "amount": len(frame)}
     raw = frame.to_csv(index=False).encode()
     source = parse_csv(raw)
     session_id = store.create(raw).session_id
@@ -467,3 +530,36 @@ def test_real_source_label_resolution_uses_existing_matching_semantics(
     assert loaded.identity.target.positive_label == saved_positive
     assert loaded.identity.target.negative_label == expected_negative
     assert loaded.identity.membership.train == tuple(result["train"])
+    original = store.resolve_in_session(session_id, f"runs/{run_id}/split.json").read_bytes()
+    aliases = {
+        "integer": ["0", "0.00", "-0.0", "+0e0"],
+        "float": ["0", "0.00", "-0.0", "+0e0"],
+        "fractional": ["2.5", "2.50", "25e-1"],
+        "boolean": ["False", "false", "FALSE"],
+        "text": ["lost"],
+        "numeric_text": ["0.00"],
+        "boolean_text": ["false"],
+    }[kind]
+    for alias in aliases:
+        equivalent = load_full_cohort(
+            store, session_id, run_id, config, **caller_versions, negative_label=alias
+        )
+        assert equivalent.identity.sha256 == loaded.identity.sha256
+        assert equivalent.identity.target.negative_label == expected_negative
+    invalid = {
+        "integer": ["1", "false", "zero"],
+        "float": ["1", "false", "zero"],
+        "fractional": ["2", "3.5", "2.50001"],
+        "boolean": ["0", "true", "false "],
+        "text": ["LOST", "won", "0"],
+        "numeric_text": ["0", "0.0", "won"],
+        "boolean_text": ["False", "FALSE", "0"],
+    }[kind]
+    for different in invalid:
+        with pytest.raises(ValidationFailed, match="negative-label semantics"):
+            load_full_cohort(
+                store, session_id, run_id, config, **caller_versions, negative_label=different
+            )
+    assert (
+        store.resolve_in_session(session_id, f"runs/{run_id}/split.json").read_bytes() == original
+    )
