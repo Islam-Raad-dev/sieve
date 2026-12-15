@@ -1,11 +1,30 @@
 # Changelog
 
+## 2026-12-15: Reconcile A2 PR #38 with latest main (T-017)
+- Preserved the A2 recovery/identity guarantees and all merged chat-streaming changes.
+  Combined both changelog entries; no implementation, API or artifact contract changed.
+- Verified on exact pins: backend 1686 passed, 16 skipped, no failures; included 755 A2/A3
+  compatibility and 51 API/tool cases. OpenAPI, Ruff, formatting and whitespace checks passed.
+
+## 2026-12-14: Verified Full Train recovery and analysis identities (T-017)
+- Reused one validated CSV snapshot for exact saved Train recovery; optional caller frames
+  receive the complete native Full validation on a defensive copy, followed by a byte recheck.
+- Preserved artifact schemas, atomic writes, historical readers and current EDA API behavior.
+  Added 162 recovery/EDA composition cases with mandatory native Full-reader coverage.
+- Added separate versioned CohortIdentity/EDAAnalysisIdentity primitives and a verified
+  saved-Full adapter. Saved thresholds, ordered membership and explicit caller version tags
+  bind exact Train rows to the existing EDA core without introducing a pre-training lifecycle.
+- Verified with 17 exact dependency pins: full backend 1673 passed, 16 skipped; the A2/A3
+  compatibility subset passed 755 cases and API/tool contracts passed 51. Ruff/format passed.
+  T-017 remains IN_PROGRESS; production identity/lifecycle and disclosure adoption are pending.
+
 ## 2026-12-13: Chat answers stream word by word (T-032)
 - Added: the chat answer appears piece by piece while the assistant writes it, in one answer
   bubble, with "Thinking…" until the first words arrive.
 - Added: hidden reasoning text and Markdown marks are removed while streaming, even when split
   across pieces.
 - Changed: each SSE `message` event is now a piece of the answer to append, not a whole message.
+
 ## 2026-12-12: A3 integration of T-015/T-016, fit_mode, bootstrap CIs, and legacy_compat (PR #34, A3-only)
 - Added: A3 production wiring of A2 T-016 Full Level 60/10/10/20 splits and A2 T-015 model-specific `ModelPreprocessor` (`preprocessing_version`, `preprocessing_metadata`, `output_representation`, `categorical_indices`), TabPFN `fit_mode` persistence, additive `RunMetadata` fields (`dataset_fingerprint`, `split_class_balance`), `evaluation.json` selected-run candidate invariants, and `docs/A3_ARTIFACT_CONTRACT.md`.
 - Added: durable `split_level` discriminator (`"full"` | `"outer"` | `null`) in `RunMetadata` and `ExperimentRecord`, persisted as `"full"` on verified Full runs and enforced by `verify_run_split_level` (rejecting mismatches and Full runs with stripped Full split fields while keeping historical outer-only runs compatible).

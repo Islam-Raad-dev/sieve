@@ -2,6 +2,22 @@
 
 ## Current status
 
+2026-12-15 reconciliation: PR #38 (`a2/verified-recovery-identities`) incorporates main
+`257c25b` (Nataly's merged chat-streaming PR #36). The only conflict was the changelog
+header insertion; both complete dated entries are retained. All ten A2 Python source/test
+files match reviewed head `0a4fcb3`; incoming production code, A3 contracts and OpenAPI
+match main. PR #29 is closed as superseded; #38 is Ready for Review with Islam requested.
+T-017 remains IN_PROGRESS pending the previously documented production adoption.
+
+### Publication snapshot (2026-12-14; preserved)
+
+A2 publication update (2026-12-14): the authorized isolated branch
+`a2/verified-recovery-identities` starts from main `902292b`. Its Train recovery uses the
+native Full reader and one validated source snapshot. Pure cohort/analysis identities and
+a saved-Full adapter compose with the existing EDA core without a new lifecycle. The active EDA adapter,
+HTTP 422 behavior and shared API schemas are preserved. Original worktrees/stashes and
+Draft PR #29 remain untouched. The following team status is a preserved historical snapshot.
+
 As of 2026-12-12 (`main` through PR #28), upload, saved setup,
 quality/leakage/PII checks, warning acknowledgement (including dashboard follow-up PR #21),
 four-model training and comparison (LR, RF, XGBoost, TabPFN v2) with A2 T-016 v2 split artifacts
@@ -26,6 +42,64 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / scope:** 2026-12-15, Azzahraa (A2), authorized reconciliation on PR #38 branch.
+- **Done:** Created `refs/backup/a2/pr38/pre-main-20261215-0a4fcb3`; merged main `257c25b`.
+  Resolved only CHANGELOG.md by retaining both full entries in date order. Nataly's
+  T-031/T-032 updates, streaming implementation/UI and architecture are unchanged from main.
+- **Contracts / scope:** A2 recovery/identity source/tests unchanged from `0a4fcb3`; no
+  public API, A3 training, identity policy or old integration prototype changes. Generated
+  OpenAPI equals the checked-in contract. Other worktrees and both stashes preserved.
+- **Verification:** Existing Python 3.11.15, all 17 direct pins matched and pip check clean.
+  Full backend: 1686 passed, 16 skipped, zero failures/deselections, four third-party warnings.
+  Includes 755 A2/A3 compatibility cases, 51 API/tool cases and two OpenAPI checks.
+  Skips: 11 optional LangGraph, absent UCI data, Windows symlink permission and three
+  uncached TabPFN weight cases. Ruff backend/scripts, ten A2 files' formatting and
+  whitespace passed. No dependency changes; frontend verification is delegated to PR CI.
+- **Next:** Publish the validated merge reconciliation on #38; retain Islam's review request.
+  #29 stays closed. Production cohort lifecycle and cloud-disclosure adoption remain separate.
+
+### Previous session (A2 publication, 2026-12-14; preserved)
+- **Date / author:** 2026-12-14, Azzahraa (A2), authorized clean feature branch from `902292b`.
+- **Done:** Reconciled validated Train snapshot reuse with main's complete Full reader.
+  Defensive optional-frame validation, saved iloc order, index labels and final byte checks
+  are retained; schema, writer, historical readers and A3 implementation are unchanged.
+- **Identity slice:** Added separate pure CohortIdentity/EDAAnalysisIdentity types and
+  `load_full_cohort`, returning a verified saved-run identity, exact Train copy and EdaContext.
+  Native stratified/group/chronological composition reaches the real EDA core/charts.
+- **Checks:** Python 3.11.15, all 17 direct pins match. Full backend: 1673 passed, 16 skipped,
+  4 third-party deprecation warnings, zero failures/deselections. Included: 755 A2/A3
+  compatibility cases (162 recovery/composition; 272 identity cases), plus 51 API/tool cases.
+  Skips: 11 optional LangGraph, absent UCI data, Windows symlink permission, 3 uncached
+  real-TabPFN weight cases. Ruff, ten changed Python files' formatting and whitespace passed.
+  No dependencies, frontend, API/schema or other-owner implementation changed.
+- **Next / limits:** Review/adopt the two A2 commits; PR #29 remains open/Draft. This replaces
+  its unpublished remaining recovery/identity work. No pre-training manifest, lock lifecycle,
+  API/cloud integration or production-policy approval is included. T-017 stays IN_PROGRESS.
+
+### A2 identity interfaces and provisional contract
+- `load_train_rows(store, session_id, run_id, *, source_frame=None) -> DataFrame` retains
+  the existing public contract. Positions are saved iloc membership; original labels/order
+  survive. V1 remains inspectable but cannot recover Train rows without source provenance.
+- `load_full_cohort(store, session_id, run_id, config, *, semantics_version,
+  sufficiency_policy_version, source_frame=None, negative_label=None) -> LoadedFullCohort`
+  reads real persisted Full artifacts. Trusted config is checked against saved target/group/time
+  roles and actual class semantics; thresholds come from the artifact, not today's defaults.
+  The result exposes `identity`, isolated `train_rows`, `context`, and
+  `analysis_identity(columns, options, *, computation_version) -> EDAAnalysisIdentity`.
+- Format 1 uses domain-separated SHA-256 over `sieve-python-json-v1` canonical JSON (not
+  RFC 8785): sorted object keys, ordered arrays, explicit defaults, strict finite scalars.
+  Cohort identity binds bytes/frame provenance, target semantics, effective split/threshold
+  policy and ordered Train/outer-valid/calibration/selection/test/excluded membership.
+  Analysis identity links that digest to approved roles/exclusions, EDA options/limits and
+  disclosure identity. Model parameters and unrelated UI state belong to neither identity.
+- Provisional A3/A6 decisions: production semantic/sufficiency/computation version values,
+  adopting this Python canonicalization/payload version, trusted config authority and eventual
+  pre-training lifecycle/storage. No runtime tag, deployment disclosure minimum or lock policy
+  is invented. Hashes prove content consistency, not authorization, active-session authority or
+  consistency with separate model metadata. Train rows can contain PII and remain local;
+  A5 disclosure approval and repeated-query safeguards are separate integration work.
+
+### Previous session (A3, 2026-12-12; preserved)
 - **Date / author:** 2026-12-12, Islam (area A3, branch `islam.dev`, PR #34).
 - **Done:** Scoped PR #34 to A3-only after Kareem's review (reverted A4/A5/A6 files to `origin/main`). Keeps A2 PR #25 (`full_level=True`) and PR #26 (T-015 `ModelPreprocessor`) wiring in `backend/app/ml/`, `fit_mode` persistence, `app.ml.legacy_compat` re-exports (`StringCategoryCaster.__module__ == "app.ml.contracts"`), T-037 deterministic 95% bootstrap CIs (`ModelsPage.jsx` + additive `docs/openapi.json`), `RunMetadata` `dataset_fingerprint` + `split_class_balance`, `evaluation.json` selection invariants, `test_ml_artifact_contract.py`, and `docs/A3_ARTIFACT_CONTRACT.md`.
 - **Tests:** Backend `ruff check backend/` clean, `ruff format --check` clean on all 25 A3 files, `pytest -q` → **1139 passed, 12 skipped**. Frontend `npm run lint`, `npm test` → **11 files / 83 passed**, `npm run build` passed.
