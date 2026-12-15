@@ -2,6 +2,15 @@
 
 ## Current status
 
+2026-12-15 reconciliation: PR #38 (`a2/verified-recovery-identities`) incorporates main
+`257c25b` (Nataly's merged chat-streaming PR #36). The only conflict was the changelog
+header insertion; both complete dated entries are retained. All ten A2 Python source/test
+files match reviewed head `0a4fcb3`; incoming production code, A3 contracts and OpenAPI
+match main. PR #29 is closed as superseded; #38 is Ready for Review with Islam requested.
+T-017 remains IN_PROGRESS pending the previously documented production adoption.
+
+### Publication snapshot (2026-12-14; preserved)
+
 A2 publication update (2026-12-14): the authorized isolated branch
 `a2/verified-recovery-identities` starts from main `902292b`. Its Train recovery uses the
 native Full reader and one validated source snapshot. Pure cohort/analysis identities and
@@ -33,6 +42,23 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / scope:** 2026-12-15, Azzahraa (A2), authorized reconciliation on PR #38 branch.
+- **Done:** Created `refs/backup/a2/pr38/pre-main-20261215-0a4fcb3`; merged main `257c25b`.
+  Resolved only CHANGELOG.md by retaining both full entries in date order. Nataly's
+  T-031/T-032 updates, streaming implementation/UI and architecture are unchanged from main.
+- **Contracts / scope:** A2 recovery/identity source/tests unchanged from `0a4fcb3`; no
+  public API, A3 training, identity policy or old integration prototype changes. Generated
+  OpenAPI equals the checked-in contract. Other worktrees and both stashes preserved.
+- **Verification:** Existing Python 3.11.15, all 17 direct pins matched and pip check clean.
+  Full backend: 1686 passed, 16 skipped, zero failures/deselections, four third-party warnings.
+  Includes 755 A2/A3 compatibility cases, 51 API/tool cases and two OpenAPI checks.
+  Skips: 11 optional LangGraph, absent UCI data, Windows symlink permission and three
+  uncached TabPFN weight cases. Ruff backend/scripts, ten A2 files' formatting and
+  whitespace passed. No dependency changes; frontend verification is delegated to PR CI.
+- **Next:** Publish the validated merge reconciliation on #38; retain Islam's review request.
+  #29 stays closed. Production cohort lifecycle and cloud-disclosure adoption remain separate.
+
+### Previous session (A2 publication, 2026-12-14; preserved)
 - **Date / author:** 2026-12-14, Azzahraa (A2), authorized clean feature branch from `902292b`.
 - **Done:** Reconciled validated Train snapshot reuse with main's complete Full reader.
   Defensive optional-frame validation, saved iloc order, index labels and final byte checks
