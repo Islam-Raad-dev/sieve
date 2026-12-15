@@ -13,6 +13,10 @@ not by a replacement configuration schema. Production orchestration remains with
 Use full_level=True to populate the existing calibration/selection contract and persist
 both memberships. Outer-only defaults remain for historical callers. Full Level uses the
 configured operational minimums; preprocessing and product readiness remain outside T-016.
+
+``_prepared_from_membership`` is an internal, non-authoritative materializer for a
+stable source snapshot and previously validated membership. It never loads artifacts,
+authenticates provenance, locks a cohort or invokes a splitter.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from app.core.errors import ValidationFailed
 from app.core.session_store import SessionStore
 from app.data.split import DEFAULT_RATIOS, PARTITIONS, SplitRatios, split_dataset
 from app.data.split_artifacts import save_split_artifact
-from app.ml.contracts import ExcludedColumn, PreparedSplit, encode_binary_target
+from app.ml.contracts import ExcludedColumn, PreparedSplit, encode_binary_target, label_matches
 from app.schemas.workflow import SessionConfigRequest
 
 
@@ -155,14 +159,86 @@ def prepare_split_with_provenance(
         positive_label=positive_label,
         thresholds=thresholds,
     )
+    return _prepared_from_membership(df, result, features=features, positive_label=positive_label)
+
+
+def _prepared_from_membership(
+    df: pd.DataFrame, result: dict[str, Any], *, features: list[str], positive_label: str
+) -> tuple[PreparedSplit, dict[str, Any]]:
+    """Materialize saved positional order using the existing A3 representation.
+
+    The caller must supply a stable source snapshot and membership validated by the
+    splitter or supported artifact reader. Checks here cover construction compatibility,
+    not fingerprints, partition disjointness/coverage, group/time isolation, duplicate
+    leakage or sufficiency. This creates no authority, storage or lifecycle state.
+    Outer-only membership remains supported for existing preparation callers.
+
+    Return (prepared, the original unmodified result), matching the preparation path.
+    Prepared feature/index lists are detached from caller-owned input containers.
+    """
+    if not isinstance(df, pd.DataFrame) or not df.columns.is_unique:
+        raise ValidationFailed("Split materialization requires an unambiguous source dataframe.")
+    if not isinstance(result, dict):
+        raise ValidationFailed("Split materialization requires validated membership metadata.")
+    if not {"target_column", "seed", "split_strategy", *PARTITIONS}.issubset(result):
+        raise ValidationFailed("Split materialization membership metadata is incomplete.")
+    target_column, seed = result["target_column"], result["seed"]
+    if not isinstance(target_column, str) or target_column not in df.columns:
+        raise ValidationFailed("The membership target column does not match the source.")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
+        raise ValidationFailed("The membership seed is invalid.")
+    if not isinstance(result["split_strategy"], str) or result["split_strategy"] not in (
+        "stratified",
+        "group",
+        "chronological",
+    ):
+        raise ValidationFailed("The membership split strategy is invalid.")
+    if (
+        not isinstance(features, list)
+        or not features
+        or any(not isinstance(name, str) or name not in df.columns for name in features)
+        or len(features) != len(set(features))
+        or target_column in features
+    ):
+        raise ValidationFailed("Materialization requires unique, compatible feature columns.")
+    features = features.copy()
+    if not isinstance(positive_label, str) or not positive_label:
+        raise ValidationFailed("Materialization requires an explicit positive label.")
+    full_level = result.get("calibration") is not None
+    if full_level != (result.get("selection") is not None):
+        raise ValidationFailed("Calibration and selection membership must be supplied together.")
+    names = (*PARTITIONS, "calibration", "selection") if full_level else PARTITIONS
+    positions = {}
+    for name in names:
+        rows = result[name]
+        if (
+            not isinstance(rows, (list, tuple))
+            or not rows
+            or any(type(row) is not int or not 0 <= row < len(df) for row in rows)
+        ):
+            raise ValidationFailed("Membership positions are incompatible with the source.")
+        positions[name] = list(rows)
     # Reset ONLY the target's labels so the existing encoder's valid_index means original
     # positions even when the caller uses non-default, duplicate, or string index labels.
     encoded, valid_positions, dropped = encode_binary_target(
         df[target_column].reset_index(drop=True), positive_label
     )
+    saved_positive = result.get("positive_label")
+    if saved_positive is not None and (
+        not isinstance(saved_positive, str)
+        or any(
+            label_matches(value, saved_positive) != label_matches(value, positive_label)
+            for value in df[target_column].dropna().unique()
+        )
+    ):
+        raise ValidationFailed("The positive label conflicts with the validated membership.")
     target_by_position = pd.Series(encoded, index=valid_positions)
-    names = (*PARTITIONS, "calibration", "selection") if full_level else PARTITIONS
-    targets = {name: target_by_position.loc[result[name]].to_numpy() for name in names}
+    try:
+        targets = {name: target_by_position.loc[positions[name]].to_numpy() for name in names}
+    except KeyError:
+        raise ValidationFailed(
+            "Membership positions include rows without a target outcome."
+        ) from None
     numeric = [
         column
         for column in features
@@ -173,23 +249,23 @@ def prepare_split_with_provenance(
     inner = {}
     if full_level:
         inner = {
-            "X_cal": df.iloc[result["calibration"]][features].reset_index(drop=True),
-            "X_sel": df.iloc[result["selection"]][features].reset_index(drop=True),
+            "X_cal": df.iloc[positions["calibration"]][features].reset_index(drop=True),
+            "X_sel": df.iloc[positions["selection"]][features].reset_index(drop=True),
             "y_cal": targets["calibration"],
             "y_sel": targets["selection"],
-            "cal_indices": result["calibration"],
-            "sel_indices": result["selection"],
+            "cal_indices": positions["calibration"],
+            "sel_indices": positions["selection"],
         }
     prepared = PreparedSplit(
-        X_train=df.iloc[result["train"]][features].reset_index(drop=True),
-        X_valid=df.iloc[result["valid"]][features].reset_index(drop=True),
-        X_test=df.iloc[result["test"]][features].reset_index(drop=True),
+        X_train=df.iloc[positions["train"]][features].reset_index(drop=True),
+        X_valid=df.iloc[positions["valid"]][features].reset_index(drop=True),
+        X_test=df.iloc[positions["test"]][features].reset_index(drop=True),
         y_train=targets["train"],
         y_valid=targets["valid"],
         y_test=targets["test"],
-        train_indices=result["train"],
-        valid_indices=result["valid"],
-        test_indices=result["test"],
+        train_indices=positions["train"],
+        valid_indices=positions["valid"],
+        test_indices=positions["test"],
         split_strategy=result["split_strategy"],
         split_class_balance={
             name: {"0": int((values == 0).sum()), "1": int((values == 1).sum())}

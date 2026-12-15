@@ -2,6 +2,18 @@
 
 ## Current status
 
+2026-12-16 A2 materialization follow-up: isolated branch
+`a2/prepared-split-materialization` starts from main `ef07fa8`, including merged PRs #38
+and #39. The existing preparation path now shares `_prepared_from_membership` with
+future A2 restoration callers. This helper is non-authoritative: it takes an already
+validated stable source/membership snapshot, performs construction-compatibility checks
+and produces the existing PreparedSplit without splitting or storage/lifecycle actions.
+Current post-training EDA/API behavior is unchanged; no pre-training lock is adopted.
+All prior integration work, branches, backups and both stashes remain preserved.
+T-017 remains IN_PROGRESS. Earlier publication notes below are historical snapshots.
+
+### Identity publication snapshot (2026-12-15; preserved)
+
 2026-12-15 identity review follow-up: `a2/identity-canonicalization-fixes` is an
 owner-authorized isolated branch from main `9571213`, which already includes merged
 PR #38. It contains only the seven-file review-fix delta and accompanying handoff notes.
@@ -53,6 +65,37 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / scope:** 2026-12-16, Azzahraa (A2), isolated membership materialization PR.
+- **Done:** Extracted `_prepared_from_membership(df, result, *, features, positive_label)`
+  returning `(PreparedSplit, original_result)`. Existing public signatures and constructor
+  fields remain; saved positional order, target alignment, inner partitions and outer-only
+  callers are preserved. Output feature/index containers are detached from caller inputs.
+- **Boundary:** No file I/O, hashing, splitter, lifecycle, policy or provenance authority.
+  The caller supplies a stable source verified by the existing splitter/reader. Full
+  source/membership/leakage/sufficiency validation remains there; local guards reject
+  incompatible construction inputs and conflicting saved positive-label semantics.
+- **Tests:** Fresh final candidate on the existing Python 3.11 environment: full backend
+  `pytest tests -q --tb=short -p no:cacheprovider` passed 1890 tests, 16 skipped, no failures
+  or deselections (98 new restoration cases, 51 API/tool cases and two OpenAPI checks
+  included). All 17 direct dependency pins match; no dependencies installed or changed.
+  Ruff across backend/scripts, changed-file formatting, whitespace, `pip check` and
+  generated OpenAPI parity passed. An independently exported main-ef07fa8 reference
+  matched all PreparedSplit fields, returned results and public signatures in 20 cases:
+  three strategies, both levels, three index layouts and supported scalar subclasses.
+  This one-off comparison is not a historical-Git dependency of the committed tests.
+  Compatibility probing caught overstrict scalar guards before publication; existing
+  string/integer subclass behavior is retained and covered by two regression cases.
+  Skips: 11 optional LangGraph, one absent UCI dataset, one Windows symlink permission
+  and three uncached TabPFN weight tests. Four third-party warnings; real uncached
+  TabPFN execution is not claimed. No full-source snapshot or validation is duplicated.
+- **Publication:** The owner explicitly authorized this isolated feature-branch exception.
+  General personal-branch rules, independent review, CI, merge commits and normal pushes
+  remain in force. Draft peer review by Islam verifies A3 compatibility before adoption.
+- **Next:** A3/A6 must separately agree/adopt the authoritative pre-training cohort
+  lifecycle and validated-reader boundary. No A3 orchestration, A6 state/schema/API, A5
+  cloud projection or frontend implementation is included. T-017 is not completed.
+
+### Previous session (A2 identity follow-up, 2026-12-15; preserved)
 - **Date / scope:** 2026-12-15, Azzahraa (A2), authorized clean Draft follow-up to PR #38.
 - **Fixes:** Recursive float signed-zero normalization preserves int/bool/text distinctions.
   Shared strict nonblank versions cover cohort fields, saved-run loading and analysis IDs;

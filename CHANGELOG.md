@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16: A2 membership-based PreparedSplit materialization (T-017)
+- Share the existing constructor between preparation and an internal non-authoritative
+  restoration seam. Preserve exact saved outer/inner membership, class semantics and A3
+  contracts; detached input containers and clear construction-compatibility errors.
+- No split regeneration, saved-reader replacement, cohort locking, schema or API changes.
+- Fresh pinned verification: 1890 backend passed, 16 optional/environment skips; 98 new
+  materialization cases. Ruff, formatting, whitespace and OpenAPI parity passed.
+
 ## 2026-12-15: A2 identity canonicalization review follow-up (T-017)
 - Normalize float signed zero and validated numeric negative-label aliases in identity
   payloads; retain exact text/boolean class semantics and reject blank version tags.
