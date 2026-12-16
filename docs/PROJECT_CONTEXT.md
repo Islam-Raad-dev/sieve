@@ -2,6 +2,121 @@
 
 ## Current status
 
+H7-B.2 merged main `ef07fa8` into `kareem.dev` at `52c4b1e`. The baseline
+already includes A3 PR #34, PR #35's saved-cohort EDA and A5 chat streaming (PR #36).
+A2's verified Train recovery and identity utilities are present through PRs #38 and #39.
+Production adoption of the identity lifecycle and disclosure policy remains pending.
+A4 ranks leads with all four core models and supports historical LR, Random Forest and
+XGBoost explanations. Mock mode displays sample fixtures. Task status lives in TASKS.md.
+
+## Last session - H7-B.5 A4 release verification (2026-12-16)
+
+- Local release classification is **READY FOR PUSH WITH EXPLICITLY DISCLOSED LIMITATIONS** at `7327154`,
+  based on integrated main `ef07fa8`.
+  H7-B.5 changed only verification documentation.
+- Backend with the pinned WBS dependency and an empty checkpoint cache passed 2,015 tests and skipped
+  21, with zero failures or collection errors. The run used Windows/Python 3.13.3. Ruff lint, OpenAPI parity, and H7-B.3/B.4 formatting passed.
+  The broader formatter identifies five pre-existing files. Frontend lockfile Vitest
+  4.1.12 passed 104 tests, and ESLint, Prettier and the build passed.
+- Genuine CPU TabPFN passed seven tests for native inputs, fitted reload, and saved
+  calibrator use. The bounded native Full run selected relative scoring with an exact
+  fresh-process raw and final score match. TabPFN SHAP and KV-cache research remain open.
+- Ordinary Chrome polling reproduced A6's Windows job-store sharing violation and stranded
+  the job in RUNNING. A 12-second first-poll delay verified the workflow through Explain,
+  two Score uploads, Dashboard, and Export. The ordinary polling limitation remains open.
+- Exact final-score ties retain source order. The additional equality guarantee applies to
+  byte-identical dense transformed rows within one upload.
+  Broader representation equality and material duplicate disagreement require reviewer
+  agreement. GitHub CI and peer review remain pending. Local evidence is in the external
+  H7-B.5 reports.
+
+## H7-B.4 A4 review fixes and duplicate equality scope (2026-12-16)
+
+- Historical Explain exercises A3's real selected calibrator and separate saved isotonic
+  Full runs for XGBoost and Random Forest. The test-only fixture fits isotonic on the
+  calibration partition, evaluates it on selection rows, and publishes through A3.
+- Score rejects duplicate direct DataFrame columns and keeps the primary upload exception
+  when temporary-file cleanup fails. Explain renders unavailable base-model output and
+  retains numeric zero and separate calibrated probabilities.
+- The focused backend, OpenAPI and Explain page checks passed locally. The same real
+  XGBoost Explain case passed with both isotonic and Platt. Installed Vitest 3.2.7
+  differs from lockfile 4.1.12. Full-suite verification, CI and peer approval remain pending.
+- NFR-010 covers setup, run and test portability. The published A4 ranking behavior
+  preserves all source positions and uses input order for exact final-score ties.
+  H7-B.3 guarantees byte-identical dense transformed rows equal scores within one
+  operation. Sparse and native DataFrame equality would require an explicit contract.
+
+## H7-B.3 numerical correctness and test isolation (2026-12-16)
+
+- Score uses the first input position's validated outputs for byte-identical dense numeric rows
+  at the raw and calibrated stages. Prediction and calibration keep the original batch order
+  and shape. Every upload row retains its position and exact ties rank by input order.
+- The all-skipped selection test creates its own empty TabPFN cache in each case. Focused
+  verification exercised both empty and genuine external cache settings without TabPFN fitting.
+- Controlled tests reproduced adjacent-float drift before the fix and passed after it for
+  relative scoring, Platt and isotonic. Focused public LR, RF and XGBoost workflows and
+  historical SHAP checks passed. The real LR drift was absent on the tested Windows environment.
+- The equality guarantee applies to byte-identical dense transformed rows within a scoring
+  operation. Sparse and native DataFrame predictors keep their existing representation and
+  per-row outputs. Full-suite and peer review remain pending.
+
+## H7-B.2 merge handoff (2026-12-16)
+
+- A4's validation snapshot uses A2's shared validated reader and retains exact outer
+  validation order. The Full loader passes the verified artifact to storage checks
+  and reuses the rows for Explain. Historical outer-only and eligible LR replay paths remain.
+- Focused local checks passed 712 A2/split cases and 53 A4/storage cases. The Full LR
+  probe verified one dataset read, one split read and reuse of all 240 outer validation rows.
+  Ruff lint and format checks passed.
+- The merge was committed as `52c4b1e`.
+
+## Previous A4 session - release verification (H7-A, 2026-12-13)
+
+This verification followed the A4 production integration at `ffb0593`, based on fetched
+main `902292b`.
+
+- The first A4 PR covers fitted T-015 preprocessing, validated Full provenance, loaded calibration,
+  four-model scoring, and three-model SHAP. LR and XGBoost explain raw log-odds. Random Forest
+  explains raw class-1 probability. Historical replay and current-feature privacy checks remain.
+- The native TabPFN CPU lifecycle uses `fit_preprocessors`. H5-F verified exact offline reload
+  parity for a relative-scoring run. H7-A passed seven real checkpoint tests, including legacy
+  reload, saved calibrator use and native categorical/missing-value serialization. TabPFN SHAP
+  and KV-cache work remain a separate follow-up.
+- Full frontend verification passed 96 tests plus lint and build. Installed Vitest 3.2.7 differs
+  from the pinned 4.1.12. The Plotly chunk warning remains. Live OpenAPI, Ruff and pip check passed.
+- The continued full backend run finished with 1,445 passed, 21 skipped and one collection
+  error. The local environment lacks pinned `openpyxl==3.1.5` for the WBS tests. The same collection
+  error reproduced on archived main. The complete exact-pin verification remains a release gate.
+- Real Chrome verified the calibrated LR upload-to-Explain-and-Score flow and relative TabPFN
+  Score with explicit Explain unavailability. The successful run delayed its first job-status read.
+  Ordinary polling reproduced a Windows job-record sharing violation, also reproduced on fetched
+  main `902292b`. A6 owns the shared job coordination follow-up.
+
+## Previous A4 session - production integration (H5-F, 2026-12-13)
+
+- The A4 loader checks the paired run documents, fitted policy and descriptions, model/feature
+  schema, saved calibration, and the published winner. See [A3 artifact contract](A3_ARTIFACT_CONTRACT.md).
+- Both documents identify a declared Full run. Score and Explain reject missing or damaged required
+  provenance. Historical SHAP uses one verified snapshot in exact outer validation order.
+  Eligible markerless LR still replays only when the split is absent. Optional attribution failures
+  still preserve valid ranks. Current PII safeguards, UI-only tools and T-048 remain in effect.
+- Native TabPFN consumes `fit_preprocessors` artifacts. H6 must benchmark fitted-context cache modes
+  on the final native pipeline and validate reproducible SHAP against exact small coalitions under
+  explicit runtime and memory limits. See the external H5-F evidence before changing availability.
+- The bounded native CPU run published and scored two identical uploads. A fresh offline process
+  with an empty checkpoint cache matched pre-serialization scores exactly, with refitting and
+  executor initialization blocked. This run selected relative scoring. TabPFN Explain and factors
+  remain unavailable.
+- Focused verification passed 17 tests on the merged-main archive and 361 integrated backend cases
+  (five checkpoint-dependent tests skipped in the empty-cache suite), including live OpenAPI. Public
+  cases covered LR stratified, XGBoost group and RF chronological splits, plus EDA invalidation.
+  Frontend Models, Score, Explain and API passed 27 tests with installed Vitest 3.2.7 (lock 4.1.12).
+  Ruff, pip check, frontend lint and build passed. Comprehensive verification remains H7.
+
+## Prior main handoffs
+
+### Identity canonicalization follow-up (2026-12-15; preserved)
+
 2026-12-15 identity review follow-up: `a2/identity-canonicalization-fixes` is an
 owner-authorized isolated branch from main `9571213`, which already includes merged
 PR #38. It contains only the seven-file review-fix delta and accompanying handoff notes.
@@ -52,7 +167,7 @@ T-036/T-039/T-042 are blocked on the Score page (T-028), and T-042 also needs ac
 Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified evidence and team inputs.
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
-## Last session
+### A2 review-fix verification (2026-12-15; preserved)
 - **Date / scope:** 2026-12-15, Azzahraa (A2), authorized clean Draft follow-up to PR #38.
 - **Fixes:** Recursive float signed-zero normalization preserves int/bool/text distinctions.
   Shared strict nonblank versions cover cohort fields, saved-run loading and analysis IDs;
@@ -222,6 +337,19 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
 - **Done:** Synced `origin/main` through PR #20 and landed the T-034 export-findings fix (`export.py`,
   `builtin.py`, `tests/test_api.py`: 42 passed, Ruff clean).
 
+## A6 handoff before PR #24 merged
+- **Date / author:** 2026-12-10, Kefah (area A6, branch `kefah.dev`).
+- **Done:** Synced `origin/main` through PR #20 and retained the T-034 export-findings fix.
+- **Tests:** `cd backend; .venv\Scripts\python.exe -m pytest tests/test_api.py -q --basetemp=test-temp\pr-t034-export`
+  → 42 passed, with a Starlette/httpx deprecation and a Windows pytest-cache warning.
+  `cd backend; .venv\Scripts\ruff.exe check app/core/export.py app/tools/builtin.py tests/test_api.py`
+  → all checks passed.
+- **Files changed:** T-034 export service/tool/test and related changelog, task, and project-context
+  notes; merged changes from `origin/main`.
+- **Next step:** Open a PR for the T-034 fix and the related A6 documentation/shell updates.
+- **Open issues:** The fix is on `kefah.dev` but is not yet in `main`; see `TASKS.md` for other
+  remaining work.
+
 ## Repo map
 ```
 AGENTS.md  CLAUDE.md  README.md  THIRD_PARTY_NOTICES.md  TASKS.md  CHANGELOG.md  .gitignore  .env.example
@@ -358,55 +486,102 @@ Action Plan draft 2026-12-01, final 2026-12-05 · mentoring 3, 7, 14 Dec · fina
 
 ## A4 local backend (T-025, T-027)
 
-The deterministic Python services implement local scoring and explanations for saved
-Logistic Regression v1.0 runs with `relative` scores. API, tool and agent wiring, background
-jobs, and Explain and Score page integration are pending.
+The Python services implement local relative and calibrated scoring with optional grouped
+SHAP factors for saved Logistic Regression, XGBoost and Random Forest v1.0 runs. Score and
+Explain use the published selection through UI-only tools. Historical tree explanations require
+saved v2 split provenance. Eligible LR runs can also use validated stratified replay.
 
 ### Supported artifacts and validation
 
 - The loader supports `RunMetadata` and `ExperimentRecord` schema version 1 and the fitted
-  temporary `ColumnTransformer` layout. Numeric columns use median imputation and scaling.
+  temporary `ColumnTransformer` layout. Numeric columns use median imputation, with scaling
+  for Logistic Regression.
   Categorical columns use string conversion, constant imputation, and one-hot encoding
   with unknown categories ignored by the encoder.
 - Before loading binaries, the loader checks model version, run identity, ordered input schema,
   score type, seed, and consistency of the saved target and positive label. It checks fitted
   class order `[0, 1]`, feature dimensions, and the ordered transformed feature names and groups
-  against the fitted pipeline. Joblib binaries must come from trusted training storage.
+  against the fitted pipeline. For XGBoost it also checks fitted booster state and the
+  `binary:logistic` objective in the wrapper and booster. Random Forest requires a fitted
+  single-output binary `RandomForestClassifier` and uses the same unscaled tree pipeline layout
+  as XGBoost. Joblib binaries must come from trusted training storage.
+- Calibrated runs require matching metadata and experiment calibration records and A3's
+  run-bound Platt or isotonic artifact with a fitted estimator of the declared kind. Relative
+  runs can include matching calibration candidate metrics in their experiment record and must
+  have no calibrator artifact.
 - Split reconstruction checks the saved dataset's SHA-256 fingerprint, split strategy, and class
   balance. Exact original row identity requires persisted indices or stable row references.
+- Legacy relative LR replay requires the original A3 stratified splitter warning, three outer
+  class-count entries, and the matching uncalibrated `validation` contract. Its two seeded
+  stratified splits preserve the historical order without partitioning validation further. Current
+  `validation_selection` runs require all five count entries. Both paths depend on the original
+  CSV and compatible parser and splitter behavior. Group and chronological replay remain refused.
+
+### Run resolution
+
+- An explicit run ID bypasses `runs/evaluation.json` and uses the existing artifact validation.
+  Otherwise, the shared loader uses the last published A3 selection. It checks the v1 winner,
+  cohort, and experiment record before loading binary artifacts. The accepted bases are
+  `validation` and `validation_selection`, and the selected record must match the published
+  basis exactly. Invalid selections and valid all-skipped evaluations stop implicit resolution.
+- If the evaluation file is absent, a single run directory can be used after normal artifact
+  validation. Multiple directories, including incomplete ones, require an explicit run ID or
+  retraining. A complete singleton from an interrupted first job can be indistinguishable from
+  a genuine legacy singleton.
+- An in-progress job leaves the previous published selection in effect. Concurrent jobs may
+  publish in a different order from their start times. Model Comparison still applies its own
+  legacy fallback when the evaluation file is absent, so it can display a winner for a legacy
+  session that requires explicit selection for A4.
 
 ### Scoring
 
+- The upload adapter validates CSV extension, size, encoding and structure before saving an
+  unlabeled file under the session's `uploads/` directory. A single input column is supported
+  when it matches the fitted run. Staged files are separate from the training dataset and expire
+  with the session. A saved model that uses a column now marked as personal data must be retrained
+  before scoring. A1/A3 still need a general stale-run policy for other setup edits.
 - New leads must supply the saved model's required input columns. The service uses the fitted
   pipeline in transform-only mode. Invalid numeric text and infinities are rejected.
   Supported missing values pass to the fitted imputer. Extra columns are ignored and reported
   as `EXTRA_COLUMN` (INFO). Unseen categories produce `UNSEEN_CATEGORY` (WARNING).
   Columns with more than 50% missing values produce `HIGH_MISSING` (WARNING).
 - The service validates transformed dimensions and binary prediction shape, finiteness,
-  range, and row sums. It returns raw class-1 model outputs labeled `relative_score` and sorts
-  them in descending order. Exact ties use the original input position. Distinct near-equal
-  scores retain raw-score ordering, and duplicate leads retain their own positions and ranks.
-- By default, the service attempts factors for the top 20 ranked leads, with up to three
-  factors per lead. It selects signed grouped contributions by absolute magnitude, with
-  feature name as the tie-breaker, and includes only magnitudes above `1e-9`.
-  Factor failures preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a
-  fixed message without exception details.
+  range, and row sums. It emits raw class-1 outputs as `relative_score` or applies the saved
+  calibrator to those outputs and emits `calibrated_probability`. It ranks the emitted scores
+  in descending order, using the original input position for exact ties, including isotonic
+  ties. Duplicate leads keep their own positions and ranks. Prediction or calibration failures
+  fail scoring with a fixed message.
+- The service attempts factors for the final top 20 ranked leads by default, with up to three
+  factors per lead. It selects grouped contributions by absolute magnitude, uses feature names
+  to break ties, and includes only magnitudes above `1e-9`. LR factors share historical validation
+  recovery with Explain. Verified v2 rows take precedence, and only absent artifacts permit
+  eligible stratified replay. Factor failures, including damaged provenance, clear the entire
+  batch's factors, preserve the ranking, return `TOP_FACTORS_UNAVAILABLE` (INFO), and log a fixed
+  message. `factor_rows=0` skips split reconstruction and explainer construction.
 
 ### Explainability and errors
 
-- Global importance is the mean absolute grouped SHAP contribution. Encoding-level
-  contributions are summed back to their original input feature, and local contributions retain
-  their signs. The LR base value and contributions are in log-odds. The local score is the
-  uncalibrated raw class-1 model output.
-- Standalone global and local explanations use reconstructed validation data. The local
-  `row_index` is a zero-based position within that validation set. Scoring factors explain new
-  leads using the same validation background. The service samples up to 100 background rows
-  and 500 global explanation rows using the saved seed. The global plot and local contribution
-  list each show up to 10 features. Both public explanations include `CAUSAL_DISCLAIMER`.
-- The runtime checks SHAP dimensions, finite contributions, a finite scalar base value, and
-  preservation of each row's contribution sum after grouping. Regression tests separately
-  verify that the base value plus the complete grouped sum before truncation matches
-  `decision_function` within `atol=1e-6` and `rtol=0`.
+- A4 uses A2's v2 reader to match run, dataset, target, strategy, seed and class counts, then
+  explains the full outer validation partition in its saved order. Calibration and selection
+  membership is unavailable in this artifact. A damaged artifact stops the request. Missing
+  artifacts permit eligible LR stratified replay only. The API's `row_index` starts at zero
+  within validation order, and the page displays the same position starting at one.
+- Global importance averages absolute grouped SHAP contributions over up to 500 validation rows.
+  LR samples up to 100 validation rows for its background. Both samples use the run seed. The
+  global plot and local list show up to 10 features. Local contributions retain their signs,
+  and both explanations include `CAUSAL_DISCLAIMER`.
+- `LocalExplanation.score` remains the raw class-1 score. The additive response fields describe
+  the run, validation cohort and SHAP units and expose the base model output and any saved
+  calibrated probability separately. The page compares run and session IDs before displaying
+  a local result alongside the global view.
+- Historical trees and tree scoring factors use exact path-dependent Tree SHAP. Scoring factors
+  require only the fitted model and the new rows. XGBoost additivity checks target the base raw
+  margin in log-odds (`atol=1e-5`, `rtol=1e-6`). Random Forest checks target the base class-1
+  probability (`atol=1e-10`, `rtol=0`). Calibration affects ranking, while SHAP explains base
+  model outputs. Both encoded and grouped sums are checked with float64 accumulation. LR grouped
+  additivity against `decision_function` uses `atol=1e-6` and `rtol=0` for local explanations.
+- The registry excludes both Explain tools from the agent. A run with a feature now marked
+  personal data is refused before historical row recovery.
 - Invalid requests raise `ValidationFailed`. Incompatible artifacts and invalid transformation,
   prediction, or explanation results raise `SessionCorrupted`. Library exceptions at these
   boundaries are translated to fixed messages with their underlying exception chain suppressed.
@@ -425,13 +600,11 @@ jobs, and Explain and Score page integration are pending.
 
 ### Pending integration
 
-- A2/A3 need persisted split indices or stable row references tied to the dataset fingerprint
-  and training run, historical split configuration for group and time split integration, and
-  compatibility with the final preprocessing and feature metadata contracts.
-- A3 needs XGBoost and TreeExplainer integration, a calibration artifact and inference
-  contract, and an agreed selected-model source to replace the temporary latest-run assumption.
-- Shared response schemas need explicit SHAP units and row-reference semantics. A5/A6 need
-  safe tool, API, job, and agent wiring. A4 needs Explain and Score page integration and tests.
+- A3 production training still needs to write the exact fitted run's v2 split artifact. The
+  current writer leaves new XGBoost and RF runs ineligible for historical explanations. The
+  persisted-artifact tests train A3 estimators using the exact split saved by A2.
+- Score uses the existing multipart `file` contract with a synchronous `ScoringResult` and
+  worker-thread dispatch. TabPFN scoring remains outside the integrated model set.
 
 ## Team sessions before A2 synchronization
 - **Date / author:** 2026-11-29, Kefah (area A6, branch `kefah.dev`).
@@ -682,7 +855,266 @@ jobs, and Explain and Score page integration are pending.
   approve/merge PR #23 or merge this PR. After submission, obtain review/CI and coordinate
   Islam/Kareem production adoption. No A3/A4 production-completion claim is made.
 
+## A4 XGBoost scoring (T-027, Step 5.1-B)
+
+- **Date / branch** 2026-12-06, `kareem.dev` at `54c28d9`.
+- **Done** Added XGBoost v1.0 loading and relative scoring through the saved A3 pipeline.
+  Verified exact score equality with direct inference across 183 leads using mixed,
+  numeric-only, and categorical-only artifacts. The maximum absolute probability row-sum
+  error measured in float64 was `2.9802322387695312e-08` against a tolerance of `1e-7`.
+- **Verification** On Windows with base Python 3.13.3 and pinned XGBoost 3.2.0, focused
+  tests passed (22), A4 passed (124), A3 XGBoost and evaluation passed (13), and the full
+  backend suite had 500 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings.
+  `ruff check . ../scripts` and `pip check` passed. Ubuntu/Python 3.11 and cross-version
+  joblib compatibility remain unverified.
+- **Kareem's independent verification** Before the explanation guard, A4 had 124 passed and
+  3 warnings, A3 XGBoost and evaluation had 13 passed, and the full backend had 500 passed,
+  1 xfailed, and 3 warnings. Ruff, `pip check`, and `git diff --check` passed. Only the seven
+  expected files were modified.
+- **Files** `backend/app/scoring/{loader,score}.py`, `backend/tests/helpers/model_fixture.py`,
+  `backend/tests/test_a4_scoring_and_explain.py`, `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** Resolve the selected run before wiring default scoring. Coordinate A2 saved
+  validation rows before XGBoost SHAP integration. T-027 remains `IN_PROGRESS`.
+
+## A4 XGBoost explanation guard (T-025, Step 5.1-C)
+
+- **Date / branch** 2026-12-07, `kareem.dev` at `54c28d9`.
+- **Done** Both explanation entry points reject a loaded XGBoost run with `ValidationFailed`
+  before split reconstruction. The new global and local cases verify zero calls to split
+  reconstruction, pipeline transformation, and `LinearExplainer`.
+- **Verification** On the same Windows base Python 3.13.3 environment, focused tests had
+  2 passed and 3 warnings, A4 had 126 passed and 3 warnings, and the full backend had
+  502 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings. No failures.
+  `ruff check . ../scripts` and `pip check` passed.
+- **Files** `backend/app/explain/shap_explain.py`, `backend/tests/test_a4_scoring_and_explain.py`,
+  `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** The Step 5.1 changes are ready for manual commit. T-025 and T-027 remain
+  `IN_PROGRESS`, with XGBoost SHAP and integration still pending.
+
+## A4 selected-run resolver (T-025, T-027, Step 5.2-B)
+
+- **Date / branch** 2026-12-07, `kareem.dev` at `4181b9c`.
+- **Done** The shared loader resolves A3's published validation winner for implicit scoring
+  and explanations while preserving explicit run IDs and the legacy singleton policy above.
+  Production training tests covered LR and XGBoost winners, a newer unselected run of the
+  opposite type, and replacement by a newly published cohort.
+- **Verification** Windows base Python 3.13.3 with pinned XGBoost 3.2.0. Focused resolver
+  tests had 47 passed, A4 had 171 passed, A3 training/evaluation/comparison had 43 passed,
+  and the full backend had 547 passed, 1 xfailed (T-030), and 3 SHAP/Matplotlib warnings.
+  The full suite gained 45 passing cases over Step 5.1. Ruff and `pip check` passed.
+- **Files** `backend/app/scoring/loader.py`, `backend/tests/test_a4_scoring_and_explain.py`,
+  `TASKS.md`, `CHANGELOG.md`, and this handoff.
+- **Next step** The resolver is ready for manual review and commit. T-025 and T-027 remain
+  `IN_PROGRESS`. The open integration work is listed above.
+
+## A4 dual-basis selected-run compatibility (T-025, T-027, Step 6.1)
+
+- **Branch** 2026-12-08, `kareem.dev` at `9a1a75f`.
+- **Done** The strict v1 resolver accepts `validation` and `validation_selection` and still
+  requires exact agreement with the selected experiment record. Regression tests cover both
+  bases, both mismatch directions, and rejection of genuine calibrated winners at artifact load.
+- **Verification** Windows base Python 3.13.3. Focused resolver 52 passed, dedicated A4
+  181 passed, A3 regression 91 passed and 1 skipped, full backend 700 passed and 2 skipped
+  with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
+- **Next step** Independent review of the loader, tests, and A4 notes before committing.
+  Legacy split replay (Step 6.2) and calibrator consumption (Step 5.6) remain pending.
+
+## A4 legacy LR split replay (T-025, T-027, Step 6.2)
+
+- **Branch** 2026-12-08, `kareem.dev` at `ab91746`.
+- **Done** Restored outer-only replay of eligible legacy stratified LR runs in the A4 loader.
+  Historical row positions captured from `7a309e6` verify exact order in all three partitions,
+  including a two-row validation set. Tested global and local SHAP and optional score factors
+  from fitted artifacts with pre-calibration records.
+- **Verification** Windows base Python 3.13.3. Focused replay 19 passed, dedicated A4 198
+  passed, A2 split 79 passed, A3 regression 91 passed and 1 skipped, full backend 717 passed
+  and 2 skipped with 3 existing warnings. Ruff, `pip check`, and Git diff checks passed.
+- **Next step** Independent review before committing. Saved calibrator consumption, XGBoost
+  SHAP, and authoritative persisted row recovery remain pending.
+
+## A4 accelerated Batch B+C (T-025, T-027)
+
+- **Branch** 2026-12-09, `kareem.dev` at `19b23d1`, with `origin/main` at `3740da8` integrated.
+- **Done** Updated `scoring/loader.py`, `scoring/score.py`, and `explain/shap_explain.py` for shared
+  saved calibration, Random Forest scoring, and exact tree factors. A4 tests use genuine A3 runs,
+  including isotonic fits with the minimum row count lowered only in isolated fixtures.
+- **Probe** Windows Python 3.13.3 and SHAP 0.51.0. Across 20 rows per saved artifact, weighted
+  XGBoost's maximum encoded and grouped margin error was `9.54e-7`. Random Forest's maximum
+  class-1 probability error was `2.89e-15` across numeric, categorical, and mixed inputs.
+- **Verification** Post-merge A4 baseline 198 passed. Final A4 234 passed, focused A3 calibration
+  48 passed and 1 skipped, and focused A3 RF, training, evaluation and comparison 75 passed.
+  Full backend 790 passed and 2 skipped, with 3 existing SHAP warnings. Ruff and `pip check` passed.
+- **Next step** Independently review Batch B+C before committing, then integrate Score and Explain
+  across the API, tools, jobs and frontend. Historical tree explanations still require verified
+  row recovery, and calibrated LR local explanations need separate base and calibrated scores.
+
+## A4 Batch D integration (T-027, T-028)
+
+- **Branch** 2026-12-09, `kareem.dev` at `5ac45eb` with `origin/main` at `3740da8` integrated.
+- **Done** Connected the Score page and upload adapter to the public endpoint. The page shows the
+  selected run, source data rows, score kinds, and base-model factors. Explicitly marked personal
+  data is blocked even when a historical run still expects it.
+- **Shared PR review** Kefah reviews `backend/app/api/v1/workflow.py` and the Score API tests.
+  The route uses the existing bounded multipart reader and worker-thread dispatch to return
+  `ScoringResult`. Nataly reviews `backend/app/tools/builtin.py`, which connects the existing
+  `score_leads` entry to A4 with `llm_allowed=False`. `backend/tests/test_api.py` removes the
+  obsolete Score stub case and `backend/tests/test_a4_score_api.py` covers the real route.
+  AGENTS.md §§5 and 7 permit necessary, minimal cross-area work with PR disclosure and review.
+- **Verification** Focused backend and OpenAPI checks passed 86 tests. Full backend passed
+  807 tests with 2 skips and 3 existing warnings. Ruff, `pip check`, frontend lint, all 80 frontend
+  tests, and the production build passed. The installed Vitest was 3.2.7. The lockfile pins 4.1.12.
+  Headless Chrome scored 8 and 12 unlabeled leads against one real Logistic Regression training
+  job on this working tree, with calibrated probabilities and factors visible on both uploads.
+- **Open issue** Fast polling the existing training job on Windows can race the job record's
+  atomic replace. The API smoke test waits for the real worker before reading its status.
+- **Next step** T-027 and T-028 are ready for teammate review.
+
+## A4 Batch E+F (T-025, T-026)
+
+- **Branch** 2026-12-09, `kareem.dev` at `3e7a7e8` with `origin/main` at `3740da8`.
+- **Done** Added validated historical SHAP, separate calibration semantics and global/local
+  Explain views. LR supports eligible replay. Historical XGBoost and RF use verified v2 artifacts.
+- **Shared PR review** Kefah reviews `backend/app/api/v1/workflow.py`, the additive Explain
+  fields in `backend/app/schemas/workflow.py`, `docs/openapi.json`, the Explain API mocks and
+  the affected API tests. Nataly reviews `backend/app/tools/builtin.py` and the registry test.
+  Both tools are UI-only and the cloud field allowlist retains its existing scope.
+- **Verification** Dedicated A4 and Score regressions 268 passed. Focused A2, A3, API, privacy
+  and OpenAPI 224 passed and 1 skipped. Full backend 821 passed, 2 skipped and 3 existing SHAP
+  warnings. Ruff, `pip check`, frontend lint, all 85 frontend tests, and build passed. Installed
+  Vitest was 3.2.7 and the lockfile pins 4.1.12. Chrome exercised a production-trained calibrated
+  LR run with 240 replayed validation rows. Separate API fixtures verified fitted LR, XGBoost
+  and RF runs trained on the positions saved by A2.
+- **Review follow-up** LR scoring factors now share Explain's validation recovery. The focused
+  check passed 74 tests covering persisted backgrounds, legacy replay, damaged artifacts,
+  Score API behavior, and factor bypasses. Ruff and Git diff checks passed.
+- **Production dependency** A3 must publish the v2 split positions used by each tree run.
+  TabPFN follows in a separate batch after synchronization with the merged A3 implementation.
+- **At the PR #20 sync** Main at `3a60554` contained TabPFN v2 training. A4 Score and
+  Explain integration followed in G1. Production v2 split publication was under review in PR #23.
+
+## A4 Batch G1 (T-025 through T-028)
+
+- **Branch** 2026-12-10, `kareem.dev` at `a8bc1c2` with PR #20 integrated and PR #23 outside
+  this baseline. Windows Python 3.13.3 x64 used the isolated G0 environment with Torch
+  `2.15.0+cpu`, TabPFN `10.3.0`, and an external `SKB_DATA_DIRECTORY`.
+- **Checkpoint** The v2 classifier file is cached under
+  `%LOCALAPPDATA%/Sieve/checkpoints/tabpfn-v2` and is 29,009,539 bytes. SHA-256
+  `cf8c519c01eaf1613ee91239006d57b1c806ff5f23ac1aeb1315ba1015210e49`.
+  [Prior Labs checkpoint](https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/tabpfn-v2-classifier-finetuned-zk73skhh.ckpt)
+- **Scoring** The A4 loader checks the published run, v2 checkpoint and limits metadata,
+  fitted estimator and device, and feature and class contracts. Score uses the saved
+  preprocessing, positive-class probabilities and run-bound calibration, if present.
+  Score reports unavailable factors for TabPFN. Explain returns `EXPLANATION_UNAVAILABLE`
+  before loading model binaries or recovering historical rows.
+- **Real CPU probe** A 48-row training partition took 0.38 s to fit, 2.80 s to score validation,
+  and 0.53 s to serialize. The model artifact was 29,118,711 bytes. A fresh process with
+  blocked networking and an empty cache loaded the model in 0.21 s after imports,
+  scored eight rows in 2.59 s, and matched the original predictions exactly. Repeating eight
+  rows gave identical results. Single-row versus batch inference differed by at most
+  `2.61e-7`. Fitted context can retain training data and remains session-local.
+- **Public workflow** The default gate accepted 560 synthetic rows (336 train, 56 calibration,
+  56 selection, 112 test). All four candidates finished in 39.1 s. TabPFN won with selection
+  PR-AUC 0.89548 and selected Platt calibration. Three multipart Score requests (8, 5, and 8
+  rows) succeeded with an empty checkpoint cache. The repeated submission returned the same
+  response. Chrome against the production build ranked both uploads and showed estimated
+  probabilities, TabPFN attribution, and the factor availability finding.
+- **CPU limits** A probe evaluated 512 leads in one prediction and in 128-row chunks in
+  separate processes. The ranking matched and the maximum score difference was
+  `5.75e-7`. Chunks were slower (54.1 s versus 47.7 s) and reached 466 MiB peak working set
+  versus 456 MiB for one call. G1 keeps TabPFN's automatic memory handling. Latency and memory
+  at larger upload sizes remain unverified. CUDA and MPS artifacts require their saved runtime.
+- **Verification** The full empty-cache backend run passed 847 tests with 8 skips and 7 warnings.
+  It included 283 dedicated A4 passes with 4 checkpoint-gated skips, 11 weights-free A3 TabPFN
+  passes, and both OpenAPI tests. With the verified checkpoint, all 16 G1 tests and all 13 A3
+  TabPFN tests passed across the focused run and one isolated retry after a subprocess timeout.
+  Ruff, `pip check`, frontend lint, all 86 Vitest tests, and the production build passed.
+  Installed Vitest was 3.2.7 and the lockfile pins 4.1.12.
+- **Next step** G2 starts with an offline TabPFN-specific explanation runtime and parity
+  probe against the saved artifact. Historical explanations need trustworthy persisted
+  validation provenance. PR #23 production split publication was pending at the G1 baseline.
+
+## A4 Batch G1.5-A synchronization
+
+- **Current status** Incoming main at `9923612` includes PR #21's Dashboard updates and PR #23's
+  production v2 split persistence. Earlier PR #23 review and pending notes describe their
+  original baselines.
+- **Next step** G1.5-B will adopt the persisted split references in A4 and update the
+  affected production-training test expectations.
+
+## A4 Batch G1.5-B production split provenance
+
+- **Baseline** `kareem.dev` at `1bae161` includes PR #21 and PR #23 from main `9923612`.
+- **Resolution** A4 checks canonical split references across the published winner, metadata,
+  and experiment record. Explicit loads still bypass evaluation selection and validate both
+  run records. Implicit legacy selection rejects unpublished marked runs.
+- **History** Marked runs require a verified v2 split. Explain uses the full ordered outer
+  validation partition, covering calibration and selection. Eligible markerless LR replay
+  remains available when the split file is absent. Failed LR recovery suppresses optional
+  factors while preserving valid scores, calibration, rank, and duplicate rows. Tree and
+  TabPFN Score use their fitted artifacts without historical row recovery.
+- **Verification** Focused resolver and production API tests passed 69 cases. The full
+  weights-free run passed 874 tests with 9 skips and 4 warnings, including 299 dedicated A4
+  passes, 11 split-wiring passes, and both OpenAPI checks. Ruff and `pip check` passed.
+  Frontend lint and build passed, and the isolated frontend rerun passed all 93 tests,
+  including the Dashboard regressions. Three Setup cases failed while the initial run
+  overlapped backend tests. Installed Vitest is 3.2.7 and the lockfile pins 4.1.12.
+- **TabPFN verification** The sequential checkpoint-enabled A4 and A3 run passed all 30
+  tests. The default-gated 560-row production fixture requested TabPFN as its only candidate.
+  The trainer selected Platt calibration. Public Score matched the saved estimator and
+  calibrator with an empty checkpoint cache, and both Explain endpoints reported unavailable.
+- **Browser** Chrome verified the production Explain page for a Platt-calibrated LR run.
+  It displayed the global chart over 240 saved validation rows and signed contributions
+  for row 1 with the estimated probability shown separately.
+- **Follow-ups** A2 Full Level validation partition persistence and final preprocessing still
+  need integration. PR #23's exceptional publication and cleanup cases remain MVP hardening
+  follow-ups. G2 will evaluate TabPFN attribution separately. Until then, its historical
+  Explain endpoints return `EXPLANATION_UNAVAILABLE`.
+
+## Previous A4 session - H5-A synchronization
+
+- **Merge review** `kareem.dev` at `c789104` includes the pending merge of `9faca2a` with PRs
+  #24 (export findings), #27 (training publication rollback) and #22 (Groq agent).
+- **A4 contract** The multipart Score and Global/Local Explain handlers retain
+  `llm_allowed=False`. Marked historical runs recover the ordered outer validation rows from
+  `split.json`. Eligible markerless LR replay still uses the frozen legacy rules. TabPFN Score
+  uses saved calibration when present and TabPFN Explain reports unavailable.
+- **Focused verification** Backend 232 passed and 16 skipped, including 11 LangGraph cases
+  and five checkpoint-gated TabPFN cases. The live OpenAPI contract matched the checked-in
+  schema. Ruff, pip check, frontend lint and 30 focused frontend tests passed. The frontend
+  used installed Vitest 3.2.7 against lockfile 4.1.12. Full-suite verification remains pending.
+- **Next step** Coordinate ownership of the markerless LR replay adapter with A3 in H5-B before
+  removing it from `app.ml.contracts`. Keep the exact legacy replay behavior while validating
+  the eventual T-015 and T-016 Full artifact contracts separately.
+
+## Previous A4 session - consumer foundations before PR #34
+
+- **Baseline** `kareem.dev` at `0700124`, with main `6edd56e` pending as a merge. PR #35
+  supplies active saved-cohort EDA, config invalidation, and its status-aware UI. Its EDA
+  registry entry and the three UI-only A4 tools coexist.
+- **T-015** Isolated consumer tests use the released fitted description and policy for
+  LR, XGBoost, RF and native TabPFN inputs. Inference uses one transform for scores and
+  diagnostics. SHAP uses the validated dense representation and existing attribution units.
+  Production loading still uses the established ColumnTransformer contract.
+- **T-016** Historical validation reads one verified split snapshot and reconciles Full
+  label semantics and effective class counts with the fitted run. Explain retains the
+  exact outer validation order. Historical outer-only v2 and eligible markerless LR
+  replay are supported. A future authoritative run marker can require Full membership.
+- **T-048** Score and both Explain tool handlers acquire the existing process-wide lock
+  once inside the API's worker execution. The planner still excludes these tools.
+- **Verification** Focused backend 226 passed and 6 skipped, including five local
+  TabPFN checkpoint cases and one compiled LangGraph case. PR #35's active-cohort
+  regression and the combined live OpenAPI contract passed. Ruff and pip check passed.
+- **H5-F** Reconcile A3's final preprocessing identity, stored policy and fitted lineage,
+  representation and TabPFN indices/fit mode. Connect the agreed Full discriminator to
+  historical validation, verify ordered producer publication and PR #35's EDA cohort, and
+  confirm both historical LR families and serialized import paths after helper relocation.
+  Test authorized production loaders and native TabPFN offline reload before enabling the
+  new path. TabPFN Explain and factors remain unavailable pending its separate work.
+
 ## Spike notes
+
+These notes record the original PR #20 implementation and verification. The Batch E+F
+handoff above records current A4 behavior during the sync.
 
 ### T-024: TabPFN v2 core model integration (2026-12-08, D9)
 - **Decision (D9):** TabPFN is a core model alongside Logistic Regression, Random Forest, and XGBoost (per Dr. Murad's review, 2026-12-08). Code explicitly pins `ModelVersion.V2` (`Prior-Labs/TabPFN-v2-clf`, `tabpfn-v2-classifier-finetuned-zk73skhh.ckpt`, 27.7 MiB, ungated, no PriorLabs login/token) so the library default (`v3.5`, non-commercial, gated login, 835.4 MiB) is never used accidentally.
