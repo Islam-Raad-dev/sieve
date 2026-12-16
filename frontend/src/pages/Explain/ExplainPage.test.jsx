@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api } from '../../api/client.js';
 import { SessionProvider, useSession } from '../../app/SessionContext.jsx';
@@ -12,12 +12,17 @@ vi.mock('../../api/client.js', async (importOriginal) => {
   return { ...original, api: makeMockApi() };
 });
 
-vi.mock('../../components/PlotlyChart.jsx', () => ({ PlotlyChart: () => null }));
+vi.mock('../../components/PlotlyChart.jsx', () => ({
+  PlotlyChart: () => <div role="img" aria-label="Global feature importance" />,
+}));
 
 const SESSION = '0123456789abcdef0123456789abcdef';
 const OTHER = 'fedcba9876543210fedcba9876543210';
 const DISCLAIMER =
   'These numbers describe how the model uses each feature. They do not show cause and effect.';
+const UNAVAILABLE_TITLE =
+  'SHAP explanations are not supported for this model in the current release.';
+const UNAVAILABLE = new ApiError('EXPLANATION_UNAVAILABLE', 'No explanations for this model.', 422);
 
 const context = {
   run_id: 'run_lr_first',
@@ -67,9 +72,12 @@ function SwitchSession() {
 
 function renderPage() {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/explain']}>
       <SessionProvider initialSessionId={SESSION}>
-        <ExplainPage />
+        <Routes>
+          <Route path="/explain" element={<ExplainPage />} />
+          <Route path="/models" element={<Link to="/explain">Back to Explain</Link>} />
+        </Routes>
         <SwitchSession />
       </SessionProvider>
     </MemoryRouter>,
@@ -78,12 +86,14 @@ function renderPage() {
 
 function deferredCall(mock) {
   let resolve;
+  let reject;
   mock.mockReturnValueOnce(
-    new Promise((done) => {
+    new Promise((done, fail) => {
       resolve = done;
+      reject = fail;
     }),
   );
-  return resolve;
+  return { resolve, reject };
 }
 
 async function setRow(user, row) {
@@ -99,6 +109,75 @@ describe('ExplainPage', () => {
       .mockReset()
       .mockImplementation(async (id) => globalResult({ session_id: id }));
     api.explainLocal.mockReset();
+  });
+
+  it('explains global SHAP unavailability without an error, retry, or model selection change', async () => {
+    api.explainGlobal.mockRejectedValueOnce(UNAVAILABLE);
+    renderPage();
+
+    expect(await screen.findByText(UNAVAILABLE_TITLE)).toBeVisible();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(UNAVAILABLE_TITLE);
+    expect(status).toHaveTextContent(
+      "Lead scoring and ranking remain supported. You can review the model's evaluation metrics and calibration information on the Models page.",
+    );
+    expect(within(status).getByRole('link', { name: 'Models page' })).toHaveAttribute(
+      'href',
+      '/models',
+    );
+    expect(within(status).getByText(/Built with PriorLabs-TabPFN/)).toBeVisible();
+    expect(within(status).getByRole('link', { name: 'Prior Labs License v1.1' })).toHaveAttribute(
+      'href',
+      'https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt',
+    );
+    expect(screen.getByText(/SHAP explanations for supported models/)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Global feature importance' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Validation row' })).not.toBeInTheDocument();
+    expect(api.explainGlobal).toHaveBeenCalledExactlyOnceWith(SESSION);
+    expect(api.explainLocal).not.toHaveBeenCalled();
+    expect(api.getModels).not.toHaveBeenCalled();
+    expect(api.putConfig).not.toHaveBeenCalled();
+    expect(api.train).not.toHaveBeenCalled();
+  });
+
+  it('clears the previous explanation when the current local request reports unavailability', async () => {
+    const user = userEvent.setup();
+    const newer = { ...context, run_id: 'run_xgb_new' };
+    api.explainGlobal
+      .mockResolvedValueOnce(globalResult({ plot: {} }))
+      .mockResolvedValueOnce(globalResult({ model_name: 'xgboost', context: newer, plot: {} }));
+    api.explainLocal.mockResolvedValueOnce(localResult()).mockRejectedValueOnce(UNAVAILABLE);
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Explain row' }));
+    expect(
+      await screen.findByRole('table', { name: 'Contributions for validation row 1' }),
+    ).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Global feature importance' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Explain row' }));
+
+    expect(await screen.findByText(UNAVAILABLE_TITLE)).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Global feature importance' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Refresh global explanation' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Validation row' })).not.toBeInTheDocument();
+    expect(api.explainGlobal).toHaveBeenCalledExactlyOnceWith(SESSION);
+
+    await user.click(screen.getByRole('link', { name: 'Models page' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Explain' }));
+    expect(await screen.findByText(/XGBoost · run_xgb_new/)).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Global feature importance' })).toBeVisible();
+    expect(screen.getByRole('spinbutton', { name: 'Validation row' })).toHaveValue(1);
+    expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
   });
 
   it('shows the validation cohort and signed local contributions alongside calibrated output', async () => {
@@ -186,8 +265,8 @@ describe('ExplainPage', () => {
 
   it('discards a delayed local result after the row or session changes', async () => {
     const user = userEvent.setup();
-    const old = deferredCall(api.explainLocal);
-    const next = deferredCall(api.explainLocal);
+    const { resolve: old } = deferredCall(api.explainLocal);
+    const { resolve: next } = deferredCall(api.explainLocal);
     renderPage();
     const submit = await screen.findByRole('button', { name: 'Explain row' });
     await user.click(submit);
@@ -204,14 +283,69 @@ describe('ExplainPage', () => {
     expect(api.explainGlobal).toHaveBeenLastCalledWith(OTHER);
   });
 
-  it('shows the production provenance error without inventing contributions', async () => {
-    api.explainGlobal.mockRejectedValueOnce(
-      new ApiError('VALIDATION_ERROR', 'This run has no verified saved validation split.', 422),
-    );
+  it('keeps the newer local explanation when an obsolete row request reports unavailability', async () => {
+    const user = userEvent.setup();
+    const stale = deferredCall(api.explainLocal);
+    api.explainLocal.mockResolvedValueOnce(localResult({ row_index: 1 }));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'no verified saved validation split',
-    );
+
+    await user.click(await screen.findByRole('button', { name: 'Explain row' }));
+    await setRow(user, '2');
+    await user.click(screen.getByRole('button', { name: 'Explain row' }));
+    const newer = await screen.findByRole('table', { name: 'Contributions for validation row 2' });
+    await act(async () => stale.reject(UNAVAILABLE));
+
+    expect(newer).toBeVisible();
+    expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
+  });
+
+  it('keeps the refreshed global run when a local request for the previous run reports unavailability', async () => {
+    const user = userEvent.setup();
+    const stale = deferredCall(api.explainLocal);
+    const newer = { ...context, run_id: 'run_lr_new' };
+    api.explainGlobal.mockResolvedValueOnce(globalResult());
+    const refreshed = deferredCall(api.explainGlobal);
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Explain row' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh global explanation' }));
+    await act(async () => stale.reject(UNAVAILABLE));
+    await act(async () => refreshed.resolve(globalResult({ context: newer })));
+
+    expect(await screen.findByText(/Logistic Regression · run_lr_new/)).toBeVisible();
+    expect(screen.getByRole('spinbutton', { name: 'Validation row' })).toHaveValue(1);
+    expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
+  });
+
+  it('discards local unavailability from a previous session', async () => {
+    const user = userEvent.setup();
+    const stale = deferredCall(api.explainLocal);
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Explain row' }));
+    await user.click(screen.getByRole('button', { name: 'Switch session' }));
+    const row = await screen.findByRole('spinbutton', { name: 'Validation row' });
+    await act(async () => stale.reject(UNAVAILABLE));
+
+    expect(api.explainGlobal).toHaveBeenLastCalledWith(OTHER);
+    expect(row).toBeVisible();
+    expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['VALIDATION_ERROR', 'This run has no verified saved validation split.', 422],
+    ['VALIDATION_ERROR', 'No trained model was found. Train a model first.', 422],
+    ['VALIDATION_ERROR', UNAVAILABLE.message, 422],
+    ['SESSION_CORRUPTED', 'The saved split is damaged.', 409],
+    ['NETWORK_ERROR', 'Could not reach the server.', 0],
+  ])('preserves %s with the message "%s"', async (code, message, status) => {
+    api.explainGlobal.mockRejectedValueOnce(new ApiError(code, message, status));
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByText(UNAVAILABLE_TITLE)).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(api.explainLocal).not.toHaveBeenCalled();
   });

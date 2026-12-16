@@ -1,11 +1,12 @@
 import PropTypes from 'prop-types';
-import { useRef, useState } from 'react';
-import { api } from '../../api/client.js';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { ApiError, api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { PlotlyChart } from '../../components/PlotlyChart.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
-import { ApiStates, ErrorState, LoadingState } from '../../components/StateViews.jsx';
+import { ApiStates, EmptyState, ErrorState, LoadingState } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
 const MODEL_NAMES = {
@@ -16,13 +17,46 @@ const MODEL_NAMES = {
 const UNIT_NAMES = { log_odds: 'log-odds', class_1_probability: 'class-1 probability' };
 const EMPTY_LOCAL = { busy: false, error: null, data: null };
 
+function isExplanationUnavailable(error) {
+  return error instanceof ApiError && error.code === 'EXPLANATION_UNAVAILABLE';
+}
+
+function ExplanationUnavailable() {
+  return (
+    <div role="status">
+      <EmptyState title="SHAP explanations are not supported for this model in the current release.">
+        <p>
+          Lead scoring and ranking remain supported. You can review the model&apos;s evaluation
+          metrics and calibration information on the <Link to="/models">Models page</Link>.
+        </p>
+        <p className="muted">
+          Built with PriorLabs-TabPFN ·{' '}
+          <a
+            href="https://huggingface.co/Prior-Labs/TabPFN-v2-clf/blob/main/LICENSE.txt"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Prior Labs License v1.1
+          </a>
+        </p>
+      </EmptyState>
+    </div>
+  );
+}
+
 /** Explain a 1-based position in the validation partition of the displayed run. */
-function LocalView({ sessionId, context }) {
+function LocalView({ sessionId, context, activeRequest, onUnavailable }) {
   const [rowNumber, setRowNumber] = useState('1');
   const [state, setState] = useState(EMPTY_LOCAL);
-  const activeRequest = useRef(null);
   const count = context.validation_row_count;
   const unit = UNIT_NAMES[context.attribution_unit];
+
+  useLayoutEffect(
+    () => () => {
+      activeRequest.current = null;
+    },
+    [activeRequest],
+  );
 
   async function submit(event) {
     event.preventDefault();
@@ -47,7 +81,12 @@ function LocalView({ sessionId, context }) {
       }
       setState({ ...EMPTY_LOCAL, data });
     } catch (error) {
-      if (activeRequest.current === request) setState({ ...EMPTY_LOCAL, error });
+      if (activeRequest.current !== request) return;
+      if (isExplanationUnavailable(error)) {
+        onUnavailable();
+      } else {
+        setState({ ...EMPTY_LOCAL, error });
+      }
     } finally {
       if (activeRequest.current === request) activeRequest.current = null;
     }
@@ -128,15 +167,29 @@ LocalView.propTypes = {
     validation_row_count: PropTypes.number.isRequired,
     attribution_unit: PropTypes.string.isRequired,
   }).isRequired,
+  activeRequest: PropTypes.shape({ current: PropTypes.object }).isRequired,
+  onUnavailable: PropTypes.func.isRequired,
 };
 
 function Explain({ sessionId }) {
-  const result = useApi(async () => {
-    const data = await api.explainGlobal(sessionId);
-    if (data.session_id !== sessionId)
-      throw new Error('The explanation belongs to another session.');
-    return data;
-  }, [sessionId]);
+  const [localUnavailable, setLocalUnavailable] = useState(false);
+  const activeLocalRequest = useRef(null);
+  const result = useApi(
+    localUnavailable
+      ? null
+      : async () => {
+          const data = await api.explainGlobal(sessionId);
+          if (data.session_id !== sessionId)
+            throw new Error('The explanation belongs to another session.');
+          return data;
+        },
+    [sessionId, localUnavailable],
+  );
+
+  if (localUnavailable || isExplanationUnavailable(result.error)) {
+    return <ExplanationUnavailable />;
+  }
+
   return (
     <ApiStates result={result}>
       {(ex) => (
@@ -177,11 +230,23 @@ function Explain({ sessionId }) {
             ]}
             rows={ex.features}
           />
-          <button type="button" onClick={result.reload}>
+          <button
+            type="button"
+            onClick={() => {
+              activeLocalRequest.current = null;
+              result.reload();
+            }}
+          >
             Refresh global explanation
           </button>
           {ex.context ? (
-            <LocalView key={ex.context.run_id} sessionId={sessionId} context={ex.context} />
+            <LocalView
+              key={ex.context.run_id}
+              sessionId={sessionId}
+              context={ex.context}
+              activeRequest={activeLocalRequest}
+              onUnavailable={() => setLocalUnavailable(true)}
+            />
           ) : null}
         </>
       )}
@@ -196,7 +261,7 @@ export default function ExplainPage() {
       <PageHeading
         step="Step 6"
         title="Understand the model"
-        description="See which features the selected model relied on most. This is not a causal explanation."
+        description="Explore SHAP explanations for supported models. These explanations describe model behavior and cannot establish causation."
       />
       <RequireSession>{(id) => <Explain key={id} sessionId={id} />}</RequireSession>
     </div>

@@ -6,9 +6,10 @@ import { SessionProvider } from './SessionContext.jsx';
 
 const MOCK_SESSION_ID = '0123456789abcdef0123456789abcdef';
 
-vi.mock('../api/client.js', async () => {
+vi.mock('../api/client.js', async (importOriginal) => {
+  const { ApiError } = await importOriginal();
   const { makeMockApi } = await import('../test/mockApi.js');
-  return { api: makeMockApi(), streamChat: vi.fn(), USE_MOCKS: true };
+  return { ApiError, api: makeMockApi(), streamChat: vi.fn(), USE_MOCKS: true };
 });
 // Plotly does not run in jsdom; charts are covered by manual checks.
 vi.mock('../components/PlotlyChart.jsx', () => ({ PlotlyChart: () => null }));
