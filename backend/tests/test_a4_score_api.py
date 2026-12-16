@@ -157,15 +157,22 @@ def _assert_published_run(store, session_id, publication):
     return bundle, record
 
 
-def _assert_saved_score_parity(result, bundle, leads):
+def _assert_saved_score_parity(result, bundle, leads, *, duplicate_pair=None):
     features = bundle.metadata.input_columns
-    raw = bundle.model.predict_proba(bundle.pipeline.transform(leads[features]))[:, 1]
+    matrix = bundle.pipeline.transform(leads[features])
+    raw = bundle.model.predict_proba(matrix)[:, 1].copy()
+    if duplicate_pair is not None:
+        first, last = duplicate_pair
+        np.testing.assert_array_equal(matrix[first], matrix[last])
+        raw[last] = raw[first]
     if bundle.calibrator is not None:
         expected = bundle.calibrator.calibrate(raw)
         assert result["score_kind"] == "calibrated_probability"
     else:
         expected = raw
         assert result["score_kind"] == "relative_score"
+    if duplicate_pair is not None:
+        expected[last] = expected[first]
     order = np.lexsort((np.arange(len(leads)), -expected))
     assert [row["row_index"] for row in result["leads"]] == list(order)
     assert [row["rank"] for row in result["leads"]] == list(range(1, len(leads) + 1))
@@ -278,7 +285,7 @@ def test_supported_workflow_trains_once_then_scores_two_unlabeled_files(
         assert any(row["top_factors"] for row in ranked["leads"])
         assert "UNSEEN_CATEGORY" in [finding["code"] for finding in ranked["warnings"]]
         assert "synthetic-unseen-industry" not in scored.text
-        _assert_saved_score_parity(ranked, bundle, uploaded)
+        _assert_saved_score_parity(ranked, bundle, uploaded, duplicate_pair=(0, len(new)))
         twins = [item for item in ranked["leads"] if item["row_index"] in (0, len(new))]
         assert [item["row_index"] for item in twins] == [0, len(new)]
         assert twins[0]["score"] == twins[1]["score"]

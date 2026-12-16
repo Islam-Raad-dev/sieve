@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Literal
 
 import numpy as np
@@ -155,12 +156,51 @@ class ScoredFrame:
     diagnostics: tuple[PreprocessingDiagnostic, ...] = ()
 
 
+def _dense_score_representatives(matrix: np.ndarray) -> np.ndarray | None:
+    """Map byte-identical numeric rows to their first input position without copying the matrix."""
+    if len(matrix) < 2 or matrix.dtype.kind not in "biuf":
+        return None
+
+    hashes = np.fromiter((hash(row.tobytes()) for row in matrix), dtype=np.intp, count=len(matrix))
+    by_hash = np.argsort(hashes, kind="stable")
+    sorted_hashes = hashes[by_hash]
+    matching = sorted_hashes[:-1] == sorted_hashes[1:]
+    if not matching.any():
+        return None
+
+    candidates = np.zeros(len(matrix), dtype=bool)
+    candidates[:-1] |= matching
+    candidates[1:] |= matching
+    representatives = np.arange(len(matrix))
+    for _, positions in groupby(by_hash[candidates], key=hashes.__getitem__):
+        first_positions: list[int] = []
+        for position in positions:
+            row_bytes = matrix[position].tobytes()
+            for first in first_positions:
+                if row_bytes == matrix[first].tobytes():
+                    representatives[position] = first
+                    break
+            else:
+                first_positions.append(position)
+    return representatives
+
+
 def score_frame(frame: pd.DataFrame, bundle: RunBundle) -> ScoredFrame:
     """Rank the emitted scores, using input position for exact ties."""
     calibrated = bundle.metadata.score_type == "calibrated"
     matrix, diagnostics = transform_features(bundle, frame)
     row_count = len(frame)
-    scores = calibrate_scores(bundle, predict_positive_scores(bundle, matrix, row_count))
+    raw_scores = predict_positive_scores(bundle, matrix, row_count)
+    representatives = (
+        _dense_score_representatives(matrix) if isinstance(matrix, np.ndarray) else None
+    )
+    # Keep prediction and calibration in the original batch shape. Either can round equal
+    # inputs differently by position, so reuse the first row's validated output at each stage.
+    if representatives is not None:
+        raw_scores = raw_scores[representatives]
+    scores = calibrate_scores(bundle, raw_scores)
+    if calibrated and representatives is not None:
+        scores = scores[representatives]
     order = np.lexsort((np.arange(row_count), -scores))
     score_kind = "calibrated_probability" if calibrated else "relative_score"
     return ScoredFrame(scores=scores, order=order, score_kind=score_kind, diagnostics=diagnostics)

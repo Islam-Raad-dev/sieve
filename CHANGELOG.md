@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16 ? A4 duplicate scoring and TabPFN test isolation (T-027)
+
+- Give byte-identical dense transformed rows equal raw and final scores within a batch.
+  Retain every uploaded lead and rank exact score ties in source-row order.
+- Run the all-skipped TabPFN selection cases with a dedicated empty checkpoint cache, including
+  on machines with genuine v2 weights available.
+
 ## 2026-12-15: A2 identity canonicalization review follow-up (T-017)
 - Normalize float signed zero and validated numeric negative-label aliases in identity
   payloads; retain exact text/boolean class semantics and reject blank version tags.

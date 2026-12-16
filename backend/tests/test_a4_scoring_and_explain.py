@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import traceback
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -22,6 +23,7 @@ import shap
 from scipy.sparse import csr_matrix
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 
@@ -53,6 +55,7 @@ from app.ml.train import train_logistic_regression_run, train_models_job
 from app.schemas.common import Severity
 from app.schemas.experiment import DatasetFingerprint
 from app.schemas.workflow import CAUSAL_DISCLAIMER, SessionConfigResponse
+from app.scoring.inference import calibrate_scores
 from app.scoring.loader import load_run, rebuild_split, select_run_id
 from app.scoring.score import (
     PROBABILITY_SUM_TOLERANCE,
@@ -1142,9 +1145,17 @@ def test_xgboost_tree_shap_rejects_bad_attributions(
 @pytest.mark.parametrize("basis", ["validation_selection", "validation"], ids=["new", "legacy"])
 @pytest.mark.parametrize("inconsistent", [False, True], ids=["all-skipped", "inconsistent"])
 def test_authoritative_all_skipped_never_selects_an_older_run(
-    store, session_id, run, inconsistent, basis
+    store, session_id, run, inconsistent, basis, tmp_path, monkeypatch
 ):
+    cache = tmp_path / "empty_tabpfn_cache"
+    cache.mkdir()
+    monkeypatch.setenv("TABPFN_MODEL_CACHE_DIR", str(cache))
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    factory = Mock(side_effect=AssertionError("No TabPFN model should be initialized"))
+    monkeypatch.setattr("app.ml.train.create_tabpfn_v2_classifier", factory)
     data = _publish_training_selection(store, session_id, "tabpfn")
+    factory.assert_not_called()
+    assert not any(cache.iterdir())
     assert data["selection_basis"] == "validation_selection"
     assert data["selected_run_id"] is None
     assert data["selected_model"] is None
@@ -1600,6 +1611,106 @@ def test_scoring_preserves_exact_ties_and_distinct_near_ties(bundle, monkeypatch
     result = score_frame(frame, bundle)
     assert result.order.tolist() == [1, 3, 0, 2]
     np.testing.assert_array_equal(result.scores, scores)
+
+
+@pytest.mark.parametrize("method", ["uncalibrated", "platt", "isotonic"])
+def test_dense_duplicate_scores_are_exact_at_both_inference_stages(
+    store, session_id, run, bundle, tmp_path, monkeypatch, method
+):
+    leads = new_leads(13).reset_index(drop=True)
+    leads.iloc[12] = leads.iloc[0]
+    leads.index = np.arange(100, 113)  # The response must use upload positions, not index labels.
+    raw = np.linspace(0.1, 0.3, 13)
+    raw[0] = 0.37601825621528545
+    raw[12] = np.nextafter(raw[0], 1.0)
+    expected_raw = raw.copy()
+    expected_raw[12] = raw[0]
+
+    def predict(matrix):
+        assert matrix.shape == (13, len(bundle.metadata.feature_names_out))
+        np.testing.assert_array_equal(matrix[0], matrix[12])
+        return np.column_stack((1 - raw, raw))
+
+    predictor = Mock(side_effect=predict)
+    monkeypatch.setattr(bundle.model, "predict_proba", predictor)
+    expected = expected_raw
+    if method != "uncalibrated":
+        fit_scores = np.array([0.1, 0.2, 0.5, 0.8])
+        fit_labels = [0, 0, 1, 1]
+        if method == "platt":
+            logits = np.log(fit_scores / (1 - fit_scores)).reshape(-1, 1)
+            estimator = LogisticRegression().fit(logits, fit_labels)
+        else:
+            estimator = IsotonicRegression(out_of_bounds="clip").fit(fit_scores, fit_labels)
+        path = tmp_path / "calibrator.joblib"
+        joblib.dump(ProbabilityCalibrator(method=method, estimator=estimator), path)
+        calibrator = joblib.load(path)
+        fitted_calibrate = calibrator.calibrate
+        expected = fitted_calibrate(expected_raw)
+        expected[12] = expected[0]
+
+        def calibrate_with_tail_drift(scores):
+            calibrated = fitted_calibrate(scores)
+            calibrated[12] = np.nextafter(calibrated[0], 1.0)
+            return calibrated
+
+        calibrated_predict = Mock(side_effect=calibrate_with_tail_drift)
+        monkeypatch.setattr(calibrator, "calibrate", calibrated_predict)
+        bundle = replace(
+            bundle,
+            calibrator=calibrator,
+            metadata=bundle.metadata.model_copy(
+                update={"score_type": "calibrated", "calibration_method": method}
+            ),
+        )
+    observed_raw = Mock(wraps=calibrate_scores)
+    monkeypatch.setattr("app.scoring.score.calibrate_scores", observed_raw)
+    record = load_experiment_record(store, session_id, run.run_id)
+    monkeypatch.setattr("app.scoring.score.load_run", lambda *_: (bundle, record))
+    result = score_leads(store, session_id, leads, factor_rows=0)
+
+    predictor.assert_called_once()
+    observed_raw.assert_called_once()
+    np.testing.assert_array_equal(observed_raw.call_args.args[1], expected_raw)
+    if method != "uncalibrated":
+        calibrated_predict.assert_called_once()
+        np.testing.assert_array_equal(calibrated_predict.call_args.args[0], expected_raw)
+    assert result.scored_count == len(result.leads) == 13
+    order = np.lexsort((np.arange(13), -expected))
+    assert [row.row_index for row in result.leads] == order.tolist()
+    assert [row.row_index for row in result.leads if row.row_index in (0, 12)] == [0, 12]
+    np.testing.assert_array_equal([row.score for row in result.leads], expected[order])
+
+
+@pytest.mark.parametrize(
+    ("positions", "representatives"),
+    [
+        ([0, 1, 2, 1, 0], [0, 1, 2, 1, 0]),
+        ([0, 0, 0], [0, 0, 0]),
+        ([0, 1, 2], [0, 1, 2]),
+        ([0], [0]),
+    ],
+    ids=["multiple-groups", "all-identical", "all-distinct", "single-row"],
+)
+def test_dense_score_groups_preserve_full_batch(bundle, monkeypatch, positions, representatives):
+    frame, _ = validate_scoring_frame(new_leads(3).iloc[positions], bundle)
+    matrix = np.asfortranarray(bundle.pipeline.transform(frame))
+    raw = np.linspace(0.1, 0.9, len(frame))
+
+    def predict(batch):
+        assert batch is matrix
+        return np.column_stack((1 - raw, raw))
+
+    predictor = Mock(side_effect=predict)
+    monkeypatch.setattr(bundle.pipeline, "transform", lambda _: matrix)
+    monkeypatch.setattr(bundle.model, "predict_proba", predictor)
+    monkeypatch.setattr("app.scoring.score.hash", lambda _: 0, raising=False)
+    scored = score_frame(frame, bundle)
+    predictor.assert_called_once()
+    assert scored.score_kind == "relative_score"
+    expected = raw[representatives]
+    np.testing.assert_array_equal(scored.scores, expected)
+    np.testing.assert_array_equal(scored.order, np.lexsort((np.arange(len(frame)), -expected)))
 
 
 def test_scoring_retains_duplicate_inputs_with_original_positions(store, session_id, run):

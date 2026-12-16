@@ -2,12 +2,26 @@
 
 ## Current status
 
-The pending H7-B.2 merge on `kareem.dev` brings in main `ef07fa8`. The baseline
+H7-B.2 merged main `ef07fa8` into `kareem.dev` at `52c4b1e`. The baseline
 already includes A3 PR #34, PR #35's saved-cohort EDA and A5 chat streaming (PR #36).
 A2's verified Train recovery and identity utilities are present through PRs #38 and #39.
 Production adoption of the identity lifecycle and disclosure policy remains pending.
 A4 ranks leads with all four core models and supports historical LR, Random Forest and
 XGBoost explanations. Mock mode displays sample fixtures. Task status lives in TASKS.md.
+
+## H7-B.3 numerical correctness and test isolation (2026-12-16)
+
+- Score uses the first input position's validated outputs for byte-identical dense numeric rows
+  at the raw and calibrated stages. Prediction and calibration keep the original batch order
+  and shape. Every upload row retains its position and exact ties rank by input order.
+- The all-skipped selection test creates its own empty TabPFN cache in each case. Focused
+  verification exercised both empty and genuine external cache settings without TabPFN fitting.
+- Controlled tests reproduced adjacent-float drift before the fix and passed after it for
+  relative scoring, Platt and isotonic. Focused public LR, RF and XGBoost workflows and
+  historical SHAP checks passed. The real LR drift was absent on the tested Windows environment.
+- The equality guarantee applies to byte-identical dense transformed rows within a scoring
+  operation. Sparse and native DataFrame predictors keep their existing representation and
+  per-row outputs. Full-suite and peer review remain pending.
 
 ## H7-B.2 merge handoff (2026-12-16)
 
@@ -17,7 +31,7 @@ XGBoost explanations. Mock mode displays sample fixtures. Task status lives in T
 - Focused local checks passed 712 A2/split cases and 53 A4/storage cases. The Full LR
   probe verified one dataset read, one split read and reuse of all 240 outer validation rows.
   Ruff lint and format checks passed.
-- The working-tree conflict resolution is pending manual staging and review.
+- The merge was committed as `52c4b1e`.
 
 ## Previous A4 session - release verification (H7-A, 2026-12-13)
 
