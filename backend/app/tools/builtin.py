@@ -342,29 +342,38 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
 
     user_overrides = _check_training_allowed(ctx, inp.session_id, config)
+    cohort_error: str | None = None
+    cohort_revision: int | None = None
     with ctx.jobs.heavy_operation():
-        manifest = lock_cohort(
-            ctx.store,
-            inp.session_id,
-            seed=inp.request.seed,
-            thresholds=ctx.thresholds,
-        )
-    update_manifest_status(ctx.store, inp.session_id, manifest.revision, "TRAINING")
+        try:
+            manifest = lock_cohort(
+                ctx.store,
+                inp.session_id,
+                seed=inp.request.seed,
+                thresholds=ctx.thresholds,
+            )
+        except ValidationFailed as exc:
+            cohort_error = exc.message
+        else:
+            cohort_revision = manifest.revision
+    if cohort_revision is not None:
+        update_manifest_status(ctx.store, inp.session_id, cohort_revision, "TRAINING")
     try:
         register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
-        record = ctx.jobs.submit(
-            inp.session_id,
-            TRAIN_JOB_KIND,
-            {
-                "session_id": inp.session_id,
-                "models": list(inp.request.models),
-                "seed": inp.request.seed,
-                "user_overrides": user_overrides,
-                "cohort_revision": manifest.revision,
-            },
-        )
+        params = {
+            "session_id": inp.session_id,
+            "models": list(inp.request.models),
+            "seed": inp.request.seed,
+            "user_overrides": user_overrides,
+        }
+        if cohort_revision is not None:
+            params["cohort_revision"] = cohort_revision
+        if cohort_error is not None:
+            params["cohort_error"] = cohort_error
+        record = ctx.jobs.submit(inp.session_id, TRAIN_JOB_KIND, params)
     except Exception:
-        update_manifest_status(ctx.store, inp.session_id, manifest.revision, "LOCKED")
+        if cohort_revision is not None:
+            update_manifest_status(ctx.store, inp.session_id, cohort_revision, "LOCKED")
         raise
     return JobResponse.model_validate(record.model_dump())
 

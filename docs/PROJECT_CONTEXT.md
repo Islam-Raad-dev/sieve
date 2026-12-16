@@ -44,6 +44,11 @@ XGBoost explanations. Mock mode displays sample fixtures. Task status lives in T
   do not activate partial locks and that EDA rejects a changed saved split. Ruff check,
   formatting, and `git diff --check` passed. OpenAPI regeneration wrote 15 paths; parity passed
   in the test run.
+- Fixed the PR CI compatibility failures found after the first push: EDA now reports the
+  selected model run ID after training, `cohort_*` split-only folders are excluded from model
+  run listings, export preserves recorded acknowledgement overrides, and insufficient splits
+  remain failed jobs rather than synchronous 422 responses. Final broad backend verification:
+  443 passed, 1 skipped, 1 existing Starlette/httpx deprecation warning.
 - **Next:** review this cross-area contract with Azzahraa/Islam/Kareem before merging; keep
   real-data chart release disabled until privacy approval and a trusted synthetic-demo source.
 

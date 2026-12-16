@@ -35,8 +35,10 @@ def run_eda(store: SessionStore, session_id: str) -> EdaReport:
     manifest: CohortManifest | None = None
     if meta.cohort_manifest is not None:
         manifest, artifact = load_locked_split(store, session_id, config)
-        run_id = manifest.split_run_id
-        split_ref = manifest.split_artifact_ref
+        run_id = manifest.selected_run_id or manifest.split_run_id
+        split_ref = f"runs/{run_id}/split.json"
+        if not store.resolve_in_session(session_id, split_ref).is_file():
+            split_ref = manifest.split_artifact_ref
         if split_ref != f"runs/{run_id}/split.json":
             raise ValidationFailed("The cohort manifest does not reference its saved split.")
     else:

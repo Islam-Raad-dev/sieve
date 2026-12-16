@@ -65,6 +65,7 @@ def test_allowlist_contents(registry):
             "get_job_status",
             "set_session_config",
             "assess_quality",
+            "lock_training_cohort",
             "run_eda",
             "train_models",
             "compare_models",
