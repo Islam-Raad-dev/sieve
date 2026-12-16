@@ -19,7 +19,11 @@ from app.core.session_store import SessionStore
 from app.data.eda_identity import EDAAnalysisIdentity
 from app.data.eda_types import EdaColumns, EdaContext, EdaOptions, membership_digest
 from app.data.split import fingerprint_dataframe
-from app.data.split_artifacts import _load_train_snapshot, _validate_dataset_bytes
+from app.data.split_artifacts import (
+    SplitArtifactContent,
+    _load_train_snapshot,
+    _validate_dataset_bytes,
+)
 from app.data.split_identity import CohortIdentity, Version
 from app.ml.contracts import label_matches
 from app.schemas.workflow import SessionConfigRequest, SessionConfigResponse
@@ -44,7 +48,7 @@ def _canonical_negative_label(value: object) -> str:
 
 @dataclass(frozen=True)
 class LoadedFullCohort:
-    """One read-time saved-run snapshot; mutable Train data is bound by context fingerprint.
+    """One read-time Full snapshot; mutable Train data is bound by context fingerprint.
 
     Train rows include original columns, including PII. Only approved EdaColumns may be
     analyzed; neither this object nor its identity is automatically safe for cloud use.
@@ -102,6 +106,30 @@ def load_full_cohort(
     class only after any explicit spelling matches it under existing label semantics.
     Both version tags are mandatory caller-owned metadata, never inferred/backfilled.
     """
+    config, semantics_version, sufficiency_policy_version = _validated_inputs(
+        session_id, config, semantics_version, sufficiency_policy_version, negative_label
+    )
+    artifact, train = _load_train_snapshot(store, session_id, run_id, source_frame=source_frame)
+    return _bind_full_snapshot(
+        store,
+        session_id,
+        run_id,
+        config,
+        artifact=artifact,
+        train=train,
+        semantics_version=semantics_version,
+        sufficiency_policy_version=sufficiency_policy_version,
+        negative_label=negative_label,
+    )
+
+
+def _validated_inputs(
+    session_id: str,
+    config: SessionConfigRequest,
+    semantics_version: str,
+    sufficiency_policy_version: str,
+    negative_label: str | None,
+) -> tuple[SessionConfigRequest, str, str]:
     if not isinstance(config, SessionConfigRequest):
         raise ValidationFailed("Full identity loading requires a trusted session configuration.")
     try:
@@ -124,7 +152,30 @@ def load_full_cohort(
     if negative_label is not None and (type(negative_label) is not str or not negative_label):
         raise ValidationFailed("The negative label must be explicit text when supplied.")
 
-    artifact, train = _load_train_snapshot(store, session_id, run_id, source_frame=source_frame)
+    return config, semantics_version, sufficiency_policy_version
+
+
+def _bind_full_snapshot(
+    store: SessionStore,
+    session_id: str,
+    run_id: str | None,
+    config: SessionConfigRequest,
+    *,
+    artifact: SplitArtifactContent,
+    train: pd.DataFrame,
+    semantics_version: str,
+    sufficiency_policy_version: str,
+    negative_label: str | None = None,
+) -> LoadedFullCohort:
+    """Bind an already verified Full/Train snapshot; never establish active authority.
+
+    Callers must validate source bytes, the full frame and saved membership with the
+    supported reader before this internal seam. None run_id means no saved-run claim;
+    it does not authenticate a pre-training cohort or invent missing version metadata.
+    """
+    config, semantics_version, sufficiency_policy_version = _validated_inputs(
+        session_id, config, semantics_version, sufficiency_policy_version, negative_label
+    )
     if artifact.calibration is None or artifact.selection is None:
         raise ValidationFailed(
             "Full identity loading requires saved calibration and selection membership."
@@ -211,7 +262,7 @@ def load_full_cohort(
             source_rows=artifact.dataset.rows,
             original_positions=identity.membership.train,
             run_id=run_id,
-            split_artifact_ref=f"runs/{run_id}/split.json",
+            split_artifact_ref=f"runs/{run_id}/split.json" if run_id is not None else None,
         )
     except (ValidationError, ValueError, TypeError):
         raise ValidationFailed("The saved Full run cannot form a valid cohort identity.") from None

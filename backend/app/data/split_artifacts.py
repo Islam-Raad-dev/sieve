@@ -12,7 +12,7 @@ import hashlib
 from itertools import combinations
 from numbers import Number
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -44,7 +44,7 @@ FULL_ARTIFACT_FIELDS = (
 )
 
 
-class SplitArtifact(BaseModel):
+class SplitArtifactContent(BaseModel):
     """V2 binds source-frame provenance; v1 remains inspectable but cannot recover rows.
 
     Both versions retain the raw CSV fingerprint. Source-frame hashing uses the canonical
@@ -57,7 +57,6 @@ class SplitArtifact(BaseModel):
     schema_version: Literal[1, 2] = 2
     algorithm_version: Literal["t016-v1"] = "t016-v1"
     row_reference: Literal["zero_based_position"] = "zero_based_position"
-    run_id: str
     dataset: DatasetFingerprint
     source_dataframe_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     target_column: str
@@ -84,7 +83,7 @@ class SplitArtifact(BaseModel):
     effective_duplicate_overlap_counts: dict[str, int] | None = None
 
     @model_validator(mode="after")
-    def validate_full_fields(self) -> SplitArtifact:
+    def validate_full_fields(self) -> Self:
         if (self.calibration is None) != (self.selection is None):
             raise ValueError("Calibration and selection membership must be present together.")
         if self.calibration is None:
@@ -104,6 +103,13 @@ class SplitArtifact(BaseModel):
         return self
 
 
+class SplitArtifact(SplitArtifactContent):
+    # Preserve the existing saved-envelope schema description.
+    __doc__ = SplitArtifactContent.__doc__
+
+    run_id: str
+
+
 def _fingerprint(data: bytes, frame: pd.DataFrame) -> DatasetFingerprint:
     return DatasetFingerprint(
         sha256=hashlib.sha256(data).hexdigest(), rows=len(frame), columns=len(frame.columns)
@@ -116,18 +122,18 @@ def _path(store: SessionStore, session_id: str, run_id: str) -> Path:
     return store.resolve_in_session(session_id, RUNS_DIRNAME, run_id, SPLIT_FILENAME)
 
 
-def _validate_dataset_bytes(artifact: SplitArtifact, data: bytes) -> None:
+def _validate_dataset_bytes(artifact: SplitArtifactContent, data: bytes) -> None:
     # Check bytes before parsing, so even invalid replacement CSV gets the mismatch error.
     if artifact.dataset.sha256 != hashlib.sha256(data).hexdigest():
         raise ValidationFailed("The dataset fingerprint does not match the saved split artifact.")
 
 
-def _validate_against_dataset(artifact: SplitArtifact, data: bytes) -> pd.DataFrame:
+def _validate_against_dataset(artifact: SplitArtifactContent, data: bytes) -> pd.DataFrame:
     _validate_dataset_bytes(artifact, data)
     return _validate_against_frame(artifact, parse_csv(data))
 
 
-def _validate_against_frame(artifact: SplitArtifact, frame: pd.DataFrame) -> pd.DataFrame:
+def _validate_against_frame(artifact: SplitArtifactContent, frame: pd.DataFrame) -> pd.DataFrame:
     """Share all source/membership checks with callers preserving original index labels."""
     if frame.shape != (artifact.dataset.rows, artifact.dataset.columns):
         raise SessionCorrupted("The saved split dataset dimensions are invalid.")

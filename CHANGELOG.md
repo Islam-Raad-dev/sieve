@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16: A2 reusable Full snapshot and identity handoff
+- Extract shared Full content and canonical binding without changing saved-run fields
+  or public contracts. Recover/materialize exact membership and return detached results
+  to A3 with explicit current-reference consistency checks; no active lifecycle authority.
+- Full backend: 2011 passed, 16 skipped, including 121 snapshot cases. Production locking,
+  operator policy, publication authority and cloud projection remain separate approvals.
+
 ## 2026-12-16: A2 membership-based PreparedSplit materialization (T-017)
 - Share the existing constructor between preparation and an internal non-authoritative
   restoration seam. Preserve exact saved outer/inner membership, class semantics and A3

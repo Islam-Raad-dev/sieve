@@ -2,6 +2,15 @@
 
 ## Current status
 
+2026-12-16 independent A2 completion: PR #40 now also provides reusable Full content,
+shared canonical identity binding and a provisional read-only snapshot verifier with
+recover/prepared/split_result methods. It authenticates no active lifecycle and creates
+no files. Exact source/membership/identity checks and all saved/public contracts remain.
+See A2_PROVISIONAL_INTERFACES.md. PR #41 owns inactive UI ports/demo/cloud acceptance.
+T-017/T-018 remain IN_PROGRESS until owner approvals and actual production adoption.
+
+### Previous materialization handoff (2026-12-16; preserved)
+
 2026-12-16 A2 materialization follow-up: isolated branch
 `a2/prepared-split-materialization` starts from main `ef07fa8`, including merged PRs #38
 and #39. The existing preparation path now shares `_prepared_from_membership` with
@@ -65,6 +74,20 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Scope:** 2026-12-16 A2 independent completion in existing PR #40 branch.
+- **Done:** Extracted SplitArtifactContent, shared _bind_full_snapshot preserving PR #39,
+  added FullSnapshotReference/verify_full_snapshot with exact recovery, PreparedSplit
+  materialization and detached source-bound results for A3's existing saver.
+- **Authority:** Read-time consistency only. No manifest, allocation, active reference,
+  storage/API, operator policy, cloud transmission or training-orchestration adoption.
+- **Tests:** Frozen full backend 2011 passed, 16 skipped, no failures; includes 121 new
+  snapshot cases and all existing A2/A3/API/OpenAPI regressions. Earlier 1984 result
+  predates the completed split_result handoff and is historical. Ruff/format verified.
+- **Limits:** A6/A3 must authenticate current tokens, hold/recheck state locks and verify
+  dataset/config/revision before run publication. Source scans/copies do not bound RSS.
+- **Next:** Peer review this A2 interface; operator/lifecycle decisions remain with owners.
+
+### Previous session (materialization verification; preserved)
 - **Date / scope:** 2026-12-16, Azzahraa (A2), isolated membership materialization PR.
 - **Done:** Extracted `_prepared_from_membership(df, result, *, features, positive_label)`
   returning `(PreparedSplit, original_result)`. Existing public signatures and constructor
