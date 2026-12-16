@@ -85,7 +85,7 @@ function LocalView({ sessionId, context }) {
             <dt>SHAP base value ({unit})</dt>
             <dd>{local.base_value.toFixed(4)}</dd>
             <dt>Base model output ({unit})</dt>
-            <dd>{local.base_model_output.toFixed(4)}</dd>
+            <dd>{local.base_model_output?.toFixed(4) ?? '—'}</dd>
             <dt>{local.calibrated_probability == null ? 'Relative score' : 'Raw class-1 score'}</dt>
             <dd>{local.score.toFixed(4)}</dd>
             {local.calibrated_probability != null ? (

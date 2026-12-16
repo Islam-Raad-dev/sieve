@@ -120,6 +120,27 @@ describe('ExplainPage', () => {
     expect(screen.getAllByText(DISCLAIMER)).toHaveLength(2);
   });
 
+  it.each([
+    [null, '—'],
+    [0, '0.0000'],
+    [0.2, '0.2000'],
+  ])(
+    'renders base output %s separately from the score and calibration',
+    async (value, displayed) => {
+      const user = userEvent.setup();
+      api.explainLocal.mockResolvedValueOnce(localResult({ base_model_output: value }));
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Explain row' }));
+
+      const baseOutput = await screen.findByText('Base model output (log-odds)');
+      expect(baseOutput.nextElementSibling).toHaveTextContent(displayed);
+      expect(screen.getByText('Raw class-1 score').nextElementSibling).toHaveTextContent('0.5500');
+      expect(
+        screen.getByText('Estimated conversion probability').nextElementSibling,
+      ).toHaveTextContent('61.0%');
+    },
+  );
+
   it('validates the visible row range and displays relative RF units', async () => {
     const user = userEvent.setup();
     const forest = {

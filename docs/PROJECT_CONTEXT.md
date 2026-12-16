@@ -9,6 +9,22 @@ Production adoption of the identity lifecycle and disclosure policy remains pend
 A4 ranks leads with all four core models and supports historical LR, Random Forest and
 XGBoost explanations. Mock mode displays sample fixtures. Task status lives in TASKS.md.
 
+## H7-B.4 A4 review fixes and duplicate equality scope (2026-12-16)
+
+- Historical Explain exercises A3's real selected calibrator and separate saved isotonic
+  Full runs for XGBoost and Random Forest. The test-only fixture fits isotonic on the
+  calibration partition, evaluates it on selection rows, and publishes through A3.
+- Score rejects duplicate direct DataFrame columns and keeps the primary upload exception
+  when temporary-file cleanup fails. Explain renders unavailable base-model output and
+  retains numeric zero and separate calibrated probabilities.
+- The focused backend, OpenAPI and Explain page checks passed locally. The same real
+  XGBoost Explain case passed with both isotonic and Platt. Installed Vitest 3.2.7
+  differs from lockfile 4.1.12. Full-suite verification, CI and peer approval remain pending.
+- NFR-010 covers setup, run and test portability. The published A4 ranking behavior
+  preserves all source positions and uses input order for exact final-score ties.
+  H7-B.3 guarantees byte-identical dense transformed rows equal scores within one
+  operation. Sparse and native DataFrame equality would require an explicit contract.
+
 ## H7-B.3 numerical correctness and test isolation (2026-12-16)
 
 - Score uses the first input position's validated outputs for byte-identical dense numeric rows

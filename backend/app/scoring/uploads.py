@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import tempfile
+from contextlib import suppress
 
 import pandas as pd
 
@@ -59,7 +60,7 @@ def save_new_leads(store: SessionStore, session_id: str, data: bytes) -> str:
             os.fsync(fh.fileno())
         os.replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):
+        with suppress(OSError):
             os.unlink(tmp)
         raise
     return upload_id

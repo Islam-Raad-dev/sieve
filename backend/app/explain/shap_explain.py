@@ -56,8 +56,10 @@ def _sample(frame: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
 
 
 def _validate_explained_rows(bundle: RunBundle, rows: pd.DataFrame) -> None:
-    if rows.empty or not rows.columns.is_unique or not set(bundle.metadata.input_columns) <= set(
-        rows.columns
+    if (
+        rows.empty
+        or not rows.columns.is_unique
+        or not set(bundle.metadata.input_columns) <= set(rows.columns)
     ):
         raise ValidationFailed("Explanation rows must contain the saved model's input features.")
 
@@ -74,8 +76,10 @@ def _grouped_shap(bundle: RunBundle, background: pd.DataFrame, matrix: np.ndarra
     meta = bundle.metadata
     if not isinstance(bundle.model, LogisticRegression):
         raise SessionCorrupted("The saved model is incompatible with SHAP explanations.")
-    if background.empty or not background.columns.is_unique or not set(meta.input_columns) <= set(
-        background.columns
+    if (
+        background.empty
+        or not background.columns.is_unique
+        or not set(meta.input_columns) <= set(background.columns)
     ):
         raise SessionCorrupted("The saved run has an invalid explanation background.")
     background_matrix = _transform_for_shap(

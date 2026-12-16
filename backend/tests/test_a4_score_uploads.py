@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import Mock
 
 import pandas as pd
@@ -9,12 +10,44 @@ import pytest
 
 from app.config.thresholds import get_thresholds
 from app.core.errors import FileTooLarge, SessionCorrupted, UploadError, ValidationFailed
+from app.scoring import uploads
 from app.scoring.score import score_leads, score_uploaded_leads
-from app.scoring.uploads import stage_new_leads
+from app.scoring.uploads import read_new_leads, stage_new_leads
 from tests.helpers.leads import make_leads, to_csv_bytes
 from tests.helpers.model_fixture import build_model_run
 
 MAX_BYTES = get_thresholds().max_upload_bytes
+
+
+def test_successful_upload_leaves_only_the_atomic_result(store):
+    session = store.create(b"age\n30\n").session_id
+    data = b"age\n40\n"
+    upload_id = stage_new_leads(store, session, "leads.csv", data, MAX_BYTES)
+    assert read_new_leads(store, session, upload_id) == data
+    directory = store.resolve_in_session(session, "uploads")
+    assert [path.name for path in directory.iterdir()] == [f"{upload_id}.csv"]
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True], ids=["cleanup", "cleanup-error"])
+def test_upload_replacement_failure_preserves_primary_error(store, monkeypatch, cleanup_fails):
+    session = store.create(b"age\n30\n").session_id
+    primary = OSError("primary upload replacement error")
+    replace = Mock(side_effect=primary)
+    unlink = Mock(side_effect=OSError("cleanup error") if cleanup_fails else None)
+    with monkeypatch.context() as patch:
+        patch.setattr(uploads.os, "replace", replace)
+        if cleanup_fails:
+            patch.setattr(uploads.os, "unlink", unlink)
+        with pytest.raises(OSError) as error:
+            stage_new_leads(store, session, "leads.csv", b"age\n40\n", MAX_BYTES)
+    assert error.value is primary
+    replace.assert_called_once()
+    temporary, destination = map(Path, replace.call_args.args)
+    assert temporary.suffix == ".tmp"
+    assert not destination.exists()
+    assert temporary.exists() == cleanup_fails
+    if cleanup_fails:
+        unlink.assert_called_once_with(str(temporary))
 
 
 @pytest.mark.parametrize(

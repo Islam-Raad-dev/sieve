@@ -112,6 +112,8 @@ def validate_scoring_frame(
     meta = bundle.metadata
     if len(df) == 0:
         raise ValidationFailed("The new-leads file has no rows.")
+    if not df.columns.is_unique:
+        raise ValidationFailed("The new-leads data must have unique column names.")
 
     missing = [c for c in meta.input_columns if c not in df.columns]
     if missing:

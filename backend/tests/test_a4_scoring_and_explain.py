@@ -1517,6 +1517,25 @@ def test_unseen_category_warns_and_extra_column_is_info(bundle):
     assert all("space" not in f.message and "space" not in f.title for f in findings)
 
 
+@pytest.mark.parametrize("column", ["company_size", "extra_column"])
+def test_scoring_frame_rejects_duplicate_required_and_extra_columns(bundle, column):
+    leads = new_leads(3).assign(extra_column="unused")
+    duplicated = pd.concat([leads, leads[[column]]], axis=1)
+    with pytest.raises(ValidationFailed, match="unique column names") as error:
+        validate_scoring_frame(duplicated, bundle)
+    assert error.value.code == "VALIDATION_ERROR"
+    assert error.value.status_code == 422
+
+
+def test_scoring_frame_accepts_unique_columns(bundle):
+    leads = new_leads(3).assign(extra_column="unused")
+    frame, findings = validate_scoring_frame(leads, bundle)
+    pd.testing.assert_frame_equal(frame, leads[bundle.metadata.input_columns])
+    assert [(finding.code, finding.column) for finding in findings] == [
+        ("EXTRA_COLUMN", "extra_column")
+    ]
+
+
 # --- scoring -----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("component", "method", "message"),

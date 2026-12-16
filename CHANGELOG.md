@@ -1,6 +1,14 @@
 # Changelog
 
-## 2026-12-16 ? A4 duplicate scoring and TabPFN test isolation (T-027)
+## 2026-12-16: A4 Explain and Score review fixes (T-025 through T-028)
+
+- Render unavailable local base-model output with the existing placeholder. Numeric zero keeps
+  its four decimal places.
+- Reject duplicate scoring DataFrame column names and preserve primary upload failures when
+  removing a temporary file fails.
+- Verify naturally selected calibration and exercise saved isotonic with a separate Full-run fixture.
+
+## 2026-12-16: A4 duplicate scoring and TabPFN test isolation (T-027)
 
 - Give byte-identical dense transformed rows equal raw and final scores within a batch.
   Retain every uploaded lead and rank exact score ties in source-row order.
