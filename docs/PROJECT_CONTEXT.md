@@ -9,6 +9,27 @@ Production adoption of the identity lifecycle and disclosure policy remains pend
 A4 ranks leads with all four core models and supports historical LR, Random Forest and
 XGBoost explanations. Mock mode displays sample fixtures. Task status lives in TASKS.md.
 
+## Last session - H7-B.5 A4 release verification (2026-12-16)
+
+- Local release classification is **READY FOR PUSH WITH EXPLICITLY DISCLOSED LIMITATIONS** at `7327154`,
+  based on integrated main `ef07fa8`.
+  H7-B.5 changed only verification documentation.
+- Backend with the pinned WBS dependency and an empty checkpoint cache passed 2,015 tests and skipped
+  21, with zero failures or collection errors. The run used Windows/Python 3.13.3. Ruff lint, OpenAPI parity, and H7-B.3/B.4 formatting passed.
+  The broader formatter identifies five pre-existing files. Frontend lockfile Vitest
+  4.1.12 passed 104 tests, and ESLint, Prettier and the build passed.
+- Genuine CPU TabPFN passed seven tests for native inputs, fitted reload, and saved
+  calibrator use. The bounded native Full run selected relative scoring with an exact
+  fresh-process raw and final score match. TabPFN SHAP and KV-cache research remain open.
+- Ordinary Chrome polling reproduced A6's Windows job-store sharing violation and stranded
+  the job in RUNNING. A 12-second first-poll delay verified the workflow through Explain,
+  two Score uploads, Dashboard, and Export. The ordinary polling limitation remains open.
+- Exact final-score ties retain source order. The additional equality guarantee applies to
+  byte-identical dense transformed rows within one upload.
+  Broader representation equality and material duplicate disagreement require reviewer
+  agreement. GitHub CI and peer review remain pending. Local evidence is in the external
+  H7-B.5 reports.
+
 ## H7-B.4 A4 review fixes and duplicate equality scope (2026-12-16)
 
 - Historical Explain exercises A3's real selected calibrator and separate saved isotonic

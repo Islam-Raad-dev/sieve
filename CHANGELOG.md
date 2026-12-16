@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: A4 release verification (T-025 through T-028)
+
+- Restored the isolated WBS dependency and completed a standalone local backend run
+  with 2,015 passed and 21 skipped. Ruff lint and OpenAPI parity passed.
+- Verified 104 frontend tests, ESLint, Prettier, and the production build on the lockfile.
+- Verified offline CPU TabPFN scoring and native relative-score reload. A6's Windows
+  job-store race reproduced with ordinary polling. Chrome completed the downstream
+  workflow after delaying the first status request.
+
 ## 2026-12-16: A4 Explain and Score review fixes (T-025 through T-028)
 
 - Render unavailable local base-model output with the existing placeholder. Numeric zero keeps
