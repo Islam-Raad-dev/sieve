@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: A2 submission verification and EDA page release states
+- Hide unreleased EDA figures/insights and show explicit empty states; preserve actual
+  HTTP 422 and fail-closed production disclosure behavior.
+- Verify real upload-to-trained-Full-artifact, Train-only preprocessing and saved Train
+  EDA/Plotly composition across all strategies; document external lifecycle/A4 blockers.
+- Fresh backend: 1795 passed, 16 skipped; frontend: 99 passed. No dependency or API changes.
+- Conditional isolated PR #37/#40 reconciliation: 2101 backend passed, 21 skipped;
+  110 frontend passed. This result does not publish or approve those integration changes.
+
 ## 2026-12-15: A2 identity canonicalization review follow-up (T-017)
 - Normalize float signed zero and validated numeric negative-label aliases in identity
   payloads; retain exact text/boolean class semantics and reject blank version tags.

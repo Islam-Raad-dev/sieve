@@ -3,7 +3,7 @@ import { api } from '../../api/client.js';
 import { useApi } from '../../hooks/useApi.js';
 import { PlotlyChart } from '../../components/PlotlyChart.jsx';
 import { RequireSession } from '../../components/RequireSession.jsx';
-import { ApiStates } from '../../components/StateViews.jsx';
+import { ApiStates, EmptyState } from '../../components/StateViews.jsx';
 import { PageHeading } from '../../components/PageHeading.jsx';
 
 export function formatHistoricalConversionRate(eda) {
@@ -39,22 +39,34 @@ export function Eda({ sessionId }) {
               </ul>
             </section>
           ) : null}
-          <section className="eda-insights">
-            <h2>What stands out</h2>
-            <ul>
-              {eda.insights.map((text, i) => (
-                <li key={i}>
-                  <span aria-hidden="true">↗</span>
-                  {text}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section className="eda-charts" aria-label="Exploration charts">
-            {eda.charts.map((c) => (
-              <PlotlyChart key={c.id} figure={c.plotly} title={c.title} />
-            ))}
-          </section>
+          {eda.analysis_status === 'available' ? (
+            <>
+              {eda.insights.length > 0 ? (
+                <section className="eda-insights">
+                  <h2>What stands out</h2>
+                  <ul>
+                    {eda.insights.map((text, i) => (
+                      <li key={i}>
+                        <span aria-hidden="true">↗</span>
+                        {text}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {eda.charts.length > 0 ? (
+                <section className="eda-charts" aria-label="Exploration charts">
+                  {eda.charts.map((c) => (
+                    <PlotlyChart key={c.id} figure={c.plotly} title={c.title} />
+                  ))}
+                </section>
+              ) : (
+                <EmptyState title="No charts are available for this analysis." />
+              )}
+            </>
+          ) : (
+            <EmptyState title="Statistics and charts are not released for this analysis." />
+          )}
         </>
       )}
     </ApiStates>
@@ -68,7 +80,7 @@ export default function EdaPage() {
       <PageHeading
         step="Step 4"
         title="Explore conversion patterns"
-        description="Understand what your historical lead data shows before comparing models."
+        description="Explore descriptive patterns from the saved training rows. Availability depends on the analysis and disclosure policy."
       />
       <RequireSession>{(id) => <Eda sessionId={id} />}</RequireSession>
     </div>
