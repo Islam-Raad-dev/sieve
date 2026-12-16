@@ -32,7 +32,12 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import AppError, ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
-from app.data.cohort_manifest import load_locked_split, update_manifest_status
+from app.data.cohort_manifest import (
+    cohort_session_lock,
+    load_locked_split,
+    lock_cohort,
+    update_manifest_status,
+)
 from app.data.preprocess import (
     ModelPreprocessor,
     build_preprocessor,
@@ -1596,6 +1601,31 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
     def _run(params: dict[str, Any], progress: ProgressFn) -> dict[str, Any]:
         revision = params.get("cohort_revision")
         try:
+            session_id = str(params["session_id"])
+            if revision is None:
+                with cohort_session_lock(store, session_id):
+                    config = _load_session_config(store, session_id)
+                    expected_updated_at = params.get("config_updated_at")
+                    if (
+                        isinstance(expected_updated_at, str)
+                        and expected_updated_at != config.updated_at.isoformat()
+                    ):
+                        raise ValidationFailed(
+                            "Session configuration changed before training started. "
+                            "Start training again."
+                        )
+                    manifest = lock_cohort(
+                        store,
+                        session_id,
+                        seed=int(params.get("seed", 42)),
+                        thresholds=resolved_thresholds,
+                    )
+                    revision = manifest.revision
+                    update_manifest_status(store, session_id, revision, "TRAINING")
+                params = {**params, "cohort_revision": revision}
+            else:
+                update_manifest_status(store, session_id, revision, "TRAINING")
+
             result = train_models_job(
                 params,
                 progress,
@@ -1605,12 +1635,12 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
             )
         except Exception:
             if type(revision) is int and revision >= 1:
-                update_manifest_status(store, str(params["session_id"]), revision, "FAILED")
+                update_manifest_status(store, session_id, revision, "FAILED")
             raise
         if type(revision) is int and revision >= 1:
             update_manifest_status(
                 store,
-                str(params["session_id"]),
+                session_id,
                 revision,
                 "TRAINED",
                 selected_run_id=result.get("selected_run_id"),

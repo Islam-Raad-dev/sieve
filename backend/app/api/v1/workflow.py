@@ -94,7 +94,7 @@ def get_eda(session_id: str, state: State) -> Any:
     summary="Start training (background job)",
 )
 def post_train(session_id: str, body: TrainRequest, state: State) -> Any:
-    return _call(state, "train_models", session_id, request=body.model_dump())
+    return _call(state, "train_models", session_id, request=body.model_dump(exclude_unset=True))
 
 
 @router.get(

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16: Cohort training lifecycle review follow-up (T-048)
+
+- Training requests now return a queued Job before waiting on the shared heavy-operation lock;
+  cohort preparation and lifecycle transitions run in the background job.
+- Concurrent duplicate heavy jobs are reserved atomically, so a rejected request cannot roll
+  back the active cohort state.
+- Train requests without an explicit seed reuse the active locked cohort's seed and membership.
+
 ## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
 
 - Added an explicit pre-training cohort lock with immutable split artifacts, manifest revisions,

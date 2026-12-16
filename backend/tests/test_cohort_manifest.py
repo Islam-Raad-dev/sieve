@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -48,6 +50,7 @@ def _configured_session(client):
             "positive_label": "won",
             "prediction_moment": "before demo",
             "confirmed_features": ["signal", "channel"],
+            "acknowledged_warnings": ["LEAKAGE_STRONG_PREDICTOR:signal"],
         },
     )
     assert config.status_code == 200, config.text
@@ -131,6 +134,108 @@ def test_training_reloads_and_reuses_locked_membership_without_resplitting(clien
     saved = CohortManifest.model_validate(state.store.load(session_id).cohort_manifest)
     assert saved.status == "TRAINED"
     assert saved.selected_run_id == result["selected_run_id"]
+
+
+def test_duplicate_train_rejection_keeps_active_manifest_training(client, monkeypatch):
+    session_id = _configured_session(client)
+    locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 42})
+    assert locked.status_code == 200, locked.text
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def wait_for_release(*args, **kwargs):
+        started.set()
+        assert release.wait(timeout=5)
+        return {"selected_run_id": None}
+
+    monkeypatch.setattr("app.ml.train.train_models_job", wait_for_release)
+    state = client.app.state.sieve
+    first = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"]},
+    )
+    assert first.status_code == 202, first.text
+    try:
+        assert started.wait(timeout=5)
+        active = CohortManifest.model_validate(state.store.load(session_id).cohort_manifest)
+        assert active.status == "TRAINING"
+
+        duplicate = client.post(
+            f"/api/v1/sessions/{session_id}/train",
+            json={"models": ["logistic_regression"]},
+        )
+        assert duplicate.status_code == 409, duplicate.text
+        unchanged = CohortManifest.model_validate(state.store.load(session_id).cohort_manifest)
+        assert unchanged.status == "TRAINING"
+        assert unchanged.revision == active.revision
+
+        config = client.put(
+            f"/api/v1/sessions/{session_id}/config",
+            json={
+                "target_column": "converted",
+                "positive_label": "won",
+                "prediction_moment": "before qualification call",
+                "confirmed_features": ["signal"],
+            },
+        )
+        assert config.status_code == 422, config.text
+        assert config.json()["error"]["code"] == "VALIDATION_ERROR"
+    finally:
+        release.set()
+
+    state.jobs.wait(first.json()["job_id"], timeout=5)
+    assert state.jobs.get(session_id, first.json()["job_id"]).status == "SUCCEEDED"
+
+
+def test_train_job_is_created_before_heavy_operation_lock_is_available(client):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+
+    with state.jobs.heavy_operation():
+        response = client.post(
+            f"/api/v1/sessions/{session_id}/train",
+            json={"models": ["logistic_regression"]},
+        )
+        assert response.status_code == 202, response.text
+        job = state.jobs.get(session_id, response.json()["job_id"])
+        assert job.status == "QUEUED"
+
+    state.jobs.wait(response.json()["job_id"], timeout=20)
+    finished = state.jobs.get(session_id, response.json()["job_id"])
+    assert finished.status == "SUCCEEDED", finished.model_dump()
+
+
+def test_train_without_seed_reuses_nondefault_locked_cohort(client):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+    locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 7})
+    assert locked.status_code == 200, locked.text
+    manifest = CohortManifest.model_validate(state.store.load(session_id).cohort_manifest)
+    _, original = load_locked_split(
+        state.store,
+        session_id,
+        SessionConfigResponse.model_validate(state.store.load(session_id).config),
+    )
+
+    response = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"]},
+    )
+    assert response.status_code == 202, response.text
+    state.jobs.wait(response.json()["job_id"], timeout=20)
+    job = state.jobs.get(session_id, response.json()["job_id"])
+    assert job.status == "SUCCEEDED", job.model_dump()
+
+    active = CohortManifest.model_validate(state.store.load(session_id).cohort_manifest)
+    trained = load_split_artifact(state.store, session_id, job.result["run_ids"][0])
+    assert active.revision == manifest.revision
+    assert active.seed == 7
+    assert trained.seed == 7
+    assert trained.train == original.train
+    assert trained.calibration == original.calibration
+    assert trained.selection == original.selection
+    assert trained.test == original.test
 
 
 def test_config_update_invalidates_manifest_and_next_lock_creates_revision(client):

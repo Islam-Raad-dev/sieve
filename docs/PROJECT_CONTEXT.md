@@ -49,8 +49,14 @@ XGBoost explanations. Mock mode displays sample fixtures. Task status lives in T
   run listings, export preserves recorded acknowledgement overrides, and insufficient splits
   remain failed jobs rather than synchronous 422 responses. Final broad backend verification:
   443 passed, 1 skipped, 1 existing Starlette/httpx deprecation warning.
-- **Next:** review this cross-area contract with Azzahraa/Islam/Kareem before merging; keep
-  real-data chart release disabled until privacy approval and a trusted synthetic-demo source.
+- Review follow-up queues training before heavy-lock acquisition; the worker creates/reuses the
+  locked cohort and transitions its manifest, while duplicate job reservations are atomic.
+  Train requests that omit seed inherit the active cohort seed; queued work rejects a changed
+  config snapshot rather than silently training a different setup.
+- Verification: focused cohort, job, split-wiring, and API tests passed (89 passed, one
+  existing Starlette/httpx deprecation warning); Ruff check/format and `git diff --check` passed.
+- **Next:** send the T-048 follow-up for review; keep real-data chart release disabled until
+  privacy approval and a trusted synthetic-demo source.
 
 ## H7-B.5 A4 release verification (2026-12-16)
 

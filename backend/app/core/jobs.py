@@ -144,10 +144,6 @@ class JobManager:
             except (TypeError, ValueError) as exc:
                 raise ValueError("Job parameters must be JSON-serializable.") from exc
             heavy_key = (session_id, kind, canonical_params)
-            with self._lock:
-                active_job_id = self._active_heavy.get(heavy_key)
-                if active_job_id is not None:
-                    raise HeavyJobInProgress()
         record = JobRecord(
             job_id=secrets.token_hex(16),
             session_id=session_id,
@@ -155,17 +151,21 @@ class JobManager:
             status=JobStatus.QUEUED,
             created_at=now_utc(),
         )
-        self._save(record)
-        if heavy_key is not None:
-            with self._lock:
+        with self._lock:
+            if heavy_key is not None:
+                active_job_id = self._active_heavy.get(heavy_key)
+                if active_job_id is not None:
+                    raise HeavyJobInProgress()
+            self._save(record)
+            if heavy_key is not None:
                 self._active_heavy[heavy_key] = record.job_id
-        thread = threading.Thread(
-            target=self._run,
-            args=(record, normalized_params),
-            daemon=True,
-            name=f"job-{record.job_id[:8]}",
-        )
-        self._threads[record.job_id] = thread
+            thread = threading.Thread(
+                target=self._run,
+                args=(record, normalized_params),
+                daemon=True,
+                name=f"job-{record.job_id[:8]}",
+            )
+            self._threads[record.job_id] = thread
         thread.start()
         return record
 

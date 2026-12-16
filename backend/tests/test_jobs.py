@@ -198,3 +198,37 @@ def test_duplicate_heavy_submission_is_rejected(store, jobs):
     replacement = jobs.submit(session.session_id, "heavy", {"seed": 42})
     jobs.wait(replacement.job_id, timeout=5)
     assert jobs.get(session.session_id, replacement.job_id).status == JobStatus.SUCCEEDED
+
+
+def test_concurrent_duplicate_heavy_submissions_reserve_only_one_job(store, jobs):
+    session = store.create(b"a\n1\n")
+    started = threading.Event()
+    release = threading.Event()
+    barrier = threading.Barrier(8)
+
+    def heavy_job(params, progress):
+        started.set()
+        assert release.wait(timeout=5)
+        return None
+
+    jobs.register_kind("heavy", heavy_job, heavy=True)
+
+    def submit():
+        barrier.wait(timeout=5)
+        try:
+            return jobs.submit(session.session_id, "heavy", {"seed": 42})
+        except HeavyJobInProgress:
+            return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(lambda _: submit(), range(8)))
+        accepted = [record for record in results if record is not None]
+        assert len(accepted) == 1
+        assert started.wait(timeout=5)
+        assert sum(result is None for result in results) == 7
+    finally:
+        release.set()
+
+    jobs.wait(accepted[0].job_id, timeout=5)
+    assert jobs.get(session.session_id, accepted[0].job_id).status == JobStatus.SUCCEEDED
