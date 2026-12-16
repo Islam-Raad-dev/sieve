@@ -133,6 +133,7 @@ until the team confirms them.
 | `min_split_class_count` | 20 | Any split part (train, calibration, selection, test) with fewer converted or fewer not-converted leads → training refused |
 | `min_split_groups` | 5 | Group split: any split part with fewer distinct groups → training refused |
 | `min_calibration_rows_warning` | 1000 | Fewer calibration rows → a warning saved with the run (training continues) |
+| `eda_demo_min_cell_count` | 5 | Minimum count for each cell in trusted synthetic-demo EDA; real or unverified uploads stay suppressed pending privacy approval |
 | `pii_value_match_fraction` | 0.3 | Text column where at least this share of values looks like a phone number → likely PII |
 | `pii_email_match_fraction` | 0.05 | Text column where at least this share of values are email addresses → likely PII |
 | `pii_email_min_count` | 3 | …and at least this many email addresses |

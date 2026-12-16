@@ -32,14 +32,20 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.errors import AppError, ValidationFailed
 from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
+from app.data.cohort_manifest import load_locked_split, update_manifest_status
 from app.data.preprocess import (
     ModelPreprocessor,
     build_preprocessor,
     describe_fitted_preprocessor,
 )
 from app.data.preprocess_schema import ExcludedFeature, PreprocessingConfig
+from app.data.split import fingerprint_dataframe
 from app.data.split_artifacts import load_split_artifact, save_split_artifact
-from app.data.split_prepared import prepare_split, prepare_split_with_provenance
+from app.data.split_prepared import (
+    prepare_saved_split,
+    prepare_split,
+    prepare_split_with_provenance,
+)
 from app.data.upload import parse_csv
 from app.ml.baselines import attach_baseline_test_metrics, evaluate_baselines
 from app.ml.calibration import (
@@ -1117,7 +1123,43 @@ def train_models_job(
         )
     )
     split_result: dict[str, Any] | None = None
-    if persist_a2_split:
+    cohort_revision = params.get("cohort_revision")
+    if cohort_revision is not None:
+        if type(cohort_revision) is not int or cohort_revision < 1:
+            raise ValidationFailed("The locked cohort revision is invalid.")
+        manifest, saved_artifact = load_locked_split(
+            session_store,
+            session_id,
+            config,
+            expected_revision=cohort_revision,
+        )
+        if seed != manifest.seed:
+            raise ValidationFailed("The training seed must match the locked cohort split.")
+        if (
+            saved_artifact.dataset != fingerprint
+            or saved_artifact.source_dataframe_sha256 != fingerprint_dataframe(df)
+        ):
+            raise ValidationFailed(
+                "The session dataset changed after the cohort was locked; lock it again."
+            )
+        split_result = saved_artifact.model_dump(mode="python", exclude={"run_id", "dataset"})
+        prepared = prepare_saved_split(
+            df,
+            target_column=config.target_column,
+            positive_label=config.positive_label,
+            confirmed_features=list(config.confirmed_features),
+            seed=seed,
+            split_result=split_result,
+        )
+        _verify_split_matches_config(
+            split_result=split_result,
+            prepared=prepared,
+            config=config,
+            seed=seed,
+            expected_thresholds=split_thresholds,
+        )
+        persist_a2_split = True
+    elif persist_a2_split:
         prepared, split_result = prepare_split_with_provenance(
             df,
             target_column=config.target_column,
@@ -1549,13 +1591,28 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
     resolved_thresholds = thresholds if thresholds is not None else get_thresholds()
 
     def _run(params: dict[str, Any], progress: ProgressFn) -> dict[str, Any]:
-        return train_models_job(
-            params,
-            progress,
-            store=store,
-            thresholds=resolved_thresholds,
-            enforce_sufficiency_gate=True,
-        )
+        revision = params.get("cohort_revision")
+        try:
+            result = train_models_job(
+                params,
+                progress,
+                store=store,
+                thresholds=resolved_thresholds,
+                enforce_sufficiency_gate=True,
+            )
+        except Exception:
+            if type(revision) is int and revision >= 1:
+                update_manifest_status(store, str(params["session_id"]), revision, "FAILED")
+            raise
+        if type(revision) is int and revision >= 1:
+            update_manifest_status(
+                store,
+                str(params["session_id"]),
+                revision,
+                "TRAINED",
+                selected_run_id=result.get("selected_run_id"),
+            )
+        return result
 
     return _run
 

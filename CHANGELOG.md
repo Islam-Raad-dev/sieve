@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
+
+- Added an explicit pre-training cohort lock with immutable split artifacts, manifest revisions,
+  atomic activation, restart recovery, and API-visible session states.
+- EDA can now run from the locked Full split before training; production training reloads and
+  verifies that same split rather than generating new memberships.
+- Kept chart and cell-aggregate release suppressed for real or unverified uploads. Added the
+  configurable synthetic-demo minimum of five; no user-provided flag can activate it.
+- Serialized direct EDA, cohort locking, Score, SHAP, and background training through the shared
+  process-wide heavy-operation lock.
+
 ## 2026-12-16: A4 release verification (T-025 through T-028)
 
 - Restored the isolated WBS dependency and completed a standalone local backend run

@@ -66,9 +66,10 @@ FastAPI, so they can be tested without a server.
 | GET / DELETE | `/sessions/{id}` | real |
 | GET | `/sessions/{id}/jobs/{job_id}` | real |
 | PUT | `/sessions/{id}/config` | real (T-011) |
+| POST | `/sessions/{id}/cohort/lock` | real; creates or restores the versioned Full split used by both EDA and training |
 | GET | `/sessions/{id}/quality` | real (T-012) |
-| GET | `/sessions/{id}/eda` | stub T-017 |
-| POST | `/sessions/{id}/train` → job (202) | real (T-019) |
+| GET | `/sessions/{id}/eda` | real; uses the locked split and suppresses real/unverified EDA pending privacy approval |
+| POST | `/sessions/{id}/train` → job (202) | real (T-019); validates and reuses the active locked split |
 | GET | `/sessions/{id}/models` | real (T-023) |
 | GET | `/sessions/{id}/explain/global` | stub T-025 (the local SHAP service exists, not wired) |
 | POST | `/sessions/{id}/explain/local` | stub T-025 (same) |
@@ -83,8 +84,22 @@ storage/sessions/                 SIEVE_STORAGE_ROOT, gitignored
     session.json                  SessionMetadata, schema_version=1
     dataset.csv                   uploaded bytes, unchanged
     jobs/<job_id>.json            JobRecord, schema_version=1
-    (later) config, splits, pipelines, models + ExperimentRecords, reports
+    cohorts/revisions/<revision>.json  immutable cohort-manifest revision
+    runs/cohort_<id>/split.json   atomically saved Full split for the active lock
+    runs/<run_id>/...             models, pipelines, split references, ExperimentRecords
 ```
+- `session.json` atomically publishes the active manifest and its monotonically increasing
+  revision after the split and immutable revision file are written. Setup changes invalidate
+  the active manifest without deleting prior revisions. Training reloads the manifest and
+  verifies its configuration, dataset fingerprint, seed, split digest, and Full membership
+  before fitting; it does not call a splitter. EDA may run after locking and before training.
+- The lock contract is `cohort-lock-v1` (schema 1); the saved splitter remains `t016-v1`.
+  Seed 42 is the default, not an enforced-only value. Full membership uses the existing
+  train/valid/test ratios 0.6/0.2/0.2, with validation divided equally into calibration
+  and selection. Existing split sufficiency thresholds remain the source of truth.
+- Uploaded and otherwise unverified datasets never release charts or cell aggregates until
+  a privacy policy is approved. The configured synthetic-demo minimum is 5 per cell; it is
+  not activated by a user-supplied "synthetic" flag.
 - Every path goes through `SessionStore.session_dir` / `resolve_in_session`, which validate the
   ID and check that the resolved path stays inside the root.
 - Writes are atomic (`tempfile` in the same folder + `os.replace`).
@@ -148,5 +163,6 @@ Flow (T-030..T-032): the agent selects tools via the registry → tool outputs �
 | D-5 | `.env` parsed by a small built-in loader | Avoids a dependency not in the agreed stack | Supports simple `KEY=VALUE` only |
 | D-6 | UTF-8 only uploads [ASSUMPTION] | Predictable parsing | Users re-save as "CSV UTF-8" |
 | D-8 | Leakage detection is recall first: rules only add flags, each flag has a risk level (high/medium WARNING, low INFO), and personal-data detection stays rule-based with a user review step (2026-12-06) | A missed leaky column invalidates a model; a false flag only costs a review. Rules are repeatable and measurable | `Finding.risk` (optional field); `docs/detection_evaluation.md` measures recall, precision and F2 on seeded, held-out and Bank Marketing columns |
+| D-9 | Lock a versioned Full split before EDA/training; atomically activate a revision only after its verified artifact is saved (2026-12-16) | EDA and every model must use identical memberships; retries must not silently regenerate splits | `POST /cohort/lock`, session manifest revision, training-time revalidation; real-data EDA stays suppressed pending privacy approval |
 | D-7 | A dataset uses at most one split column: `group_column` or `time_column`, never both (team decision, 2026-12-03) | Keeps the MVP split simple and testable | `PUT /config` rejects both with 422 `VALIDATION_ERROR`; A2 (T-016) implements a group split or a time split, never a combined one |
 | D-9 | Cloud LLM is Qwen (`qwen/qwen3.8-27b`) on Groq's free tier, called through its OpenAI-compatible API with `httpx` (team decision, 2026-12-09) | Ollama Cloud has no free usage and offered no Qwen model | Settings renamed `OLLAMA_*` → `LLM_*`; `ollama` package dropped; free-tier rate limits (per minute and per day) can reject chat requests |

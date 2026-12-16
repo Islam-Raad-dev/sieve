@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.workflow import SessionConfigResponse
+from app.schemas.workflow import CohortManifestResponse, SessionConfigResponse
 
 
 class ComponentStatus(BaseModel):
@@ -51,6 +51,10 @@ class SessionResponse(BaseModel):
     inspection: DatasetInspection
     config: SessionConfigResponse | None = Field(
         default=None, description="The saved setup (PUT /config); null until it is saved."
+    )
+    cohort_manifest: CohortManifestResponse | None = Field(
+        default=None,
+        description="The active immutable split lock; null until POST /cohort/lock succeeds.",
     )
 
 

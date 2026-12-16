@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.core.errors import SessionCorrupted
 from app.core.logging import get_logger
 from app.core.state import AppState, get_state
+from app.data.cohort_manifest import load_active_manifest
 from app.data.upload import parse_csv, validate_columns, validate_filename, validate_size
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.session import DatasetInspection, SessionDeleted, SessionResponse
@@ -47,6 +48,12 @@ def _saved_config(config: dict[str, Any] | None) -> SessionConfigResponse | None
         raise SessionCorrupted() from exc
 
 
+def _saved_cohort_manifest(state: AppState, session_id: str, value: dict[str, Any] | None):
+    if value is None:
+        return None
+    return load_active_manifest(state.store, session_id).public()
+
+
 def _session_response(state: AppState, session_id: str) -> SessionResponse:
     meta = state.store.load(session_id)
     inspection = state.registry.dispatch(
@@ -60,6 +67,7 @@ def _session_response(state: AppState, session_id: str) -> SessionResponse:
         storage_note=storage_note(state),
         inspection=inspection,
         config=_saved_config(meta.config),
+        cohort_manifest=_saved_cohort_manifest(state, session_id, meta.cohort_manifest),
     )
 
 
