@@ -2,6 +2,16 @@
 
 ## Current status
 
+2026-12-16 final A2 handoff: PR #41 now includes inactive injected-client preparation
+and exact-reference analysis UI, synthetic offline workflow/HTML export and an explicit
+A5 cloud acceptance gate. PR #40 provides provisional read-only Full snapshot handoff;
+no production lifecycle/policy is activated. Fresh evidence: native backend 1799/16,
+frontend 126; conditional combined backend 2226/21. Manual A5 gate: 3 failed/1 passed,
+a release blocker for A5 adoption, not part of passing unit counts. T-017/T-018 remain
+IN_PROGRESS. See A2_SUBMISSION_READINESS.md for exact boundaries and owner decisions.
+
+### Previous submission-audit status (2026-12-16; preserved)
+
 2026-12-16 submission audit on current main `ef07fa8`: A2 preprocessing/Full splitting,
 identity and saved-run recovery are merged (PR #25/#26/#38/#39); actual A3 training adopts
 them. T-015/T-016 acceptance is verified; T-017/T-018 retain the production blockers in
@@ -63,6 +73,22 @@ Shared report/slides/rehearsal tasks T-043–T-045 are blocked pending verified 
 Mock-mode results are sample fixtures, not analysis of uploaded data. Task status lives in `TASKS.md`.
 
 ## Last session
+- **Date / scope:** 2026-12-16; A2 independent submission completion on authorized PR #41
+  branch. Original worktrees, stashes and backups preserved; no dependency changes.
+- **Code:** optional inactive cohort preparation/client UI; exact-reference EDA rendering;
+  synthetic real-tool workflow/export and offline A5 projection acceptance gate. No A3/A4/
+  A5/A6 production implementation, shared public schemas or OpenAPI changed.
+- **Verified:** pinned backend 1799 passed, 16 skipped; frontend 126 passed; Ruff,
+  formatting, lint/build, whitespace and OpenAPI parity pass. Conditional actual #37/#40/
+  #41 backend 2226 passed, 21 skipped; frontend 137 passed, lint/build passed.
+  Existing Plotly chunk warning persists.
+- **Release gate:** explicit `tests/acceptance/eda_cloud_contract.py`: 3 failed, 1 passed;
+  missing/withheld state is ignored by A5 projection. No requests sent; no unit skips hide it.
+- **Next:** independently review PRs #40/#41; approve A3/A6 lifecycle/disclosure contracts;
+  A5 fixes gate and A4 resolves #37 review/conflicts. Then joint production acceptance.
+  T-017/T-018 remain IN_PROGRESS. Exact instructions in A2_SUBMISSION_READINESS.md.
+
+### Previous submission verification session (preserved)
 - **Scope / date:** 2026-12-16, A2 final submission audit and focused completion candidate,
   `codex/a2-submission-readiness` from main `ef07fa8`; original worktrees remain unchanged.
 - **Implemented:** A2 EDA page hides suppressed/unavailable/unknown-status chart and

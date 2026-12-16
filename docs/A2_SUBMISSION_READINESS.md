@@ -1,3 +1,147 @@
+# A2 submission readiness — current handoff, 2026-12-16
+
+## Implemented independently; activation is not approved
+
+- PR #40 contains the existing membership materializer plus shared `SplitArtifactContent`,
+  canonical Full identity binding and `verify_full_snapshot`. It provides defensive
+  `recover`, `prepared` and detached `split_result` reuse without splitting, manifest
+  writes, fake runs or active-revision authority. Its exact provisional local contract
+  is in `docs/A2_PROVISIONAL_INTERFACES.md` on that branch. Historical saved schemas and
+  public API signatures remain supported; schema property/required-list ordering can
+  move without changing field semantics. Do not introduce a competing reader in PR #37.
+- PR #41 contains native-reader regression cleanup, the released-only EDA view, optional
+  injected-client preparation controls, a synthetic offline workflow/export demo and an
+  explicit offline cloud-projection acceptance gate. No App route, API client, endpoint,
+  public schema, dependency or production policy is changed. The default page continues
+  to use the actual existing post-training GET EDA path.
+- T-015/T-016 acceptance is verified on main; T-017/T-018 remain IN_PROGRESS. Remaining
+  pre-training adoption/disclosure/browser acceptance cannot be represented as complete.
+  Both publication branches are owner-authorized exceptions to the personal-branch rule;
+  independent review, green CI and merge-commit requirements remain unchanged.
+
+## Prepared A2 UI port — provisional local v1, not an HTTP contract
+
+`EdaPage` accepts optional `cohortClient`; production App passes none. A6 may later map
+an approved backend to these methods. No endpoint names or lifecycle schemas are fixed:
+
+```text
+getStatus(sessionId) -> {session_id, status:'ready'|'preparing', revision,
+                        identity_sha256? , job_id?}
+prepare(sessionId, {seed:42}) -> existing JobResponse
+getJob(sessionId, jobId) -> existing JobResponse
+getAnalysis(sessionId, reference) -> {reference, report:EdaReport}
+reference = {session_id, revision:positive safe integer, identity_sha256}
+```
+
+Missing/stale status requires an explicit Prepare click. GET never prepares. Status and
+job identities are checked; successful jobs trigger a fresh status read. Failed,
+interrupted, invalid and bounded-wait states do not expose analysis. Session changes,
+refresh and revisions discard old results. Analysis is rendered only if its exact
+reference and session match. Suppressed/unavailable results cannot render figures or
+insights. This is simulated client integration, not production locking or authentication.
+Poll defaults (1 second, 60 observations) bound UI observation only; they do not cancel
+or declare a backend job failed. Seed 42 is a provisional demo/default proposal.
+
+## Fresh final-candidate evidence
+
+| Checkout / command | Result | Scope |
+|---|---|---|
+| PR #40 `python -m pytest -q` | 2011 passed, 16 skipped | Includes 121 new snapshot cases, existing 98 materialization cases, A2/A3/API/OpenAPI regressions |
+| PR #41 `python -m pytest -q` | 1799 passed, 16 skipped | Real upload/config/quality/train/saved-Full identity/Train-only preprocessing/EDA/Plotly and CLI exports |
+| PR #41 `npm test -- --run --cache=false` | 126 passed | Includes inactive client controls and exact-reference page rendering, no statistical mocks |
+| Conditional #37+#40+#41 backend | 2226 passed, 21 skipped | Actual lower production scoring/SHAP workflows; test-only reconciliation, not approved adoption |
+| Conditional combined frontend | 137 passed | Final UI plus actual A4 page tests; lint/build passed |
+
+Backend skips: 11 optional LangGraph unavailable, UCI dataset absent, Windows symlink
+permission and 3 uncached TabPFN tests. Combined adds 5 A4 weight-dependent skips. No
+real uncached TabPFN execution is claimed. All 17 direct Python pins match; dependencies
+unchanged. Ruff, formatting, frontend lint/build and public OpenAPI parity pass. Existing
+large Plotly build-chunk warning remains. Final conditional frontend: **137 passed**, ESLint/Prettier/build passed.
+
+### Explicit failed downstream release gate — A5 owner
+
+Run separately, offline, from backend:
+
+```text
+python -m pytest tests/acceptance/eda_cloud_contract.py -q
+```
+
+**3 failed, 1 passed** against current main's actual `build_llm_input`. With synthetic
+adversarial missing/suppressed/unavailable status, conversion/counts/narrative fields
+still reach the assembled provider request. Raw-row/cohort/job canaries are filtered.
+No provider is called and no uploaded data is transmitted. Current fail-closed EDA
+service does not emit those adversarial non-null withheld cells; this is a confirmed
+projection-boundary deficiency, not evidence that private production data was sent.
+A5 must enforce withheld state and approved projection; A5/A6 must agree available-state
+policy/provenance proof and safe limitations. Keep real disclosure disabled meanwhile.
+
+This file is intentionally an **explicit acceptance artifact**, not auto-collected by
+normal `test_*.py` discovery. It is not skipped, xfailed or included in the passing unit
+counts. After A5 adoption, A6 must make it mandatory integrated CI without optional
+Git-history/interface skips. Green A2 unit CI alone does not clear this release gate.
+
+## Reproducible synthetic demonstration
+
+From backend in this checkout (uses actual FastAPI tools, no external provider):
+
+```text
+python -m tests.demo_a2_workflow --output C:/Temp/sieve-a2-demo --strategy stratified --seed 42
+```
+
+Also supports `group` and `chronological`. Each invocation creates a fresh directory
+with its own 800-row synthetic CSV, isolated sessions, `report.json`, aggregate
+`charts.json` and standalone offline `charts.html`. Open the HTML locally; no CDN is
+needed. Upload/configure/quality/acknowledge -> real LR job -> persisted Full split ->
+exact saved Train/identities -> internal synthetic-policy EDA/Plotly -> joblib reload
+and inference are exercised. Main's public EDA stays 422 before training and suppressed
+afterward. Score/SHAP is recorded as 501 on main or 200 with the conditional A4 reader.
+This is explicitly **post-training saved-run** verification, not pre-training lifecycle.
+Only internally generated synthetic data is accepted by this CLI.
+
+Test-only versions: `demo-synthetic-binary-v1`, `demo-synthetic-full-v1`, `demo-eda-v1`;
+policy schema version 1 plus computed SHA-256; min_cell_count=5. Exact demo options are
+in the preserved section below. These are not approved real-data settings or guarantees
+against differencing. Neither final-output estimates nor these limits bound peak memory.
+
+## Remaining owner decisions and adoption
+
+1. Islam/Kefah: approve/amend Full-only preparation, seed 42, existing BRD thresholds,
+   semantic/policy tags and immutable manifest/atomic activation/revision contract. Tags
+   proposed below remain unapproved. Authenticate active config/reference and hold/recheck
+   the lifecycle lock; A2 consistency checks cannot establish that a caller's token is active.
+2. Islam: consume `snapshot.prepared(config,current_reference=...)` and detached
+   `snapshot.split_result(...)`; save with the existing saver under A3's real run ID.
+   Never re-split or fall back on missing/stale/mismatched sources; recheck before publish.
+3. Kefah: authoritative storage/locking, status/prepare endpoints, config invalidation,
+   approved server-only disclosure/roles and same-reference EDA response. Map the local
+   UI port only after approval; do not enable it by a test/demo environment switch.
+4. Nataly: fix and pass the explicit cloud gate; no raw rows/PII/config/positions/job
+   details or withheld aggregates/narrative. Constrain repeated-query disclosure jointly.
+5. Kareem/Islam: reconcile PR #37 with shared validated loader, isolate the cache-dependent
+   TabPFN test and address dense duplicate-score determinism review. Conditional tests
+   do not supersede Changes Requested or resolve its published merge conflicts.
+
+After approved adoption, jointly require prepare -> EDA -> training exact identity and
+all-five-partition equality with splitter forbidden during restoration; missing/corrupt/
+stale/restart/concurrent mutation fail-closed cases; EDA-only invalidation; real browser
+available/suppressed/unavailable states; approved cloud gate; saved A4/calibrator/SHAP
+recovery and full suites/OpenAPI parity. Only then complete T-017/T-018.
+
+## Documentation reconciliation for PR #40 / #41
+
+Only TASKS.md, CHANGELOG.md and docs/PROJECT_CONTEXT.md overlap. Preserve both A2
+handoffs and every team entry when the first reviewed PR merges. A local reconciliation
+proposal and hashes are retained in the verification workspace; no merge was performed.
+Use T-015/T-016 completed rows and T-017/T-018 in-progress rows from this handoff; append
+PR #40's snapshot evidence once to T-017. Retain all unique changelog entries and archive
+the prior Last session block instead of deleting it. Fetch/reconcile again against the
+actual merged head, since proposals do not authorize discarding subsequent team edits.
+
+## Preserved earlier audit / historical verification snapshot
+
+The following dated evidence remains for history. Older counts and ownership plans are
+superseded by the current handoff above; prototype lifecycle tests remain unadopted.
+
 # A2 submission verification — 2026-12-16
 
 This is a verified handoff, not approval of the preserved integration prototype.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-16: A2 inactive cohort UI and synthetic acceptance demonstration
+- Prepare bounded explicit-action/status UI and exact-reference EDA rendering behind an
+  optional injected client; production routing/API and fail-closed disclosure unchanged.
+- Add synthetic real-tool workflow/export CLI with standalone aggregate Plotly HTML.
+- Fresh backend 1799 passed/16 skipped; frontend 126 passed. Conditional combined backend
+  2226 passed/21 skipped. Explicit offline A5 release gate fails 3 cases, passes 1; A5
+  adoption is required before production disclosure. No provider requests are sent.
+- T-017/T-018 remain IN_PROGRESS; independent review/approved lifecycle still required.
+
 ## 2026-12-16: A2 submission verification and EDA page release states
 - Hide unreleased EDA figures/insights and show explicit empty states; preserve actual
   HTTP 422 and fail-closed production disclosure behavior.

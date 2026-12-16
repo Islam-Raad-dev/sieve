@@ -1,9 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client.js';
+import { MemoryRouter } from 'react-router';
+import { SessionProvider } from '../../app/SessionContext.jsx';
 import { ApiError } from '../../api/errors.js';
-import { Eda, formatHistoricalConversionRate } from './EdaPage.jsx';
+import EdaPage, { Eda, formatHistoricalConversionRate } from './EdaPage.jsx';
 
 describe('Eda historical conversion rate', () => {
   it('formats an available rate', () => {
@@ -22,7 +24,7 @@ describe('Eda historical conversion rate', () => {
   });
 });
 
-vi.mock('../../api/client.js', () => ({ api: { getEda: vi.fn() } }));
+vi.mock('../../api/client.js', () => ({ api: { getEda: vi.fn(), getSession: vi.fn() } }));
 
 // Component tests verify the released JSON reaches the chart wrapper unchanged;
 // Python tests validate real Plotly figures. These tests do not simulate Plotly layout.
@@ -48,6 +50,7 @@ const report = {
 
 beforeEach(() => {
   api.getEda.mockReset();
+  api.getSession.mockReset().mockResolvedValue({ session_id: SESSION });
 });
 
 describe('EDA API states and release boundary', () => {
@@ -133,8 +136,93 @@ describe('EDA API states and release boundary', () => {
     const { rerender } = render(<Eda sessionId={SESSION} />);
     rerender(<Eda sessionId={'f'.repeat(32)} />);
     expect(await screen.findByText('50.0%')).toBeInTheDocument();
-    resolveOld({ ...report, conversion_rate: 0.1 });
+    await act(async () => resolveOld({ ...report, conversion_rate: 0.1 }));
     await waitFor(() => expect(screen.queryByText('10.0%')).not.toBeInTheDocument());
     expect(screen.getByText('50.0%')).toBeInTheDocument();
   });
+});
+
+const reference = { session_id: SESSION, revision: 3, identity_sha256: 'a'.repeat(64) };
+function cohortClient() {
+  return {
+    getStatus: vi.fn().mockResolvedValue({ ...reference, status: 'ready' }),
+    prepare: vi.fn(),
+    getJob: vi.fn(),
+    getAnalysis: vi.fn().mockResolvedValue({ reference, report }),
+  };
+}
+function renderPage(client) {
+  return render(
+    <MemoryRouter>
+      <SessionProvider initialSessionId={SESSION}>
+        <EdaPage cohortClient={client} />
+      </SessionProvider>
+    </MemoryRouter>,
+  );
+}
+
+it('keeps the actual production route on its existing API when no provisional client is injected', async () => {
+  api.getEda.mockResolvedValue(report);
+  renderPage(undefined);
+  expect(await screen.findByText('25.0%')).toBeInTheDocument();
+  expect(api.getEda).toHaveBeenCalledExactlyOnceWith(SESSION);
+  expect(screen.queryByRole('button', { name: 'Prepare training cohort' })).not.toBeInTheDocument();
+});
+
+it('renders matching analysis only after a service supplies a complete ready reference', async () => {
+  const client = cohortClient();
+  renderPage(client);
+  expect(await screen.findByText('25.0%')).toBeInTheDocument();
+  expect(client.getAnalysis).toHaveBeenCalledExactlyOnceWith(SESSION, reference);
+  expect(client.prepare).not.toHaveBeenCalled();
+  expect(api.getEda).not.toHaveBeenCalled();
+});
+
+it('withholds analysis entirely until preparation is explicit', async () => {
+  const client = cohortClient();
+  client.getStatus.mockRejectedValue({ code: 'COHORT_NOT_READY' });
+  renderPage(client);
+  expect(
+    await screen.findByRole('button', { name: 'Prepare training cohort' }),
+  ).toBeInTheDocument();
+  expect(client.getAnalysis).not.toHaveBeenCalled();
+  expect(client.prepare).not.toHaveBeenCalled();
+});
+
+it.each([
+  { ...reference, revision: 4 },
+  { ...reference, identity_sha256: 'b'.repeat(64) },
+  { ...reference, session_id: 'f'.repeat(32) },
+  null,
+])(
+  'rejects missing or mismatched analysis provenance before rendering aggregates',
+  async (actual) => {
+    const client = cohortClient();
+    client.getAnalysis.mockResolvedValue({ reference: actual, report });
+    renderPage(client);
+    expect(await screen.findByRole('alert')).toHaveTextContent('does not match');
+    expect(screen.queryByTestId('eda-chart')).not.toBeInTheDocument();
+    expect(screen.queryByText('25.0%')).not.toBeInTheDocument();
+  },
+);
+
+it('discards an old analysis after the ready cohort revision changes', async () => {
+  const client = cohortClient();
+  let resolveOld;
+  const next = { ...reference, revision: 4, identity_sha256: 'b'.repeat(64) };
+  client.getStatus
+    .mockResolvedValueOnce({ ...reference, status: 'ready' })
+    .mockResolvedValueOnce({ ...next, status: 'ready' });
+  client.getAnalysis
+    .mockReturnValueOnce(
+      new Promise((done) => {
+        resolveOld = done;
+      }),
+    )
+    .mockResolvedValueOnce({ reference: next, report: { ...report, conversion_rate: 0.5 } });
+  renderPage(client);
+  await userEvent.click(await screen.findByRole('button', { name: 'Refresh cohort status' }));
+  expect(await screen.findByText('50.0%')).toBeInTheDocument();
+  await act(async () => resolveOld({ reference, report: { ...report, conversion_rate: 0.1 } }));
+  expect(screen.queryByText('10.0%')).not.toBeInTheDocument();
 });
