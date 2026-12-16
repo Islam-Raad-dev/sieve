@@ -1,6 +1,4 @@
-"""Tool definitions. Implemented tools are registered first; the rest are stubs registered
-with the backlog task that will implement them.
-"""
+"""Built-in tool definitions for the UI and agent."""
 
 from __future__ import annotations
 
@@ -21,6 +19,7 @@ from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
 from app.data.upload import check_session_bytes, read_session_csv
+from app.explain.shap_explain import explain_global, explain_local
 from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Finding, Severity
@@ -38,6 +37,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.score import score_uploaded_leads
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 
 SessionIdField = Field(pattern=SESSION_ID_RE.pattern, description="Server-generated session ID.")
@@ -61,7 +61,7 @@ class JobInput(SessionInput):
 
 
 class LocalExplainInput(SessionInput):
-    row_index: int = Field(ge=0)
+    row_index: int = Field(ge=0, strict=True)
 
 
 class ScoreInput(SessionInput):
@@ -328,13 +328,23 @@ def _compare_models(ctx: ToolContext, inp: SessionInput) -> ModelComparison:
     return compare_models(ctx.store, inp.session_id)
 
 
+def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
+    with ctx.jobs.heavy_operation():
+        return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
+
+
+def _explain_global(ctx: ToolContext, inp: SessionInput) -> GlobalExplanation:
+    with ctx.jobs.heavy_operation():
+        return explain_global(ctx.store, inp.session_id)
+
+
+def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation:
+    with ctx.jobs.heavy_operation():
+        return explain_local(ctx.store, inp.session_id, inp.row_index)
+
+
 def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:
     return run_eda(ctx.store, inp.session_id)
-
-
-# --- stubs ---------------------------------------------------------------------------
-def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
-    raise NotImplementedError
 
 
 def build_registry() -> ToolRegistry:
@@ -397,6 +407,36 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "score_leads",
+            "Score and rank a new-leads file.",
+            ScoreInput,
+            ScoringResult,
+            _score_leads,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "explain_global",
+            "Which features the selected model relies on overall.",
+            SessionInput,
+            GlobalExplanation,
+            _explain_global,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "explain_local",
+            "Why the model scored one lead the way it did.",
+            LocalExplainInput,
+            LocalExplanation,
+            _explain_local,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "export_report",
             "Build the exportable report from local session artifacts.",
             SessionInput,
@@ -415,32 +455,4 @@ def build_registry() -> ToolRegistry:
             llm_allowed=True,
         )
     )
-    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
-            "explain_global",
-            "Which features the selected model relies on overall.",
-            SessionInput,
-            GlobalExplanation,
-            "T-025",
-            True,
-        ),
-        (
-            "explain_local",
-            "Why the model scored one lead the way it did.",
-            LocalExplainInput,
-            LocalExplanation,
-            "T-025",
-            True,
-        ),
-        (
-            "score_leads",
-            "Score and rank a new-leads file.",
-            ScoreInput,
-            ScoringResult,
-            "T-027",
-            False,
-        ),
-    ]
-    for name, desc, inp, out, task, llm_ok in stubs:
-        reg.register(ToolSpec(name, desc, inp, out, _not_implemented, task, llm_ok))
     return reg

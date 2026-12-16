@@ -10,12 +10,6 @@ from fastapi.testclient import TestClient
 from app.config.thresholds import get_thresholds
 from app.main import create_app
 
-STUB_CALLS = [
-    ("get", "/explain/global", {}),
-    ("post", "/explain/local", {"json": {"row_index": 0}}),
-    ("post", "/score", {"files": {"file": ("new.csv", b"a,b\n1,2\n", "text/csv")}}),
-]
-
 
 @pytest.fixture
 def client(settings):
@@ -259,10 +253,10 @@ def test_quality_report_flags_leakage_after_setup(client, fixture_bytes):
     assert report["thresholds"]["leakage_unusual_auc"] == get_thresholds().leakage_unusual_auc
 
 
-@pytest.mark.parametrize(("method", "path", "kwargs"), STUB_CALLS)
-def test_stub_endpoints_return_501(client, session_id, method, path, kwargs):
-    res = getattr(client, method)(f"/api/v1/sessions/{session_id}{path}", **kwargs)
-    assert_error(res, 501, "NOT_IMPLEMENTED")
+def test_eda_requires_saved_training_cohort(client, session_id):
+    res = client.get(f"/api/v1/sessions/{session_id}/eda")
+    assert_error(res, 422, "VALIDATION_ERROR")
+    assert "active training cohort" in res.json()["error"]["message"]
 
 
 def test_job_status_endpoint(client, session_id):
