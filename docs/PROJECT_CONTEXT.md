@@ -22,6 +22,25 @@ All prior integration work, branches, backups and both stashes remain preserved.
 T-017 remains IN_PROGRESS. Earlier publication notes below are historical snapshots.
 
 ### Identity publication snapshot (2026-12-15; preserved)
+2026-12-16 final A2 handoff: PR #41 now includes inactive injected-client preparation
+and exact-reference analysis UI, synthetic offline workflow/HTML export and an explicit
+A5 cloud acceptance gate. PR #40 provides provisional read-only Full snapshot handoff;
+no production lifecycle/policy is activated. Fresh evidence: native backend 1799/16,
+frontend 126; conditional combined backend 2226/21. Manual A5 gate: 3 failed/1 passed,
+a release blocker for A5 adoption, not part of passing unit counts. T-017/T-018 remain
+IN_PROGRESS. See A2_SUBMISSION_READINESS.md for exact boundaries and owner decisions.
+
+### Previous submission-audit status (2026-12-16; preserved)
+
+2026-12-16 submission audit on current main `ef07fa8`: A2 preprocessing/Full splitting,
+identity and saved-run recovery are merged (PR #25/#26/#38/#39); actual A3 training adopts
+them. T-015/T-016 acceptance is verified; T-017/T-018 retain the production blockers in
+[A2_SUBMISSION_READINESS.md](A2_SUBMISSION_READINESS.md). New A2-only page hardening and
+real API workflow tests are isolated on `codex/a2-submission-readiness`, not the preserved
+multi-owner prototype. PR #40 is green, conflict-free and Ready for Review; Islam requested.
+No PR was approved/merged. No production disclosure or pre-training lifecycle was assumed.
+
+### Previous current-status snapshot (2026-12-15; preserved)
 Local `origin/main` at `7cc472f` contains the merged core A4 implementation (PR #37). Local
 `kareem.dev` at `a216234` adds the reviewed TabPFN Explain UX and the App test-harness fix.
 The team accepted training, evaluation, scoring and ranking for Logistic Regression, Random
@@ -328,6 +347,68 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
 - **Next:** A3/A6 must separately agree/adopt the authoritative pre-training cohort
   lifecycle and validated-reader boundary. No A3 orchestration, A6 state/schema/API, A5
   cloud projection or frontend implementation is included. T-017 is not completed.
+- **Date / scope:** 2026-12-16; A2 independent submission completion on authorized PR #41
+  branch. Original worktrees, stashes and backups preserved; no dependency changes.
+- **Code:** optional inactive cohort preparation/client UI; exact-reference EDA rendering;
+  synthetic real-tool workflow/export and offline A5 projection acceptance gate. No A3/A4/
+  A5/A6 production implementation, shared public schemas or OpenAPI changed.
+- **Verified:** pinned backend 1799 passed, 16 skipped; frontend 126 passed; Ruff,
+  formatting, lint/build, whitespace and OpenAPI parity pass. Conditional actual #37/#40/
+  #41 backend 2226 passed, 21 skipped; frontend 137 passed, lint/build passed.
+  Existing Plotly chunk warning persists.
+- **Release gate:** explicit `tests/acceptance/eda_cloud_contract.py`: 3 failed, 1 passed;
+  missing/withheld state is ignored by A5 projection. No requests sent; no unit skips hide it.
+- **Next:** independently review PRs #40/#41; approve A3/A6 lifecycle/disclosure contracts;
+  A5 fixes gate and A4 resolves #37 review/conflicts. Then joint production acceptance.
+  T-017/T-018 remain IN_PROGRESS. Exact instructions in A2_SUBMISSION_READINESS.md.
+
+### Previous submission verification session (preserved)
+- **Scope / date:** 2026-12-16, A2 final submission audit and focused completion candidate,
+  `codex/a2-submission-readiness` from main `ef07fa8`; original worktrees remain unchanged.
+- **Implemented:** A2 EDA page hides suppressed/unavailable/unknown-status chart and
+  narrative data, exposes honest empty states, and removes misleading before-training copy.
+  Added 9 page cases and 3 real FastAPI-to-artifact workflow cases; corrected obsolete A2
+  module descriptions. Replaced obsolete PR #25 Git-object/metadata adapters with mandatory
+  native Full/A3 preprocessing tests (6 passed, 1 optional-model skip). Only A2 source/tests
+  and accompanying documentation changed.
+- **Verified:** Fresh final-candidate Python 3.11 pinned full backend 1795 passed, 16 skipped, no failures
+  or deselections (4 third-party warnings). All 17 direct pins match; pip check, full Ruff,
+  changed-file formatting, whitespace and generated OpenAPI parity pass. Frontend 99 passed,
+  ESLint/Prettier/build pass, existing large Plotly chunk warning. PR #40 actual-module
+  compatibility: 309 passed, 1 symlink skip; isolated temporary harness, no main adoption.
+  Dependencies unchanged;
+  existing identical-lockfile frontend tooling reused. Skips: 11 absent optional LangGraph,
+  absent UCI fixture, Windows symlink permission, 3 uncached TabPFN model tests.
+- **Real flow:** Upload/setup/quality/acknowledgement -> LR job -> persisted Full artifact
+  -> verified Train/identities -> internal synthetic-policy EDA/charts across 3 strategies;
+  repeated membership/transforms, train-only learned parameters, no refit, PII exclusion
+  and dataset-mutation rejection asserted. Public EDA remains 422 before training and
+  suppressed afterward; internal demo tests do not establish production lifecycle adoption.
+- **External blocker:** Actual A4 load_run rejects a freshly trained calibrated LR with
+  `SessionCorrupted: This saved score type is unsupported.` The legacy loader also expects
+  ColumnTransformer and replays membership; Kareem/Islam own reconciliation. Pending A4
+  PR #37 (a96c5b4) already implements intended reader/calibrator recovery fixes; integrate
+  and verify that work rather than duplicating it. Score API is
+  still a 501 stub. No A4 implementation was changed or failure hidden as a passed test.
+- **Coordination:** PR #40's backend/frontend/GitGuardian checks are green; marked Ready
+  for Review with Islam retained. Posted explicit compatibility/lifecycle handoff. User
+  confirmed no A3/A6 policy/manifest/version approval exists. Exact proposed decisions,
+  demo-only options and file ownership are in A2_SUBMISSION_READINESS.md.
+- **Conditional PR #37/#40 compatibility:** Fresh combined backend 2101 passed, 21 skipped,
+  no failures; frontend 110 passed, lint/build passed. Exact heads and test-only reader
+  conflict reconciliation are documented in A2_SUBMISSION_READINESS.md. Native A2 guards
+  and all actual A3/A4/API regressions pass with the shared loader. PR #37 still has merge
+  conflicts and Islam's Changes Requested review; no A4 branch, main or PR implementation
+  was changed. This does not enable pre-training lifecycle/disclosure or approve #37.
+- **Publication authorization:** User approved a separate Draft PR for this exact ten-file
+  candidate, including the isolated branch exception. No #40 implementation/test duplication;
+  production APIs, dependencies, A3/A4/A5/A6 implementations remain unchanged.
+  Pending lifecycle acceptance gates are mapped to preserved prototype tests in
+  A2_SUBMISSION_READINESS.md; they are not approved or adopted by this publication.
+- **Next:** Review this A2-only candidate. Islam reviews #40; Islam/Kefah approve and adopt
+  authoritative pre-training lock/revision policy and explicit disclosure. A5 reviews cloud
+  projection, Kareem adopts current artifacts/calibration. T-017/T-018 cannot be completed
+  until actual public EDA chart and browser workflow are verified with those integrations.
 
 ### Previous session (A2 identity follow-up, 2026-12-15; preserved)
 ### A2 review-fix verification (2026-12-15; preserved)
