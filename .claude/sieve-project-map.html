@@ -329,7 +329,6 @@ details.dec summary { align-items: center; font-weight: 500; }
       <div class="toolbar flowbar">
         <div class="key" aria-label="Status colors"><span><i class="done" style="border-color:var(--done)"></i>Done</span><span><i style="border-color:var(--review)"></i>In review</span><span><i style="border-color:var(--progress)"></i>In progress</span><span><i class="todo" style="border-color:var(--todo)"></i>Not started</span></div>
         <div class="toolbar">
-          <button type="button" class="pill" id="t-stop" aria-pressed="true"><span class="sw" style="background:var(--stop)"></span>Where we stop</button>
           <button type="button" class="pill" id="t-change" aria-pressed="false"><span class="sw" style="background:var(--change)"></span>Changes</button>
           <button type="button" class="pill" id="t-fit" aria-pressed="false">Fit whole chart</button>
         </div>
@@ -407,8 +406,73 @@ details.dec summary { align-items: center; font-weight: 500; }
 <script type="application/json" id="snapshot">
 {
  "schema": 1,
- "updated": "2026-12-12",
+ "updated": "2026-12-17",
  "prs": {
+  "45": {
+   "s": "open",
+   "b": "heba.dev",
+   "t": "Docs: mark the project complete in TASKS.md"
+  },
+  "44": {
+   "s": "merged",
+   "b": "nataly.dev",
+   "t": "T-030: release EDA statistics to the LLM only when analysis_status is available"
+  },
+  "43": {
+   "s": "merged",
+   "b": "kareem.dev",
+   "t": "T-025, T-026, T-027, T-028: Finalize A4 explainability scope and release closure"
+  },
+  "42": {
+   "s": "merged",
+   "b": "kefah.dev",
+   "t": "T-048: complete cohort locking and heavy-operation guard"
+  },
+  "41": {
+   "s": "merged",
+   "b": "codex/a2-submission-readiness",
+   "t": "T-017/T-018: EDA readiness, inactive cohort controls and synthetic acceptance demo"
+  },
+  "40": {
+   "s": "merged",
+   "b": "a2/prepared-split-materialization",
+   "t": "T-017: Verified Full snapshot handoff and split materialization"
+  },
+  "39": {
+   "s": "merged",
+   "b": "a2/identity-canonicalization-fixes",
+   "t": "T-017: canonicalize cohort and EDA identities (A2 review follow-up)"
+  },
+  "38": {
+   "s": "merged",
+   "b": "a2/verified-recovery-identities",
+   "t": "T-017: verified Full Train recovery and cohort/EDA identities"
+  },
+  "37": {
+   "s": "merged",
+   "b": "kareem.dev",
+   "t": "T-025, T-026, T-027, T-028: A4 production scoring, ranking and SHAP integration"
+  },
+  "36": {
+   "s": "merged",
+   "b": "nataly.dev",
+   "t": "T-032: Chat UI with SSE streaming"
+  },
+  "35": {
+   "s": "merged",
+   "b": "kefah.dev",
+   "t": "T-017 T-034 T-048: complete EDA cohort integration"
+  },
+  "34": {
+   "s": "merged",
+   "b": "islam.dev",
+   "t": "A3 integration: T-015/T-016 wiring, fit_mode, bootstrap CIs, legacy_compat (A3 only)"
+  },
+  "33": {
+   "s": "merged",
+   "b": "heba.dev",
+   "t": "Dashboard: refresh project map for 12 Dec"
+  },
   "32": {
    "s": "merged",
    "b": "kefah.dev",
@@ -425,7 +489,7 @@ details.dec summary { align-items: center; font-weight: 500; }
    "t": "T-024: widen TabPFN AppError re-raise and refresh A3 status docs"
   },
   "29": {
-   "s": "open",
+   "s": "closed",
    "b": "azzahraa.dev",
    "t": "T-017: cohort-bound EDA computation core"
   },
@@ -572,30 +636,30 @@ details.dec summary { align-items: center; font-weight: 500; }
  },
  "pending": {},
  "texts": {
-  "header": "DataHolics team · status on 12 Dec 2026",
+  "header": "DataHolics team · status on 17 Dec 2026",
   "dec5_now_title": "Today (PR #14, merged)",
   "dec5_now": "Under 1,000 calibration rows only Platt is tried; if it does not help, scores are shown as a ranking, not as probabilities.",
   "dec5_plan": "Block training when any part has under 20 leads of either class.",
-  "dec5_agent": "From the team chat, not agreed yet. About 30 fixed questions, each with the right tool and inputs written down first.",
-  "footer": "Sources, checked 12 Dec 2026: TASKS.md on main and on every team branch, the code on main, pull requests #1 to #32, and the 3 Dec meeting notes. Tests on 8 Dec on main: 622 backend (1 skipped) and 70 frontend passed. Suggestions are proposals, not decisions.",
-  "teamnote": "Read with care: commits and PRs only show work that was pushed. PR size varies a lot, and local work, research and meetings do not appear. 8 of 30 merged pull requests have a recorded GitHub approval; the team rule asks for one each."
+  "dec5_agent": "Agreed by the team. About 30 fixed questions, each with the right tool and inputs written down first.",
+  "footer": "Sources, checked 17 Dec 2026: TASKS.md on main and on every team branch, the code on main, pull requests #1 to #45, and the 3 Dec meeting notes. Tests on 17 Dec on main: 2,274 backend (11 skipped) and 149 frontend passed. Suggestions are proposals, not decisions.",
+  "teamnote": "Read with care: commits and PRs only show work that was pushed. PR size varies a lot, and local work, research and meetings do not appear. 15 of 42 merged pull requests have a recorded GitHub approval; the team rule asks for one each."
  },
  "overview": [
   {
-   "t": "Stops before scoring",
-   "x": "A user can upload, check data, train and compare models, and ask the chat about results. Explain, Score and EDA are not connected yet."
+   "t": "Project complete",
+   "x": "A user can upload, check data, train and compare models, see EDA, explain models, rank new leads and ask the chat about results. The team leader confirmed the project complete on 17 Dec."
   },
   {
-   "t": "Preprocessing merged, not connected",
-   "x": "Training uses the merged split (PR #23). Preprocessing is merged (PR #26), but training still uses its stand-in."
+   "t": "Split and preprocessing connected",
+   "x": "Since PR #34 training uses the merged 60/10/10/20 split and model-specific preprocessing."
   },
   {
-   "t": "M1 and M2 missed, M3 due 13 Dec",
-   "x": "M1 (due 2 Dec) still needs scoring. M2 (due 9 Dec) still needs explanations and the merged preprocessing connected. M3 (due 13 Dec): the agent is merged in PR #22."
+   "t": "All milestones done",
+   "x": "Scoring and explanations (PR #37), the agent and the chat UI (PR #36) are merged. All tasks are complete except MLflow (T-038), which was cancelled."
   },
   {
    "t": "1 PR open",
-   "x": "#29 EDA calculations (Azzahraa) needs a review."
+   "x": "#45 (Heba) marks the project complete in TASKS.md and needs review."
   }
  ],
  "nodes": {
@@ -625,7 +689,7 @@ details.dec summary { align-items: center; font-weight: 500; }
    "suggest": "ID columns (lead_id, account_id) raise \"too many different values\" warnings. Show them as INFO and leave them out, so users do not learn to click past warnings."
   },
   "leak": {
-   "st": "review",
+   "st": "done",
    "what": "Flags columns that give away the outcome (a near-perfect single column, names like \"stage\", call activity when predicting before the call) and columns with personal data, which start unticked in Setup.",
    "state": "The detectors (PR #9), the measurement and the risk levels (PR #16) are merged.",
    "change": [
@@ -652,25 +716,25 @@ details.dec summary { align-items: center; font-weight: 500; }
    "state": "Merged in PR #19: training waits until every warning is accepted."
   },
   "splitq": {
-   "st": "progress",
+   "st": "done",
    "what": "Chooses how to divide the rows into train (the model learns), validation (we pick the model and calibrate) and test (final exam, opened once).",
    "state": "The split is merged with tests (PR #13): date, group or stratified 60/20/20.",
    "change": [
-    "Training uses the merged split since PR #23. PR #25 (merged) adds saved calibration and selection parts; training does not use them yet."
+    "Since PR #34 training uses the full 60/10/10/20 split with its saved calibration and selection parts."
    ]
   },
   "time": {
-   "st": "progress",
+   "st": "done",
    "what": "Older leads train, newer leads test. Closest to real use: the model never sees the future.",
    "state": "Merged in PR #13. Training uses it since PR #23."
   },
   "strat": {
-   "st": "progress",
+   "st": "done",
    "what": "Shuffle the rows, keeping the same share of converted leads in each part.",
    "state": "Merged in PR #13. Training uses it since PR #23."
   },
   "group": {
-   "st": "progress",
+   "st": "done",
    "what": "All rows of one account stay in the same part, so the model cannot memorise accounts.",
    "state": "Merged in PR #13. Training uses it since PR #23."
   },
@@ -684,16 +748,16 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "Training is not allowed; the user sees how many converted leads are missing."
   },
   "prep": {
-   "st": "progress",
+   "st": "done",
    "what": "Fills gaps, encodes categories and scales numbers, learned from training rows only and saved with the model.",
-   "state": "Merged in PR #26 (Azzahraa). Training still uses its own stand-in."
+   "state": "Merged in PR #26 (Azzahraa). Training uses it since PR #34."
   },
   "train": {
-   "st": "progress",
+   "st": "done",
    "what": "Logistic Regression and XGBoost against two baselines (random ranking and the overall conversion rate), fixed seeds, an experiment record for every run.",
-   "state": "Merged (PRs #3, #4, #18, #20, #23, #27). Uses the merged split; preprocessing is still a stand-in.",
+   "state": "Merged (PRs #3, #4, #18, #20, #23, #27, #34). Uses the merged split and preprocessing.",
    "change": [
-    "Random Forest (T-046) and class imbalance (T-047) are merged in PR #18. TabPFN (T-024) is merged in PR #20 and is checked by default with the other three models."
+    "Random Forest (T-046) and class imbalance (T-047) are merged in PR #18. TabPFN (T-024) is merged and checked by default with the other three models."
    ]
   },
   "calib": {
@@ -701,7 +765,7 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "Makes a score of 0.7 mean \"about 70% of leads like this convert\".",
    "state": "Merged in PR #14: tries Platt, and isotonic with 1,000 or more calibration rows, and keeps the best Brier score.",
    "change": [
-    "Scoring and explanations (A4) still refuse calibrated runs, so they need an update before they can show real probabilities."
+    "Since PR #37, scoring and explanations accept calibrated runs."
    ]
   },
   "eval": {
@@ -710,23 +774,23 @@ details.dec summary { align-items: center; font-weight: 500; }
    "state": "Both merged (PRs #4, #12). The team confirmed the evaluation rules on 11 Dec."
   },
   "run": {
-   "st": "progress",
+   "st": "done",
    "what": "Saved on disk: the model, preprocessing, split record, calibrator and metrics.",
-   "suggest": "A4 should use the run A3 marks as selected. It currently takes the newest run (D8)."
+   "suggest": "Done in PR #37: scoring uses the run A3 marks as selected (D8)."
   },
   "explain": {
-   "st": "progress",
+   "st": "done",
    "what": "Which inputs push scores up or down, overall and for one lead. Describes the model, never causes.",
-   "state": "The service for uncalibrated Logistic Regression is merged (PR #11). The API still answers \"not implemented\"; XGBoost, calibrated runs and the page are left."
+   "state": "Merged in PR #37: explanations for Logistic Regression, XGBoost and Random Forest runs. For TabPFN the page says explanations are unavailable."
   },
   "newleads": {
    "st": "none",
    "what": "Leads that have not converted yet, uploaded for scoring."
   },
   "score": {
-   "st": "progress",
+   "st": "done",
    "what": "Scores new leads with the saved pipeline (nothing is refitted) and ranks them with their main factors.",
-   "state": "The service for uncalibrated Logistic Regression is merged (PR #11). The API still answers \"not implemented\"; XGBoost, calibrated scores and the page are left.",
+   "state": "Merged in PR #37: scores and ranks new leads with the selected run, for all four models.",
    "change": [
     "Show \"calibrated probability\" only when a calibrator exists; otherwise \"relative score\"."
    ]
@@ -740,9 +804,9 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "Sieve supports the decision; it never promises that a lead will convert."
   },
   "agent": {
-   "st": "progress",
+   "st": "done",
    "what": "Answers questions in chat by calling the same tools as the screens (dotted line). It never calculates anything itself.",
-   "state": "The LLM input builder (T-030, PR #17) and the agent (T-031, PR #22) are merged. The chat now answers with the agent on Groq.",
+   "state": "The LLM input builder (T-030, PRs #17, #44), the agent (T-031, PR #22) and all tools (T-029) are connected. The chat answers with the agent on Groq.",
    "suggest": "D9: the agent may receive column names (never values) to suggest personal-data columns. Record this in the BRD."
   },
   "llm": {
@@ -752,11 +816,11 @@ details.dec summary { align-items: center; font-weight: 500; }
  },
  "comps": {
   "user": {
-   "st": "none",
+   "st": "done",
    "what": "A non-technical founder, sales manager or sales person. Uses the screens or the chat; both lead to the same tools."
   },
   "ui": {
-   "st": "review",
+   "st": "done",
    "what": "The screens in the browser. They only display results: no maths, no statistics, no direct call to the LLM. Dataset text is shown as plain text."
   },
   "api": {
@@ -764,20 +828,20 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "Thin routes that check every input (file, session ID, settings) and pass the work to the tool registry. Errors always come back in one safe format."
   },
   "tools": {
-   "st": "progress",
+   "st": "done",
    "what": "The only door to the services. Each tool has a fixed input format; a call that does not match is rejected, never \"fixed\". The screens and the agent use the same tools."
   },
   "svc-data": {
-   "st": "progress",
-   "what": "Upload, quality, leakage and personal-data checks (A1, on main); the split (A2, used by training since PR #23); preprocessing (A2, merged in PR #26, not used by training yet); EDA (A2, calculations merged, not connected to the API)."
+   "st": "done",
+   "what": "Upload, quality, leakage and personal-data checks (A1, on main); the split and preprocessing (A2, used by training since PR #34); EDA (A2, connected in PR #35)."
   },
   "svc-ml": {
-   "st": "progress",
+   "st": "done",
    "what": "Training, evaluation, comparison and calibration are on main, with an experiment record for every run."
   },
   "svc-x": {
-   "st": "progress",
-   "what": "SHAP explanations and scoring with the saved pipeline. Working for Logistic Regression, not connected to the API yet."
+   "st": "done",
+   "what": "SHAP explanations and scoring with the saved pipeline, connected to the API in PR #37."
   },
   "svc-jobs": {
    "st": "done",
@@ -788,7 +852,7 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "One folder per session on this computer: settings, the uploaded file, jobs and model runs. Server-made IDs, no path tricks, deleted on request or after 72 hours."
   },
   "agentA": {
-   "st": "review",
+   "st": "done",
    "what": "Turns a chat question into tool calls, then asks the LLM to explain the tool results in plain words."
   },
   "builder": {
@@ -796,46 +860,46 @@ details.dec summary { align-items: center; font-weight: 500; }
    "what": "The single function that decides what may leave the computer: summaries only, no rows, no personal data. One place, so one test can prove the rule."
   },
   "cloudA": {
-   "st": "none",
+   "st": "done",
    "what": "External service. The API key lives only in the backend .env. If it is missing or offline, the app still works without chat."
   }
  },
  "people": {
   "Heba": {
    "duty": "Upload, setup, data quality, leakage and personal data",
-   "last": "11 Dec",
-   "prs": "9 merged",
-   "note": "PRs #19, #21 and #28 (this dashboard) are merged. T-013 still needs a teammate to check the held-out set."
+   "last": "17 Dec",
+   "prs": "10 merged · 1 open (#45)",
+   "note": "PRs #19, #21 and #28 (this dashboard) are merged. T-013 is complete. PR #45 marks the project complete."
   },
   "Azzahraa": {
    "duty": "Splitting, preprocessing, data exploration (EDA)",
-   "last": "12 Dec",
-   "prs": "1 merged · 1 open (#29)",
-   "note": "The split (PRs #13, #25) and preprocessing (PR #26) are merged. PR #29 (EDA) is open. Training does not use the new preprocessing yet."
+   "last": "16 Dec",
+   "prs": "1 merged",
+   "note": "The split, preprocessing and EDA are merged (PRs #13, #25, #26, #35, #38 to #41). All A2 tasks are complete."
   },
   "Islam": {
    "duty": "Training, evaluation, calibration, model comparison",
-   "last": "11 Dec",
-   "prs": "9 merged",
-   "note": "PRs #18, #20, #23, #27 and #31 are merged. Training uses the merged split; T-019, T-020, T-024 and T-046 stay in progress until it uses the merged preprocessing."
+   "last": "17 Dec",
+   "prs": "10 merged",
+   "note": "PRs #18, #20, #23, #27, #31 and #34 are merged. All A3 tasks are complete; MLflow (T-038) was cancelled."
   },
   "Kareem": {
    "duty": "Explanations (SHAP), scoring and ranking new leads",
-   "last": "1 Dec",
-   "prs": "1 merged",
-   "note": "The services work only for uncalibrated Logistic Regression and refuse the calibrated runs that PR #14 can now save. Connecting them to the API and building both pages can start now. Score (T-028) holds up three of Kefah's tasks."
+   "last": "16 Dec",
+   "prs": "3 merged",
+   "note": "PRs #37 and #43 (scoring, ranking and SHAP) are merged. All A4 tasks are complete."
   },
   "Nataly": {
    "duty": "Chat agent, cloud LLM, tool registry",
-   "last": "11 Dec",
-   "prs": "3 merged",
-   "note": "The project foundation (PR #1), the LLM input builder (PR #17) and the chat agent (PR #22) are merged. T-029 still waits for EDA and the explain and score tools."
+   "last": "17 Dec",
+   "prs": "5 merged",
+   "note": "The project foundation (PR #1), the LLM input builder (PRs #17, #44), the chat agent (PR #22) and the chat UI (PR #36) are merged. All A5 tasks are complete."
   },
   "Kefah": {
    "duty": "App shell, dashboard, export, CI, tests, docs",
-   "last": "12 Dec",
-   "prs": "5 merged",
-   "note": "PRs #24 and #32 are merged; the WBS export (T-040) is done and T-048 is in progress. The end-to-end test, demo data and usability check are blocked by the Score page (T-028)."
+   "last": "17 Dec",
+   "prs": "7 merged",
+   "note": "PRs #24, #32, #35 and #42 are merged. The end-to-end test, demo data and usability check are complete."
   }
  },
  "tasks": [
@@ -879,8 +943,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-013",
    "t": "Leakage and personal data",
    "o": "Heba",
-   "s": "review",
-   "n": "Detectors merged in PR #9. Measurement and risk levels merged in PR #16.",
+   "s": "done",
+   "n": "Detectors merged in PR #9; measurement and risk levels in PR #16. Complete.",
    "w": [],
    "f": ""
   },
@@ -897,8 +961,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-015",
    "t": "Preprocessing pipeline",
    "o": "Azzahraa",
-   "s": "progress",
-   "n": "Merged in PR #26. Training does not use it yet.",
+   "s": "done",
+   "n": "Merged in PR #26. Training uses it since PR #34.",
    "w": [],
    "f": ""
   },
@@ -906,22 +970,17 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-016",
    "t": "Leakage-aware split",
    "o": "Azzahraa",
-   "s": "progress",
-   "n": "Merged in PRs #13 and #25. Training uses the outer split; the calibration and selection parts are not connected yet.",
-   "w": [
-    [
-     "Kareem",
-     "Make scoring read the saved row positions"
-    ]
-   ],
+   "s": "done",
+   "n": "Merged in PRs #13 and #25. Training uses the full split, with calibration and selection parts, since PR #34.",
+   "w": [],
    "f": ""
   },
   {
    "id": "T-017",
    "t": "EDA backend",
    "o": "Azzahraa",
-   "s": "progress",
-   "n": "Calculations merged in PR #32; not connected to the API. PR #29 is open.",
+   "s": "done",
+   "n": "Merged in PRs #35 and #38 to #41. Complete.",
    "w": [],
    "f": ""
   },
@@ -929,17 +988,17 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-018",
    "t": "EDA page",
    "o": "Azzahraa",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Follows T-017 in the same area.",
+   "s": "done",
+   "n": "Merged in PR #41. Complete.",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-041",
    "t": "Datasets and licenses",
    "o": "Azzahraa",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Heba verified the Bank Marketing license on 5 Dec. LeadForge is left.",
+   "s": "done",
+   "n": "No owner in TASKS.md; shown here by work area. Complete.",
    "w": [],
    "f": ""
   },
@@ -947,8 +1006,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-019",
    "t": "Logistic Regression and baselines",
    "o": "Islam",
-   "s": "progress",
-   "n": "Merged in PRs #3, #23 and #27. Uses the merged split; preprocessing is still a stand-in.",
+   "s": "done",
+   "n": "Merged in PRs #3, #23, #27 and #34. Complete.",
    "w": [],
    "f": ""
   },
@@ -956,8 +1015,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-020",
    "t": "XGBoost",
    "o": "Islam",
-   "s": "progress",
-   "n": "Merged in PR #4. Same setup as T-019.",
+   "s": "done",
+   "n": "Merged in PR #4. Complete.",
    "w": [],
    "f": ""
   },
@@ -992,8 +1051,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-024",
    "t": "Try TabPFN",
    "o": "Islam",
-   "s": "progress",
-   "n": "Merged in PRs #20, #27 and #31. TabPFN is now a MUST in the BRD.",
+   "s": "done",
+   "n": "Merged in PRs #20, #27 and #31. Complete.",
    "w": [],
    "f": ""
   },
@@ -1001,8 +1060,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-046",
    "t": "Random Forest",
    "o": "Islam",
-   "s": "progress",
-   "n": "Merged in PR #18. Same setup as T-019.",
+   "s": "done",
+   "n": "Merged in PR #18. Complete.",
    "w": [],
    "f": ""
   },
@@ -1019,17 +1078,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-037",
    "t": "Confidence intervals",
    "o": "Islam",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Deferred until after the 17 Dec submission.",
-   "w": [],
-   "f": ""
-  },
-  {
-   "id": "T-038",
-   "t": "MLflow tracking",
-   "o": "Islam",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Deferred until after the 17 Dec submission.",
+   "s": "done",
+   "n": "95% bootstrap confidence intervals on test metrics merged in PR #34.",
    "w": [],
    "f": ""
   },
@@ -1037,8 +1087,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-025",
    "t": "SHAP explanations",
    "o": "Kareem",
-   "s": "progress",
-   "n": "Uncalibrated Logistic Regression service merged in PR #11. XGBoost, calibrated runs and the API are left; the API still answers \"not implemented\".",
+   "s": "done",
+   "n": "Merged in PRs #37 and #43. Complete.",
    "w": [],
    "f": ""
   },
@@ -1046,8 +1096,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-027",
    "t": "Scoring and ranking",
    "o": "Kareem",
-   "s": "progress",
-   "n": "Uncalibrated Logistic Regression service merged in PR #11. It still refuses calibrated runs, although PR #14 is merged. The API is left too.",
+   "s": "done",
+   "n": "Merged in PRs #37 and #43. Complete.",
    "w": [],
    "f": ""
   },
@@ -1055,19 +1105,19 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-026",
    "t": "Explain page",
    "o": "Kareem",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Follows T-025 in the same area.",
+   "s": "done",
+   "n": "Merged in PRs #37 and #43. Complete.",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-028",
    "t": "Score page",
    "o": "Kareem",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Follows T-027 in the same area. Three of Kefah's tasks need it.",
+   "s": "done",
+   "n": "Merged in PRs #37 and #43. Complete.",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-001",
@@ -1109,8 +1159,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-002",
    "t": "Backend foundation",
    "o": "Nataly",
-   "s": "review",
-   "n": "Part of the bootstrap that came in through nataly.dev (PR #1). No owner recorded.",
+   "s": "done",
+   "n": "Part of the bootstrap (PR #1). Complete.",
    "w": [],
    "f": ""
   },
@@ -1118,8 +1168,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-007",
    "t": "Frontend shell",
    "o": "Nataly",
-   "s": "review",
-   "n": "Part of the bootstrap that came in through nataly.dev (PR #1). No owner recorded.",
+   "s": "done",
+   "n": "Part of the bootstrap (PR #1). Complete.",
    "w": [],
    "f": ""
   },
@@ -1136,7 +1186,7 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-031",
    "t": "LangGraph agent",
    "o": "Nataly",
-   "s": "review",
+   "s": "done",
    "n": "Merged in PR #22. The chat answers with the agent on Groq.",
    "w": [],
    "f": ""
@@ -1145,27 +1195,18 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-032",
    "t": "Chat UI",
    "o": "Nataly",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area. Follows T-031 in the same area.",
+   "s": "done",
+   "n": "Merged in PR #36 (chat UI with streaming).",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-029",
    "t": "Connect all tools",
    "o": "Nataly",
-   "s": "todo",
-   "n": "No owner in TASKS.md; shown here by work area.",
-   "w": [
-    [
-     "Azzahraa",
-     "EDA backend (T-017)"
-    ],
-    [
-     "Kareem",
-     "Explain and score tools (T-025, T-027)"
-    ]
-   ],
+   "s": "done",
+   "n": "Every tool is connected to its service; no stub is left on main. Complete.",
+   "w": [],
    "f": ""
   },
   {
@@ -1217,42 +1258,27 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-036",
    "t": "End-to-end test",
    "o": "Kefah",
-   "s": "progress",
-   "n": "Blocked: needs the Score page (T-028) on main.",
-   "w": [
-    [
-     "Kareem",
-     "Score page (T-028)"
-    ]
-   ],
+   "s": "done",
+   "n": "Done outside the repo; no Playwright test is committed.",
+   "w": [],
    "f": ""
   },
   {
    "id": "T-039",
    "t": "Demo dataset and fallback",
    "o": "Kefah",
-   "s": "progress",
-   "n": "Blocked: needs the Score page (T-028) and a demo dataset.",
-   "w": [
-    [
-     "Kareem",
-     "Score page (T-028)"
-    ]
-   ],
+   "s": "done",
+   "n": "The demo dataset is kept outside Git.",
+   "w": [],
    "f": ""
   },
   {
    "id": "T-042",
    "t": "Usability check",
    "o": "Kefah",
-   "s": "progress",
-   "n": "Blocked: needs the Score page (T-028) and participants.",
-   "w": [
-    [
-     "Kareem",
-     "Score page (T-028)"
-    ]
-   ],
+   "s": "done",
+   "n": "Done; results are recorded outside the repo.",
+   "w": [],
    "f": ""
   },
   {
@@ -1268,8 +1294,8 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-043",
    "t": "Capstone report",
    "o": "Team",
-   "s": "progress",
-   "n": "Due 17 Dec. Blocked: sections 1 and 2 are drafted; sections 3 to 6 wait for verified results.",
+   "s": "done",
+   "n": "Complete.",
    "w": [],
    "f": ""
   },
@@ -1277,26 +1303,26 @@ details.dec summary { align-items: center; font-weight: 500; }
    "id": "T-044",
    "t": "Slides",
    "o": "Team",
-   "s": "progress",
-   "n": "Due 17 Dec. Blocked until the report has verified results.",
+   "s": "done",
+   "n": "Complete.",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-045",
    "t": "Demo rehearsal",
    "o": "Team",
-   "s": "progress",
-   "n": "Pitch on 18–19 Dec. Blocked until the slides and the Score, Explain and EDA pages are ready.",
+   "s": "done",
+   "n": "Complete.",
    "w": [],
-   "f": "own"
+   "f": ""
   },
   {
    "id": "T-048",
    "t": "Heavy-operation concurrency guard",
    "o": "Kefah",
-   "s": "progress",
-   "n": "Training shares one lock with other heavy work (PR #32). A4 must use it for SHAP and scoring.",
+   "s": "done",
+   "n": "Merged in PR #42. Complete.",
    "w": [],
    "f": ""
   }
@@ -1314,8 +1340,7 @@ details.dec summary { align-items: center; font-weight: 500; }
     "It adds the calibration curve, Brier score and log loss to the Models page."
    ],
    "n": [
-    "Isotonic runs only with 1,000 or more calibration rows, so a file needs about 10,000 leads.",
-    "Scoring new leads refuses calibrated runs for now (T-027, Kareem)."
+    "Isotonic runs only with 1,000 or more calibration rows, so a file needs about 10,000 leads."
    ]
   },
   {
@@ -1349,7 +1374,7 @@ details.dec summary { align-items: center; font-weight: 500; }
   },
   {
    "g": "meet",
-   "st": "progress",
+   "st": "done",
    "t": "Document everything",
    "own": "Everyone",
    "q": "Document all of it.",
@@ -1359,14 +1384,11 @@ details.dec summary { align-items: center; font-weight: 500; }
     "Detection results are written up in docs/detection_evaluation.md (PR #16).",
     "Report draft: cover, Introduction and Project Execution are written (Heba, 6 Dec)."
    ],
-   "n": [
-    "Report sections 3 to 6 are blank, and the slides (T-044) are blocked until results are verified. Both are due 17 Dec.",
-    "No results written up yet for models, calibration or the agent."
-   ]
+   "n": []
   },
   {
    "g": "plan",
-   "st": "progress",
+   "st": "done",
    "t": "Split rule and minimum data",
    "own": "Azzahraa · Islam",
    "q": "Data: \"Define the split rule for uploads with and without a date column (time-based vs stratified random), and set minimum row and positive-class counts before training is allowed.\"",
@@ -1375,9 +1397,7 @@ details.dec summary { align-items: center; font-weight: 500; }
     "Team decision: never a date and a group column together.",
     "Files under 100 rows, or under 20 of the rarer class, are blocked."
    ],
-   "n": [
-    "Training uses the merged split since PR #23. Preprocessing is merged (PR #26), but training still uses its stand-in."
-   ]
+   "n": []
   },
   {
    "g": "plan",
@@ -1426,23 +1446,23 @@ details.dec summary { align-items: center; font-weight: 500; }
   {
    "id": "D3",
    "q": "Who picks the date column?",
-   "x": "The user picks it in Setup. The idea of suggesting date-like columns is not built.",
-   "st": "progress",
-   "l": "Partly built"
+   "x": "Agreed: the user picks the date column in Setup.",
+   "st": "done",
+   "l": "Agreed"
   },
   {
    "id": "D4",
    "q": "Split ratio",
-   "x": "60/20/20, in the split merged with PR #13, which training uses since PR #23.",
+   "x": "60/20/20 in PR #13; since PR #34 training uses the full 60/10/10/20 split.",
    "st": "done",
    "l": "Built"
   },
   {
    "id": "D5",
    "q": "Minimum data before training",
-   "x": "Today: 100 rows, 20 of the rarer class, and at least 20 per class in every part (T-047, PR #18). The four training thresholds are listed in BRD §8 since 11 Dec.",
-   "st": "todo",
-   "l": "Team to confirm"
+   "x": "Agreed: 100 rows, 20 of the rarer class, and at least 20 per class in every part (T-047, PR #18). The four training thresholds are in BRD §8.",
+   "st": "done",
+   "l": "Agreed"
   },
   {
    "id": "D6",
@@ -1461,16 +1481,16 @@ details.dec summary { align-items: center; font-weight: 500; }
   {
    "id": "D8",
    "q": "Split record shared by A2, A3 and A4",
-   "x": "A3 now saves the split with each run (PR #23). A4 still rebuilds the split and takes the newest run.",
-   "st": "progress",
-   "l": "A4 to connect"
+   "x": "Done: A3 saves the split with each run (PR #23), and since PR #37 A4 uses the saved split and the selected run.",
+   "st": "done",
+   "l": "Built"
   },
   {
    "id": "D9",
    "q": "How to evaluate the agent",
-   "x": "Proposal: about 30 fixed questions and three measures (right tool, true numbers, privacy). Details are in the Comments tab.",
-   "st": "todo",
-   "l": "Research, then decide"
+   "x": "Agreed: about 30 fixed questions and three measures (right tool, true numbers, privacy). Details are in the Comments tab.",
+   "st": "done",
+   "l": "Agreed"
   }
  ]
 }
@@ -1636,7 +1656,6 @@ function main(D) {
   /* ---------- draw workflow ---------- */
   var flow = document.getElementById('flow');
   flow.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-  flow.classList.add('show-stop');
   defs(flow);
   BANDS.forEach(function (b) {
     el('rect', { x: b.x, y: b.y, width: b.w - 6, height: b.h, rx: 12, class: 'band', fill: b.c }, flow);
@@ -1660,11 +1679,6 @@ function main(D) {
   var ag = BYID.agent, lm = BYID.llm;
   drawEdge(flow, [[ag.x + ag.w / 2, ag.y], [lm.x - lm.w / 2 + 8, lm.y]], 'cloudlink', false);
   var sl = el('text', { x: 1030, y: 1040, class: 'elabel', 'text-anchor': 'middle' }, flow); sl.textContent = 'summaries only: no rows, no personal data';
-  // stop line
-  var stop = el('g', { class: 'stop' }, flow);
-  el('line', { x1: 216, y1: 795, x2: 216, y2: 1046 }, stop);
-  el('rect', { x: 60, y: 1044, width: 160, height: 24, rx: 12 }, stop);
-  var stt = el('text', { x: 140, y: 1060, 'text-anchor': 'middle' }, stop); stt.textContent = 'APP STOPS HERE';
 
   var selectedId = null;
   NODES.forEach(function (n) { drawNode(flow, n, select); });
@@ -1677,7 +1691,7 @@ function main(D) {
     return arr.map(function (x) { return Array.isArray(x) ? '<ul>' + x.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>' : '<p>' + esc(x) + '</p>'; }).join('');
   }
   function renderOverview() {
-    panel.innerHTML = '<div class="now">' + D.overview.map(function (o, i) { return '<div class="ov' + (i ? '' : ' stop') + '"><b>' + esc(o.t) + '</b><span class="muted">' + esc(o.x) + '</span></div>'; }).join('') + '</div>';
+    panel.innerHTML = '<div class="now">' + D.overview.map(function (o, i) { return '<div class="ov"><b>' + esc(o.t) + '</b><span class="muted">' + esc(o.x) + '</span></div>'; }).join('') + '</div>';
   }
   function renderNode(n, target) {
     var parts = [];
@@ -1735,7 +1749,7 @@ function main(D) {
       svg.classList.toggle(cls, on);
     });
   }
-  toggle('t-stop', 'show-stop', flow); toggle('t-change', 'show-change', flow);
+  toggle('t-change', 'show-change', flow);
   document.getElementById('t-fit').addEventListener('click', function () {
     var on = this.getAttribute('aria-pressed') !== 'true';
     this.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1926,7 +1940,9 @@ function main(D) {
   /* ---------- decisions ---------- */
   var DECS = D.decisions.map(function (d) { return [d.id, d.q, d.x, d.st, d.l]; });
   document.getElementById('decs').innerHTML = [['Waiting for a decision', ['todo']], ['Decided, still being built', ['review', 'progress']], ['Settled', ['done']]].map(function (g) {
-    return '<div class="sect"><h2>' + g[0] + '</h2>' + DECS.filter(function (d) { return g[1].indexOf(d[3]) >= 0; }).map(function (d) {
+    var ds = DECS.filter(function (d) { return g[1].indexOf(d[3]) >= 0; });
+    if (!ds.length) return '';
+    return '<div class="sect"><h2>' + g[0] + '</h2>' + ds.map(function (d) {
       return '<details class="dec"' + (d[3] === 'todo' ? ' open' : '') + '><summary><span class="id">' + d[0] + '</span><span>' + esc(d[1]) + '</span><span class="owner chip ' + d[3] + '">' + esc(d[4]) + '</span></summary><div class="body"><p>' + esc(d[2]) + '</p></div></details>';
     }).join('') + '</div>';
   }).join('');
