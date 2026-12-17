@@ -345,8 +345,10 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     cohort_revision: int | None = None
     with cohort_session_lock(ctx.store, inp.session_id):
         latest = ctx.store.load(inp.session_id)
-        if latest.config is not None:
-            config = SessionConfigResponse.model_validate(latest.config)
+        if latest.config is None or latest.config != metadata.config:
+            raise ValidationFailed(
+                "Session configuration changed before training started. Start training again."
+            )
         expected_cohort_revision = latest.cohort_revision
         if latest.cohort_manifest is not None:
             active = load_active_manifest(ctx.store, inp.session_id)

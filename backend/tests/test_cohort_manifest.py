@@ -501,3 +501,42 @@ def test_explicit_matching_train_seed_succeeds_and_preserves_locked_cohort(clien
     assert trained.calibration == original.calibration
     assert trained.selection == original.selection
     assert trained.test == original.test
+
+
+def test_pretraining_cohort_locks_do_not_break_explain_or_score(client):
+    session_id = _configured_session(client)
+    new_leads = b"signal,channel\n0.5,web\n"
+
+    for seed in (7, 19):
+        locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": seed})
+        assert locked.status_code == 200, locked.text
+
+        global_res = client.get(f"/api/v1/sessions/{session_id}/explain/global")
+        assert global_res.status_code == 422, global_res.text
+        assert global_res.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert (
+            global_res.json()["error"]["message"]
+            == "No trained model was found. Train a model first."
+        )
+
+        local_res = client.post(
+            f"/api/v1/sessions/{session_id}/explain/local",
+            json={"row_index": 0},
+        )
+        assert local_res.status_code == 422, local_res.text
+        assert local_res.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert (
+            local_res.json()["error"]["message"]
+            == "No trained model was found. Train a model first."
+        )
+
+        score_res = client.post(
+            f"/api/v1/sessions/{session_id}/score",
+            files={"file": ("new_leads.csv", new_leads, "text/csv")},
+        )
+        assert score_res.status_code == 422, score_res.text
+        assert score_res.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert (
+            score_res.json()["error"]["message"]
+            == "No trained model was found. Train a model first."
+        )

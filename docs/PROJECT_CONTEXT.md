@@ -57,10 +57,16 @@ XGBoost explanations. Mock mode displays sample fixtures. Task status lives in T
   `expected_cohort_revision` at creation time, rejects explicit Train seeds that conflict
   with the locked cohort, and validates revision/seed in the deferred worker before setting
   `TRAINING` or locking a cohort so stale/conflicting jobs cannot modify the active cohort.
-- Verification: `test_cohort_manifest.py`, `test_jobs.py`, `test_api.py`,
-  `test_tool_registry.py`, and `test_openapi_contract.py` -> 77 passed;
-  `test_ml_split_wiring.py` and `test_ml_train.py` -> 49 passed (1 existing Starlette
-  httpx deprecation warning); Ruff check/format and `git diff --check` passed.
+- PR #42 review fixes (2026-12-17): excluded `cohort_*` folders from
+  `backend/app/scoring/loader.py:_legacy_run_id` so Explain/Score/Dashboard return 422
+  `VALIDATION_ERROR` before training; added regression test in `test_cohort_manifest.py`;
+  closed `_train_models` config-change TOCTOU window, removed dead `split_ref` fallback in
+  `eda.py` and unused `cohort_error` read in `train.py`, and renumbered `D-10` in
+  `docs/ARCHITECTURE.md`.
+- Verification: `test_cohort_manifest.py`, `test_a4_score_api.py`,
+  `test_a4_scoring_and_explain.py`, `test_jobs.py`, and `test_api.py` -> 332 passed,
+  1 skipped (TabPFN v2 weights absent), 1 existing Starlette httpx deprecation warning;
+  `ruff check backend`, `ruff format --check`, and `git diff --check` passed.
 - **Next:** teammate review and approval of PR #42; keep real-data chart release disabled
   until privacy approval and a trusted synthetic-demo source.
 

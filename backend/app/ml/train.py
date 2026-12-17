@@ -1108,9 +1108,6 @@ def train_models_job(
 
     progress(0.05, "Loading session config and dataset")
     config = _load_session_config(session_store, session_id)
-    cohort_error = params.get("cohort_error")
-    if isinstance(cohort_error, str) and cohort_error:
-        raise ValidationFailed(cohort_error)
     dataset_bytes = session_store.dataset_path(session_id).read_bytes()
     df = parse_csv(dataset_bytes)
     fingerprint = DatasetFingerprint(

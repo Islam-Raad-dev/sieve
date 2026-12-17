@@ -10,6 +10,9 @@
 - Queued Train jobs now bind to the expected cohort revision at submission time, reject explicit
   conflicting seeds upfront, and reject stale revisions in the deferred worker without modifying
   the active cohort.
+- Excluded `cohort_*` directories from legacy run resolution in `backend/app/scoring/loader.py`
+  so Explain, Score, and Dashboard return 422 `VALIDATION_ERROR` after locking a cohort before
+  training.
 
 ## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
 
