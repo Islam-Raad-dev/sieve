@@ -342,11 +342,20 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
 
     user_overrides = _check_training_allowed(ctx, inp.session_id, config)
     seed = inp.request.seed
-    if "seed" not in inp.request.model_fields_set:
-        with cohort_session_lock(ctx.store, inp.session_id):
-            latest = ctx.store.load(inp.session_id)
-            if latest.cohort_manifest is not None:
-                seed = load_active_manifest(ctx.store, inp.session_id).seed
+    cohort_revision: int | None = None
+    with cohort_session_lock(ctx.store, inp.session_id):
+        latest = ctx.store.load(inp.session_id)
+        if latest.config is not None:
+            config = SessionConfigResponse.model_validate(latest.config)
+        expected_cohort_revision = latest.cohort_revision
+        if latest.cohort_manifest is not None:
+            active = load_active_manifest(ctx.store, inp.session_id)
+            if "seed" not in inp.request.model_fields_set:
+                seed = active.seed
+            elif seed != active.seed:
+                raise ValidationFailed("The training seed must match the locked cohort split.")
+            cohort_revision = active.revision
+            expected_cohort_revision = active.revision
 
     register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
     record = ctx.jobs.submit(
@@ -358,6 +367,8 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
             "seed": seed,
             "user_overrides": user_overrides,
             "config_updated_at": config.updated_at.isoformat(),
+            "cohort_revision": cohort_revision,
+            "expected_cohort_revision": expected_cohort_revision,
         },
     )
     return JobResponse.model_validate(record.model_dump())

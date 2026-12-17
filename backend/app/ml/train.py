@@ -34,6 +34,7 @@ from app.core.jobs import JobFn, JobManager, ProgressFn
 from app.core.session_store import SessionStore
 from app.data.cohort_manifest import (
     cohort_session_lock,
+    load_active_manifest,
     load_locked_split,
     lock_cohort,
     update_manifest_status,
@@ -1600,18 +1601,29 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
 
     def _run(params: dict[str, Any], progress: ProgressFn) -> dict[str, Any]:
         revision = params.get("cohort_revision")
+        expected_revision = params.get("expected_cohort_revision")
+        marked_training = False
+        session_id = str(params["session_id"])
         try:
-            session_id = str(params["session_id"])
-            if revision is None:
-                with cohort_session_lock(store, session_id):
-                    config = _load_session_config(store, session_id)
-                    expected_updated_at = params.get("config_updated_at")
-                    if (
-                        isinstance(expected_updated_at, str)
-                        and expected_updated_at != config.updated_at.isoformat()
+            with cohort_session_lock(store, session_id):
+                config = _load_session_config(store, session_id)
+                expected_updated_at = params.get("config_updated_at")
+                if (
+                    isinstance(expected_updated_at, str)
+                    and expected_updated_at != config.updated_at.isoformat()
+                ):
+                    raise ValidationFailed(
+                        "Session configuration changed before training started. "
+                        "Start training again."
+                    )
+                latest = store.load(session_id)
+                if revision is None:
+                    if expected_revision is not None and (
+                        latest.cohort_manifest is not None
+                        or latest.cohort_revision != expected_revision
                     ):
                         raise ValidationFailed(
-                            "Session configuration changed before training started. "
+                            "The active cohort revision changed before training started. "
                             "Start training again."
                         )
                     manifest = lock_cohort(
@@ -1622,9 +1634,32 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
                     )
                     revision = manifest.revision
                     update_manifest_status(store, session_id, revision, "TRAINING")
-                params = {**params, "cohort_revision": revision}
-            else:
-                update_manifest_status(store, session_id, revision, "TRAINING")
+                    marked_training = True
+                    params = {**params, "cohort_revision": revision}
+                else:
+                    if type(revision) is not int or revision < 1:
+                        raise ValidationFailed("The locked cohort revision is invalid.")
+                    if latest.cohort_manifest is None:
+                        raise ValidationFailed(
+                            "The active cohort revision changed before training started. "
+                            "Start training again."
+                        )
+                    active = load_active_manifest(store, session_id)
+                    if active.revision != revision or (
+                        expected_revision is not None and active.revision != expected_revision
+                    ):
+                        raise ValidationFailed(
+                            "The active cohort revision changed before training started. "
+                            "Start training again."
+                        )
+                    if "seed" in params and int(params["seed"]) != active.seed:
+                        raise ValidationFailed(
+                            "The training seed must match the locked cohort split."
+                        )
+                    if active.status == "TRAINING":
+                        raise ValidationFailed("The cohort is locked by an active training job.")
+                    update_manifest_status(store, session_id, revision, "TRAINING")
+                    marked_training = True
 
             result = train_models_job(
                 params,
@@ -1634,10 +1669,10 @@ def make_train_job(store: SessionStore, thresholds: Thresholds | None = None) ->
                 enforce_sufficiency_gate=True,
             )
         except Exception:
-            if type(revision) is int and revision >= 1:
+            if marked_training and type(revision) is int and revision >= 1:
                 update_manifest_status(store, session_id, revision, "FAILED")
             raise
-        if type(revision) is int and revision >= 1:
+        if marked_training and type(revision) is int and revision >= 1:
             update_manifest_status(
                 store,
                 session_id,

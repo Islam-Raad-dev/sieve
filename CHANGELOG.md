@@ -7,6 +7,9 @@
 - Concurrent duplicate heavy jobs are reserved atomically, so a rejected request cannot roll
   back the active cohort state.
 - Train requests without an explicit seed reuse the active locked cohort's seed and membership.
+- Queued Train jobs now bind to the expected cohort revision at submission time, reject explicit
+  conflicting seeds upfront, and reject stale revisions in the deferred worker without modifying
+  the active cohort.
 
 ## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
 

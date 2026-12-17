@@ -320,3 +320,184 @@ def test_eda_fails_closed_when_locked_split_digest_changes(client):
     report = client.get(f"/api/v1/sessions/{session_id}/eda")
     assert report.status_code == 409
     assert report.json()["error"]["code"] == "SESSION_CORRUPTED"
+
+
+def test_queued_train_job_rejected_when_locked_cohort_relocked_before_worker_starts(
+    client, monkeypatch
+):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+    first_lock = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 7})
+    assert first_lock.status_code == 200, first_lock.text
+    assert first_lock.json()["revision"] == 1
+
+    worker_ready = threading.Event()
+    allow_worker = threading.Event()
+    original_run = state.jobs._run
+
+    def paused_run(record, params):
+        if record.kind == "train":
+            worker_ready.set()
+            assert allow_worker.wait(timeout=5)
+        return original_run(record, params)
+
+    monkeypatch.setattr(state.jobs, "_run", paused_run)
+    queued = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"], "seed": 7},
+    )
+    assert queued.status_code == 202, queued.text
+    job_id = queued.json()["job_id"]
+    try:
+        assert worker_ready.wait(timeout=5)
+        assert state.jobs.get(session_id, job_id).status == "QUEUED"
+
+        relocked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 19})
+        assert relocked.status_code == 200, relocked.text
+        rev2_manifest = relocked.json()
+        assert rev2_manifest["revision"] == 2
+        assert rev2_manifest["seed"] == 19
+
+        eda = client.get(f"/api/v1/sessions/{session_id}/eda")
+        assert eda.status_code == 200, eda.text
+        assert eda.json()["provenance"]["cohort_revision"] == 2
+
+        config = SessionConfigResponse.model_validate(state.store.load(session_id).config)
+        _, rev2_split = load_locked_split(state.store, session_id, config, expected_revision=2)
+    finally:
+        allow_worker.set()
+
+    state.jobs.wait(job_id, timeout=20)
+    finished = state.jobs.get(session_id, job_id)
+    assert finished.status == "FAILED", finished.model_dump()
+    assert finished.error is not None
+    assert finished.error.code == "VALIDATION_ERROR"
+
+    metadata = state.store.load(session_id)
+    assert metadata.cohort_revision == 2
+    active = CohortManifest.model_validate(metadata.cohort_manifest)
+    assert active.revision == 2
+    assert active.status == "LOCKED"
+    assert active.seed == 19
+    assert active.split_artifact_ref == rev2_manifest["split_artifact_ref"]
+    _, after_split = load_locked_split(state.store, session_id, config, expected_revision=2)
+    assert after_split.train == rev2_split.train
+    assert after_split.test == rev2_split.test
+
+
+def test_queued_unlocked_train_job_rejected_when_cohort_locked_before_worker_starts(
+    client, monkeypatch
+):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+
+    worker_ready = threading.Event()
+    allow_worker = threading.Event()
+    original_run = state.jobs._run
+
+    def paused_run(record, params):
+        if record.kind == "train":
+            worker_ready.set()
+            assert allow_worker.wait(timeout=5)
+        return original_run(record, params)
+
+    monkeypatch.setattr(state.jobs, "_run", paused_run)
+    queued = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"], "seed": 7},
+    )
+    assert queued.status_code == 202, queued.text
+    job_id = queued.json()["job_id"]
+    try:
+        assert worker_ready.wait(timeout=5)
+        assert state.jobs.get(session_id, job_id).status == "QUEUED"
+
+        locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 19})
+        assert locked.status_code == 200, locked.text
+        rev1_manifest = locked.json()
+        assert rev1_manifest["revision"] == 1
+        assert rev1_manifest["seed"] == 19
+
+        eda = client.get(f"/api/v1/sessions/{session_id}/eda")
+        assert eda.status_code == 200, eda.text
+        assert eda.json()["provenance"]["cohort_revision"] == 1
+
+        config = SessionConfigResponse.model_validate(state.store.load(session_id).config)
+        _, rev1_split = load_locked_split(state.store, session_id, config, expected_revision=1)
+    finally:
+        allow_worker.set()
+
+    state.jobs.wait(job_id, timeout=20)
+    finished = state.jobs.get(session_id, job_id)
+    assert finished.status == "FAILED", finished.model_dump()
+    assert finished.error is not None
+    assert finished.error.code == "VALIDATION_ERROR"
+
+    metadata = state.store.load(session_id)
+    assert metadata.cohort_revision == 1
+    active = CohortManifest.model_validate(metadata.cohort_manifest)
+    assert active.revision == 1
+    assert active.status == "LOCKED"
+    assert active.seed == 19
+    assert active.split_artifact_ref == rev1_manifest["split_artifact_ref"]
+    _, after_split = load_locked_split(state.store, session_id, config, expected_revision=1)
+    assert after_split.train == rev1_split.train
+    assert after_split.test == rev1_split.test
+
+
+def test_explicit_conflicting_train_seed_rejected_without_modifying_locked_cohort(client):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+    locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 19})
+    assert locked.status_code == 200, locked.text
+    config = SessionConfigResponse.model_validate(state.store.load(session_id).config)
+    _, original = load_locked_split(state.store, session_id, config, expected_revision=1)
+
+    conflict = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"], "seed": 7},
+    )
+    assert conflict.status_code == 422, conflict.text
+    assert conflict.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    metadata = state.store.load(session_id)
+    assert metadata.cohort_revision == 1
+    active = CohortManifest.model_validate(metadata.cohort_manifest)
+    assert active.revision == 1
+    assert active.status == "LOCKED"
+    assert active.seed == 19
+    assert active.split_artifact_ref == locked.json()["split_artifact_ref"]
+    _, after_split = load_locked_split(state.store, session_id, config, expected_revision=1)
+    assert after_split.train == original.train
+    assert after_split.test == original.test
+
+
+def test_explicit_matching_train_seed_succeeds_and_preserves_locked_cohort(client):
+    session_id = _configured_session(client)
+    state = client.app.state.sieve
+    locked = client.post(f"/api/v1/sessions/{session_id}/cohort/lock", json={"seed": 19})
+    assert locked.status_code == 200, locked.text
+    config = SessionConfigResponse.model_validate(state.store.load(session_id).config)
+    _, original = load_locked_split(state.store, session_id, config, expected_revision=1)
+
+    response = client.post(
+        f"/api/v1/sessions/{session_id}/train",
+        json={"models": ["logistic_regression"], "seed": 19},
+    )
+    assert response.status_code == 202, response.text
+    state.jobs.wait(response.json()["job_id"], timeout=20)
+    finished = state.jobs.get(session_id, response.json()["job_id"])
+    assert finished.status == "SUCCEEDED", finished.model_dump()
+
+    metadata = state.store.load(session_id)
+    assert metadata.cohort_revision == 1
+    active = CohortManifest.model_validate(metadata.cohort_manifest)
+    assert active.revision == 1
+    assert active.status == "TRAINED"
+    assert active.seed == 19
+    trained = load_split_artifact(state.store, session_id, finished.result["run_ids"][0])
+    assert trained.seed == 19
+    assert trained.train == original.train
+    assert trained.calibration == original.calibration
+    assert trained.selection == original.selection
+    assert trained.test == original.test

@@ -53,10 +53,16 @@ XGBoost explanations. Mock mode displays sample fixtures. Task status lives in T
   locked cohort and transitions its manifest, while duplicate job reservations are atomic.
   Train requests that omit seed inherit the active cohort seed; queued work rejects a changed
   config snapshot rather than silently training a different setup.
-- Verification: focused cohort, job, split-wiring, and API tests passed (89 passed, one
-  existing Starlette/httpx deprecation warning); Ruff check/format and `git diff --check` passed.
-- **Next:** send the T-048 follow-up for review; keep real-data chart release disabled until
-  privacy approval and a trusted synthetic-demo source.
+- Review follow-up (2026-12-17) binds each queued Train job to `cohort_revision` and
+  `expected_cohort_revision` at creation time, rejects explicit Train seeds that conflict
+  with the locked cohort, and validates revision/seed in the deferred worker before setting
+  `TRAINING` or locking a cohort so stale/conflicting jobs cannot modify the active cohort.
+- Verification: `test_cohort_manifest.py`, `test_jobs.py`, `test_api.py`,
+  `test_tool_registry.py`, and `test_openapi_contract.py` -> 77 passed;
+  `test_ml_split_wiring.py` and `test_ml_train.py` -> 49 passed (1 existing Starlette
+  httpx deprecation warning); Ruff check/format and `git diff --check` passed.
+- **Next:** teammate review and approval of PR #42; keep real-data chart release disabled
+  until privacy approval and a trusted synthetic-demo source.
 
 ## H7-B.5 A4 release verification (2026-12-16)
 
