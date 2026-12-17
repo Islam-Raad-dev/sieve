@@ -37,7 +37,7 @@ DATASET_FILE = "dataset.csv"
 
 
 class SessionMetadata(BaseModel):
-    """Stored in session.json. Bump SESSION_SCHEMA_VERSION when the shape changes."""
+    """Stored in session.json; additive fields must keep defaults for old sessions."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -49,6 +49,8 @@ class SessionMetadata(BaseModel):
     dataset_bytes: int = 0
     config: dict[str, Any] | None = None
     active_eda_cohort: dict[str, Any] | None = None
+    cohort_revision: int = 0
+    cohort_manifest: dict[str, Any] | None = None
 
 
 def now_utc() -> datetime:

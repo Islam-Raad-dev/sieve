@@ -159,65 +159,37 @@ def prepare_split_with_provenance(
         positive_label=positive_label,
         thresholds=thresholds,
     )
-    return _prepared_from_membership(df, result, features=features, positive_label=positive_label)
+    return prepare_saved_split(
+        df,
+        target_column=target_column,
+        positive_label=positive_label,
+        confirmed_features=features,
+        seed=seed,
+        split_result=result,
+    ), result
 
 
-def _prepared_from_membership(
-    df: pd.DataFrame, result: dict[str, Any], *, features: list[str], positive_label: str
-) -> tuple[PreparedSplit, dict[str, Any]]:
-    """Materialize saved positional order using the existing A3 representation.
-
-    The caller must supply a stable source snapshot and membership validated by the
-    splitter or supported artifact reader. Checks here cover construction compatibility,
-    not fingerprints, partition disjointness/coverage, group/time isolation, duplicate
-    leakage or sufficiency. This creates no authority, storage or lifecycle state.
-    Outer-only membership remains supported for existing preparation callers.
-
-    Return (prepared, the original unmodified result), matching the preparation path.
-    Prepared feature/index lists are detached from caller-owned input containers.
-    """
-    if not isinstance(df, pd.DataFrame) or not df.columns.is_unique:
-        raise ValidationFailed("Split materialization requires an unambiguous source dataframe.")
-    if not isinstance(result, dict):
-        raise ValidationFailed("Split materialization requires validated membership metadata.")
-    if not {"target_column", "seed", "split_strategy", *PARTITIONS}.issubset(result):
-        raise ValidationFailed("Split materialization membership metadata is incomplete.")
-    target_column, seed = result["target_column"], result["seed"]
-    if not isinstance(target_column, str) or target_column not in df.columns:
-        raise ValidationFailed("The membership target column does not match the source.")
-    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
-        raise ValidationFailed("The membership seed is invalid.")
-    if not isinstance(result["split_strategy"], str) or result["split_strategy"] not in (
-        "stratified",
-        "group",
-        "chronological",
-    ):
-        raise ValidationFailed("The membership split strategy is invalid.")
-    if (
-        not isinstance(features, list)
-        or not features
-        or any(not isinstance(name, str) or name not in df.columns for name in features)
-        or len(features) != len(set(features))
-        or target_column in features
-    ):
-        raise ValidationFailed("Materialization requires unique, compatible feature columns.")
-    features = features.copy()
-    if not isinstance(positive_label, str) or not positive_label:
-        raise ValidationFailed("Materialization requires an explicit positive label.")
-    full_level = result.get("calibration") is not None
-    if full_level != (result.get("selection") is not None):
-        raise ValidationFailed("Calibration and selection membership must be supplied together.")
-    names = (*PARTITIONS, "calibration", "selection") if full_level else PARTITIONS
-    positions = {}
-    for name in names:
-        rows = result[name]
-        if (
-            not isinstance(rows, (list, tuple))
-            or not rows
-            or any(type(row) is not int or not 0 <= row < len(df) for row in rows)
-        ):
-            raise ValidationFailed("Membership positions are incompatible with the source.")
-        positions[name] = list(rows)
+def prepare_saved_split(
+    df: pd.DataFrame,
+    *,
+    target_column: str,
+    positive_label: str,
+    confirmed_features: list[str],
+    seed: int,
+    split_result: Mapping[str, Any],
+) -> PreparedSplit:
+    """Build A3's data contract from verified saved memberships without splitting again."""
+    features = list(dict.fromkeys(confirmed_features))
+    if not features:
+        raise ValidationFailed("At least one feature must be confirmed before training.")
+    if target_column not in df.columns or target_column in features:
+        raise ValidationFailed("The saved split target does not match the session configuration.")
+    if any(feature not in df.columns for feature in features):
+        raise ValidationFailed("Confirmed features must name dataset columns excluding the target.")
+    if any(name not in split_result for name in ("train", "valid", "test", "split_strategy")):
+        raise ValidationFailed("The saved split artifact is incomplete.")
+    result = dict(split_result)
+    full_level = result.get("calibration") is not None and result.get("selection") is not None
     # Reset ONLY the target's labels so the existing encoder's valid_index means original
     # positions even when the caller uses non-default, duplicate, or string index labels.
     encoded, valid_positions, dropped = encode_binary_target(
@@ -287,4 +259,4 @@ def _prepared_from_membership(
         warnings=warnings,
         **inner,
     )
-    return prepared, result
+    return prepared

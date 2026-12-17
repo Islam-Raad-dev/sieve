@@ -14,6 +14,7 @@ from app.config.thresholds import Thresholds, get_thresholds
 from app.core.error_handlers import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.state import build_state
+from app.data.cohort_manifest import recover_interrupted_cohorts
 
 
 def create_app(settings: Settings | None = None, thresholds: Thresholds | None = None) -> FastAPI:
@@ -28,6 +29,9 @@ def create_app(settings: Settings | None = None, thresholds: Thresholds | None =
         interrupted = state.jobs.mark_interrupted()
         if interrupted:
             log.warning("Marked %d unfinished job(s) as INTERRUPTED", interrupted)
+        recovered_cohorts = recover_interrupted_cohorts(state.store)
+        if recovered_cohorts:
+            log.warning("Marked %d unfinished cohort lock(s) as FAILED", recovered_cohorts)
         expired = state.store.cleanup_expired()
         if expired:
             log.info("Deleted %d expired session(s)", expired)

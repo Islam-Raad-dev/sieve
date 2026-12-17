@@ -17,6 +17,7 @@
   "min_split_class_count": 20,
   "min_split_groups": 5,
   "min_calibration_rows_warning": 1000,
+  "eda_demo_min_cell_count": 5,
   "pii_email_match_fraction": 0.05,
   "pii_email_min_count": 3,
   "max_upload_mb": 50,
