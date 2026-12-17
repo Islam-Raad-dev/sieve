@@ -71,8 +71,8 @@ Priority: `MUST` (MVP), `SHOULD` (planned if time allows), `COULD` (optional).
 | FR-013 | Declare the primary metric before training; select on validation/CV only; touch the test set once; report precision, recall, F1, ROC-AUC, PR-AUC, and Precision@K with K asked from the user. | MUST |
 | FR-014 | Report calibration (curve, Brier score). | SHOULD |
 | FR-015 | Compare models under the same split, preprocessing, and seed, including training and inference time and limitations. | MUST |
-| FR-016 | Global and local explanations (SHAP or coefficients) with a non-causal disclaimer. | MUST |
-| FR-017 | Score new leads: verify model version and feature schema, rank, explain. Uncalibrated scores are shown as relative rankings, never as probabilities. | MUST |
+| FR-016 | Provide Global and Local SHAP explanations for Logistic Regression, Random Forest and XGBoost, with a non-causal disclaimer on every explanation. For TabPFN v2, explicitly show that SHAP explanations are unavailable in the current release. | MUST |
+| FR-017 | Score and rank new leads using Logistic Regression, Random Forest, XGBoost or TabPFN v2. Verify model version and feature schema. Provide SHAP factors where available for Logistic Regression, Random Forest and XGBoost. Show explicit factor unavailability for TabPFN v2 while retaining scoring and ranking. Label uncalibrated scores as relative rankings and reserve probability labels for calibrated scores. | MUST |
 | FR-018 | Dashboard summarizing data, quality, models, important features, ranking, warnings, limitations. | SHOULD |
 | FR-019 | Export a report including warnings, user overrides, and limitations. | SHOULD |
 | FR-020 | Chat assistant that calls allowlisted tools (at least one real tool in the MVP) and explains their outputs. | MUST |
@@ -181,3 +181,4 @@ Never combine the two datasets. Datasets are downloaded by script and never comm
 | 2026-11-25 | Decision: Streamlit replaced by React + FastAPI | Team's frontend choice. Impact: API layer, state on disk, extra frontend and integration work |
 | 2026-11-25 | Decision: uploaded data stored on local disk per session, with delete action and expiry | Needed for React + API; refines "do not persist unnecessarily" |
 | 2026-12-06 | LeadForge license and leakage notes (section 13), team-roles pointer (section 4); no requirement changed | Found while writing the capstone report (T-043) |
+| 2026-12-16 | Clarified the model-specific SHAP and Score factor scope in FR-016 and FR-017. Both remain MUST. AC-008 continues to apply to every explanation. | Team-approved A4 release scope preserves TabPFN v2 scoring and ranking with explicit explanation and factor unavailability. |

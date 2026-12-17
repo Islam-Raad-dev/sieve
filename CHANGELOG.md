@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
+
+- PR #37 merged the core Score and Explain implementation. The team accepted training,
+  evaluation, scoring and ranking for Logistic Regression, Random Forest, XGBoost and TabPFN v2.
+  The first three support Global and Local SHAP and Score factors where available. TabPFN reports
+  explicit SHAP and factor unavailability.
+- Commit `a216234` adds a neutral TabPFN Explain state with a Models link and PriorLabs attribution
+  and license, plus the App test-harness compatibility fix. Chrome verified the state and Models
+  navigation, TabPFN scoring with a reused fitted artifact, and Logistic Regression Global and
+  Local SHAP. The browser check issued zero training or model-selection writes.
+- H7-B.5 passed 2,015 backend tests with 21 skips on `7327154`. H8-B.1 passed 113 frontend tests,
+  ESLint, Prettier and the production build on the exact lockfile before `a216234` was committed.
+- Historical TabPFN SHAP and KV-cache experiments and the native feature ablation study are
+  complete for this release. The team retained the native `fit_preprocessors` scoring path.
+  KV-cache and feature ablation stay outside production scope.
+- Native Full TabPFN with a naturally selected saved calibrator and ordinary Windows job polling
+  remain open. Cross-platform and live-agent verification remain limited. Exact duplicate
+  equality covers byte-identical dense transformed rows within one scoring operation. A2 and A6
+  integration and independent review of this documentation closure are separate gates.
 ## 2026-12-16: Cohort training lifecycle review follow-up (T-048)
 
 - Training requests now return a queued Job before waiting on the shared heavy-operation lock;

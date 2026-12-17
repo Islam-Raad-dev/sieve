@@ -2,6 +2,42 @@
 
 ## Current status
 
+Local `origin/main` at `7cc472f` contains the merged core A4 implementation (PR #37). Local
+`kareem.dev` at `a216234` adds the reviewed TabPFN Explain UX and the App test-harness fix.
+The team accepted training, evaluation, scoring and ranking for Logistic Regression, Random
+Forest, XGBoost and TabPFN v2. The first three support Global and Local SHAP and Score factors
+where available. TabPFN explicitly reports SHAP and factor unavailability. A2 saved Train recovery
+and identity utilities are present through PRs #38 and #39. Later A2 and A6 integration remains
+separate. Task status lives in TASKS.md.
+
+## Last session — H8-C A4 documentation closure (2026-12-16)
+
+- Updated the two team-approved BRD requirements, the four A4 task rows and the changelog.
+  T-025 through T-028 are implementation-complete for the accepted scope and marked `NEEDS_REVIEW`
+  for independent closure review. The evidence distinguishes PR #37's merge from `a216234` and
+  from later team integration.
+- H7-B.5 recorded 2,015 backend passes and 21 skips on `7327154` with integrated main `ef07fa8`.
+  H8-B.1 recorded 113 frontend passes and zero failures with the exact lockfile, along with ESLint,
+  Prettier and a production build. These frontend checks used the exact candidate later committed
+  as `a216234`. The prior H8-B Chrome smoke passed TabPFN Explain unavailability, the neutral
+  state and Models link, TabPFN ranking with an informational factor notice, and LR Global and
+  Local SHAP. It reused the fitted H6 artifact without retraining or changing model selection.
+- The team closed the TabPFN SHAP, KV-cache and native feature ablation research for this release.
+  Production uses `fit_preprocessors`. The historical encoded-pipeline and native ablation
+  experiments remain in external evidence, summarized in `A4_Final_Research_and_Delivery_Summary.md`
+  under `C:/Users/ASUS/Desktop/Sieve/A4_Evidence`.
+- Native Full TabPFN relative scoring and fitted offline reload are verified. The native lifecycle
+  with a naturally selected saved calibrator remains unverified. Ordinary Windows job-status
+  polling previously stranded a job in `RUNNING`. H7-B.5 used delayed polling for its successful
+  workflow, and H8-B started with saved sessions. Local verification was Windows-focused.
+  Optional live-agent and LangGraph coverage remains limited. All leads retain their source
+  positions and exact final-score ties follow upload order. Duplicate equality normalization
+  applies only to byte-identical dense transformed rows within one scoring operation.
+- Later A2 PRs #40 and #41 and A6's pending cohort/job PR require their own integration checks.
+  Compare the H6 fixture fingerprints after A2 integration and retest ordinary job polling after
+  any A6 fix. Review CI on the actual integration candidate. README's delivery status and the three
+  A4 route entries in ARCHITECTURE need owner coordination. The H8-A audit also records adjacent
+  Dashboard and comparison/export limitation messaging for their owners.
 H7-B.2 merged main `ef07fa8` into `kareem.dev` at `52c4b1e`. The baseline
 already includes A3 PR #34, PR #35's saved-cohort EDA and A5 chat streaming (PR #36).
 A2's verified Train recovery and identity utilities are present through PRs #38 and #39.
