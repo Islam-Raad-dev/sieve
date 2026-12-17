@@ -14,6 +14,7 @@
 - No split regeneration, saved-reader replacement, cohort locking, schema or API changes.
 - Fresh pinned verification: 1890 backend passed, 16 optional/environment skips; 98 new
   materialization cases. Ruff, formatting, whitespace and OpenAPI parity passed.
+
 ## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
 
 - PR #37 merged the core Score and Explain implementation. The team accepted training,
