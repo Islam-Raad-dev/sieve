@@ -78,6 +78,35 @@ class SessionConfigResponse(SessionConfigRequest):
     updated_at: datetime
 
 
+class CohortLockRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = Field(default=42, ge=0, lt=2**32, strict=True)
+
+
+class CohortManifestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1]
+    algorithm_version: Literal["cohort-lock-v1"]
+    revision: int = Field(ge=1)
+    session_id: str
+    status: Literal["LOCKED", "TRAINING", "TRAINED", "FAILED"]
+    seed: int = Field(ge=0, lt=2**32)
+    dataset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_rows: int = Field(ge=1)
+    dataset_columns: int = Field(ge=1)
+    split_artifact_ref: str
+    split_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    split_algorithm_version: str
+    disclosure_policy_version: str
+    demo_min_cell_count: int = Field(ge=5)
+    charts_available: Literal[False] = False
+    disclosure_status: Literal["suppressed_until_privacy_approval"]
+    created_at: datetime
+    selected_run_id: str | None = None
+
+
 # --- quality (T-012, T-013) ----------------------------------------------------------
 class QualityReport(BaseModel):
     session_id: str

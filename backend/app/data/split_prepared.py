@@ -155,6 +155,37 @@ def prepare_split_with_provenance(
         positive_label=positive_label,
         thresholds=thresholds,
     )
+    return prepare_saved_split(
+        df,
+        target_column=target_column,
+        positive_label=positive_label,
+        confirmed_features=features,
+        seed=seed,
+        split_result=result,
+    ), result
+
+
+def prepare_saved_split(
+    df: pd.DataFrame,
+    *,
+    target_column: str,
+    positive_label: str,
+    confirmed_features: list[str],
+    seed: int,
+    split_result: Mapping[str, Any],
+) -> PreparedSplit:
+    """Build A3's data contract from verified saved memberships without splitting again."""
+    features = list(dict.fromkeys(confirmed_features))
+    if not features:
+        raise ValidationFailed("At least one feature must be confirmed before training.")
+    if target_column not in df.columns or target_column in features:
+        raise ValidationFailed("The saved split target does not match the session configuration.")
+    if any(feature not in df.columns for feature in features):
+        raise ValidationFailed("Confirmed features must name dataset columns excluding the target.")
+    if any(name not in split_result for name in ("train", "valid", "test", "split_strategy")):
+        raise ValidationFailed("The saved split artifact is incomplete.")
+    result = dict(split_result)
+    full_level = result.get("calibration") is not None and result.get("selection") is not None
     # Reset ONLY the target's labels so the existing encoder's valid_index means original
     # positions even when the caller uses non-default, duplicate, or string index labels.
     encoded, valid_positions, dropped = encode_binary_target(
@@ -211,4 +242,4 @@ def prepare_split_with_provenance(
         warnings=warnings,
         **inner,
     )
-    return prepared, result
+    return prepared

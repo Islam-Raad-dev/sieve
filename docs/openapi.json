@@ -514,6 +514,108 @@
         }
       }
     },
+    "/api/v1/sessions/{session_id}/cohort/lock": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "summary": "Persist and activate the Full cohort split before EDA or training",
+        "operationId": "post_cohort_lock_api_v1_sessions__session_id__cohort_lock_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CohortLockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CohortManifestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Session data damaged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Session expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not implemented yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/{session_id}/eda": {
       "get": {
         "tags": [
@@ -1729,6 +1831,144 @@
           "message"
         ],
         "title": "ChatRequest"
+      },
+      "CohortLockRequest": {
+        "properties": {
+          "seed": {
+            "type": "integer",
+            "exclusiveMaximum": 4294967296.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CohortLockRequest"
+      },
+      "CohortManifestResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "algorithm_version": {
+            "type": "string",
+            "const": "cohort-lock-v1",
+            "title": "Algorithm Version"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "LOCKED",
+              "TRAINING",
+              "TRAINED",
+              "FAILED"
+            ],
+            "title": "Status"
+          },
+          "seed": {
+            "type": "integer",
+            "exclusiveMaximum": 4294967296.0,
+            "minimum": 0.0,
+            "title": "Seed"
+          },
+          "dataset_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Dataset Sha256"
+          },
+          "dataset_rows": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Dataset Rows"
+          },
+          "dataset_columns": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Dataset Columns"
+          },
+          "split_artifact_ref": {
+            "type": "string",
+            "title": "Split Artifact Ref"
+          },
+          "split_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Split Sha256"
+          },
+          "split_algorithm_version": {
+            "type": "string",
+            "title": "Split Algorithm Version"
+          },
+          "disclosure_policy_version": {
+            "type": "string",
+            "title": "Disclosure Policy Version"
+          },
+          "demo_min_cell_count": {
+            "type": "integer",
+            "minimum": 5.0,
+            "title": "Demo Min Cell Count"
+          },
+          "charts_available": {
+            "type": "boolean",
+            "const": false,
+            "title": "Charts Available",
+            "default": false
+          },
+          "disclosure_status": {
+            "type": "string",
+            "const": "suppressed_until_privacy_approval",
+            "title": "Disclosure Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "selected_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Run Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "algorithm_version",
+          "revision",
+          "session_id",
+          "status",
+          "seed",
+          "dataset_sha256",
+          "dataset_rows",
+          "dataset_columns",
+          "split_artifact_ref",
+          "split_sha256",
+          "split_algorithm_version",
+          "disclosure_policy_version",
+          "demo_min_cell_count",
+          "disclosure_status",
+          "created_at"
+        ],
+        "title": "CohortManifestResponse"
       },
       "ColumnInfo": {
         "properties": {
@@ -3290,6 +3530,17 @@
               }
             ],
             "description": "The saved setup (PUT /config); null until it is saved."
+          },
+          "cohort_manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CohortManifestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The active immutable split lock; null until POST /cohort/lock succeeds."
           }
         },
         "type": "object",

@@ -495,7 +495,11 @@ def _read_selection(store: SessionStore, session_id: str) -> _EvaluationSelectio
 
 def _legacy_run_id(runs_dir: Path) -> str:
     try:
-        directories = [path.name for path in runs_dir.iterdir() if path.is_dir()]
+        directories = [
+            path.name
+            for path in runs_dir.iterdir()
+            if path.is_dir() and not path.name.startswith("cohort_")
+        ]
     except FileNotFoundError:
         directories = []
     except OSError:

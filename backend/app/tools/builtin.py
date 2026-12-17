@@ -13,6 +13,11 @@ from app.core.errors import QualityBlocked, ValidationFailed, WarningsNotAcknowl
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data import finding_codes as codes
+from app.data.cohort_manifest import (
+    cohort_session_lock,
+    load_active_manifest,
+    lock_cohort,
+)
 from app.data.eda import run_eda
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
@@ -25,6 +30,8 @@ from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Finding, Severity
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
+    CohortLockRequest,
+    CohortManifestResponse,
     EdaReport,
     ExportReport,
     GlobalExplanation,
@@ -50,6 +57,10 @@ class SessionInput(BaseModel):
 
 class ConfigInput(SessionInput):
     config: SessionConfigRequest
+
+
+class CohortLockInput(SessionInput):
+    request: CohortLockRequest
 
 
 class TrainInput(SessionInput):
@@ -191,15 +202,24 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
         session_id=inp.session_id,
         updated_at=datetime.now(UTC),
     )
-    metadata = ctx.store.load(inp.session_id)
-    ctx.store.save_metadata(
-        metadata.model_copy(
-            update={
-                "config": response.model_dump(mode="json"),
-                "active_eda_cohort": None,
-            }
+    with cohort_session_lock(ctx.store, inp.session_id):
+        metadata = ctx.store.load(inp.session_id)
+        active_manifest = (
+            load_active_manifest(ctx.store, inp.session_id)
+            if metadata.cohort_manifest is not None
+            else None
         )
-    )
+        if active_manifest is not None and active_manifest.status == "TRAINING":
+            raise ValidationFailed("Session configuration cannot change during training.")
+        ctx.store.save_metadata(
+            metadata.model_copy(
+                update={
+                    "config": response.model_dump(mode="json"),
+                    "active_eda_cohort": None,
+                    "cohort_manifest": None,
+                }
+            )
+        )
     return response
 
 
@@ -299,6 +319,17 @@ def _check_training_allowed(
     return warnings
 
 
+def _lock_training_cohort(ctx: ToolContext, inp: CohortLockInput) -> CohortManifestResponse:
+    with ctx.jobs.heavy_operation():
+        manifest = lock_cohort(
+            ctx.store,
+            inp.session_id,
+            seed=inp.request.seed,
+            thresholds=ctx.thresholds,
+        )
+    return manifest.public()
+
+
 def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     metadata = ctx.store.load(inp.session_id)
     if metadata.config is None:
@@ -310,6 +341,24 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
 
     user_overrides = _check_training_allowed(ctx, inp.session_id, config)
+    seed = inp.request.seed
+    cohort_revision: int | None = None
+    with cohort_session_lock(ctx.store, inp.session_id):
+        latest = ctx.store.load(inp.session_id)
+        if latest.config is None or latest.config != metadata.config:
+            raise ValidationFailed(
+                "Session configuration changed before training started. Start training again."
+            )
+        expected_cohort_revision = latest.cohort_revision
+        if latest.cohort_manifest is not None:
+            active = load_active_manifest(ctx.store, inp.session_id)
+            if "seed" not in inp.request.model_fields_set:
+                seed = active.seed
+            elif seed != active.seed:
+                raise ValidationFailed("The training seed must match the locked cohort split.")
+            cohort_revision = active.revision
+            expected_cohort_revision = active.revision
+
     register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
     record = ctx.jobs.submit(
         inp.session_id,
@@ -317,8 +366,11 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
         {
             "session_id": inp.session_id,
             "models": list(inp.request.models),
-            "seed": inp.request.seed,
+            "seed": seed,
             "user_overrides": user_overrides,
+            "config_updated_at": config.updated_at.isoformat(),
+            "cohort_revision": cohort_revision,
+            "expected_cohort_revision": expected_cohort_revision,
         },
     )
     return JobResponse.model_validate(record.model_dump())
@@ -344,7 +396,8 @@ def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation
 
 
 def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:
-    return run_eda(ctx.store, inp.session_id)
+    with ctx.jobs.heavy_operation():
+        return run_eda(ctx.store, inp.session_id)
 
 
 def build_registry() -> ToolRegistry:
@@ -374,6 +427,16 @@ def build_registry() -> ToolRegistry:
             ConfigInput,
             SessionConfigResponse,
             _set_session_config,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "lock_training_cohort",
+            "Create or restore the immutable Full split used by both EDA and training.",
+            CohortLockInput,
+            CohortManifestResponse,
+            _lock_training_cohort,
             llm_allowed=False,
         )
     )

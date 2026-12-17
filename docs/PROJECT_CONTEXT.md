@@ -38,6 +38,73 @@ separate. Task status lives in TASKS.md.
   any A6 fix. Review CI on the actual integration candidate. README's delivery status and the three
   A4 route entries in ARCHITECTURE need owner coordination. The H8-A audit also records adjacent
   Dashboard and comparison/export limitation messaging for their owners.
+H7-B.2 merged main `ef07fa8` into `kareem.dev` at `52c4b1e`. The baseline
+already includes A3 PR #34, PR #35's saved-cohort EDA and A5 chat streaming (PR #36).
+A2's verified Train recovery and identity utilities are present through PRs #38 and #39.
+Kefah's local changes add the pre-training manifest lifecycle: EDA and production training
+share the locked Full split, with training-time fingerprint/revision checks. The demo cell
+minimum is configured at 5; charts/cell aggregates for real or unverified uploads remain
+suppressed pending privacy approval and a trusted synthetic-demo source.
+A4 ranks leads with all four core models and supports historical LR, Random Forest and
+XGBoost explanations. Mock mode displays sample fixtures. Task status lives in TASKS.md.
+
+## Last session - Cohort lifecycle and T-048 (2026-12-16)
+
+- Added `POST /sessions/{id}/cohort/lock` and a persisted `CohortManifest` with immutable
+  revisions and atomic activation through `session.json`. `GET /sessions/{id}` exposes the
+  current manifest state (`LOCKED`, `TRAINING`, `TRAINED`, or `FAILED`); config changes
+  invalidate the active lock, and restart recovery makes interrupted locks retryable.
+- EDA reads the saved Full split before training through the existing `load_full_cohort`
+  adapter and `EDAAnalysisIdentity`; no Azzahraa EDA core/identity code was replaced.
+  Real/unverified charts and cell aggregates remain suppressed.
+- Training reloads and validates the locked config, dataset bytes/frame, seed, split digest,
+  and membership before fitting. Per-run split artifacts still carry those exact memberships
+  and the existing `split_artifact_ref` contract consumed by A4.
+- Defaults confirmed: seed 42 (not the only accepted seed); train/valid/test 0.6/0.2/0.2,
+  with Full validation split equally into calibration/selection; split minimums 20 per class
+  and 5 groups; isotonic and calibration-warning row thresholds 1000. Version tags are
+  `cohort-lock-v1`/schema 1, existing `t016-v1`, `conversion-label-v1`,
+  `split-sufficiency-v1`, and `eda-core-v1`.
+- Configured synthetic-demo cell minimum is 5 (`eda_demo_min_cell_count`); the API has no
+  user-controlled synthetic marker, so the policy is not activated for uploaded data.
+- Completed T-048: background training and direct EDA, cohort locking, Score, and SHAP share
+  the process-wide heavy-operation guard. The guard regression verifies EDA cannot overlap a
+  queued heavy job.
+- Verification: `backend\.venv\Scripts\python.exe -m pytest backend\tests\test_cohort_manifest.py
+  backend\tests\test_jobs.py backend\tests\test_api.py backend\tests\test_openapi_contract.py
+  backend\tests\test_config.py backend\tests\test_split.py backend\tests\test_split_full.py
+  backend\tests\test_split_train_recovery.py backend\tests\test_eda_saved_train.py
+  backend\tests\test_ml_split_wiring.py backend\tests\test_a4_consumer_foundation.py -q
+  --basetemp=backend\test-temp\cohort-final-verification-3 -p no:cacheprovider` -> 376 passed,
+  1 existing Starlette/httpx deprecation warning, including checks that publication failures
+  do not activate partial locks and that EDA rejects a changed saved split. Ruff check,
+  formatting, and `git diff --check` passed. OpenAPI regeneration wrote 15 paths; parity passed
+  in the test run.
+- Fixed the PR CI compatibility failures found after the first push: EDA now reports the
+  selected model run ID after training, `cohort_*` split-only folders are excluded from model
+  run listings, export preserves recorded acknowledgement overrides, and insufficient splits
+  remain failed jobs rather than synchronous 422 responses. Final broad backend verification:
+  443 passed, 1 skipped, 1 existing Starlette/httpx deprecation warning.
+- Review follow-up queues training before heavy-lock acquisition; the worker creates/reuses the
+  locked cohort and transitions its manifest, while duplicate job reservations are atomic.
+  Train requests that omit seed inherit the active cohort seed; queued work rejects a changed
+  config snapshot rather than silently training a different setup.
+- Review follow-up (2026-12-17) binds each queued Train job to `cohort_revision` and
+  `expected_cohort_revision` at creation time, rejects explicit Train seeds that conflict
+  with the locked cohort, and validates revision/seed in the deferred worker before setting
+  `TRAINING` or locking a cohort so stale/conflicting jobs cannot modify the active cohort.
+- PR #42 review fixes (2026-12-17): excluded `cohort_*` folders from
+  `backend/app/scoring/loader.py:_legacy_run_id` so Explain/Score/Dashboard return 422
+  `VALIDATION_ERROR` before training; added regression test in `test_cohort_manifest.py`;
+  closed `_train_models` config-change TOCTOU window, removed dead `split_ref` fallback in
+  `eda.py` and unused `cohort_error` read in `train.py`, and renumbered `D-10` in
+  `docs/ARCHITECTURE.md`.
+- Verification: `test_cohort_manifest.py`, `test_a4_score_api.py`,
+  `test_a4_scoring_and_explain.py`, `test_jobs.py`, and `test_api.py` -> 332 passed,
+  1 skipped (TabPFN v2 weights absent), 1 existing Starlette httpx deprecation warning;
+  `ruff check backend`, `ruff format --check`, and `git diff --check` passed.
+- **Next:** teammate review and approval of PR #42; keep real-data chart release disabled
+  until privacy approval and a trusted synthetic-demo source.
 
 ## H7-B.5 A4 release verification (2026-12-16)
 
