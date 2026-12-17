@@ -1,33 +1,29 @@
-"""Real estimator/storage checks and explicitly simulated A3/PR #25 compatibility.
+"""Real estimator/storage checks against the merged A2/A3 metadata and Full reader.
 
-A3's layout-specific extractor has NOT adopted A2 yet. Tests patch only that boundary
-in memory to exercise real LR/RF fitting and the existing run-file contract. These are
-not claims of completed production orchestration or A4 loader adoption.
+These tests require the current native Full reader rather than an optional historical
+Git object. Real TabPFN execution remains guarded by locally cached weights. Storage
+roundtrips below do not claim adoption by A4's separate legacy loader.
 """
 
 from __future__ import annotations
 
 import importlib.metadata
-import subprocess
-import sys
-import types
-from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 import pytest
 
+from app.data import split as split_module
+from app.data import split_artifacts as artifacts
+from app.data import split_prepared as prepared_module
 from app.data.preprocess import build_preprocessor, describe_fitted_preprocessor
 from app.data.preprocess_schema import PreprocessingConfig
 from app.data.split_prepared import prepare_split
 from app.data.upload import parse_csv
-from app.ml.contracts import temporary_partition_validation_split
 from app.ml.storage import save_run_artifacts
 from app.ml.train import train_logistic_regression_run, train_random_forest_run
 from app.schemas.experiment import DatasetFingerprint
-
-PR25_SHA = "d973dc76c4df765a478ef99e6d398aee4682264e"
 
 
 def _frame(n=800):
@@ -61,28 +57,22 @@ def _config(profile, **fields):
         ("random_forest", train_random_forest_run),
     ],
 )
-def test_real_lr_rf_training_and_existing_run_artifact_roundtrip_with_metadata_adapter(
-    store, monkeypatch, profile, trainer
+def test_real_lr_rf_training_and_existing_run_artifact_roundtrip_with_native_metadata(
+    store, profile, trainer
 ):
     raw = _frame(400).to_csv(index=False).encode()
     frame = parse_csv(raw)
     session = store.create(raw)
-    split = temporary_partition_validation_split(
-        prepare_split(
-            frame,
-            target_column="target",
-            positive_label="1",
-            confirmed_features=["c", "n"],
-            seed=42,
-        )
+    split = prepare_split(
+        frame,
+        target_column="target",
+        positive_label="1",
+        confirmed_features=["c", "n"],
+        seed=42,
+        full_level=True,
     )
     bundle = build_preprocessor(profile, _config(profile))
 
-    def a3_adoption_adapter(pipeline, numeric_columns, categorical_columns):
-        description = describe_fitted_preprocessor(pipeline)
-        return list(description.feature_names_out), description.feature_groups
-
-    monkeypatch.setattr("app.ml.train.extract_feature_metadata", a3_adoption_adapter)
     import hashlib
 
     trained = trainer(
@@ -180,45 +170,9 @@ def test_real_pinned_tabpfn_v2_native_categories_and_prediction(tmp_path):
     )
 
 
-@pytest.fixture
-def pr25_compatibility_modules(monkeypatch):
-    """Read exact PR #25 A2 modules from Git into memory, never copy them into this branch.
-
-    This fixture deliberately skips in shallow CI clones that do not contain that unrelated
-    commit. After PR #25 merges, replace this harness with imports from the merged baseline.
-    """
-    sources = {}
-    for suffix in ("split", "split_artifacts", "split_prepared"):
-        path = f"backend/app/data/{suffix}.py"
-        result = subprocess.run(
-            ["git", "show", f"{PR25_SHA}:{path}"],
-            cwd=Path(__file__).parents[2],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode:
-            pytest.skip(
-                f"PR #25 compatibility harness needs Git object {PR25_SHA}; baseline not modified"
-            )
-        sources[f"app.data.{suffix}"] = result.stdout
-    import app.data
-
-    for name, source in sources.items():
-        module = types.ModuleType(name)
-        module.__file__ = f"git:{PR25_SHA}/{name}"
-        monkeypatch.setitem(sys.modules, name, module)
-        monkeypatch.setattr(app.data, name.rsplit(".", 1)[1], module)
-        exec(compile(source, module.__file__, "exec"), module.__dict__)
-    return tuple(sys.modules[name] for name in sources)
-
-
 @pytest.mark.parametrize("options", [{}, {"group_column": "entity"}, {"time_column": "when"}])
-def test_pr25_compatibility_harness_preserves_saved_full_membership(
-    store, monkeypatch, pr25_compatibility_modules, options
-):
-    """Simulated Full adoption; not a production A3/A4 integration test."""
-    split_module, artifacts, prepared_module = pr25_compatibility_modules
+def test_native_full_reader_preserves_saved_membership_without_replay(store, monkeypatch, options):
+    """Mandatory merged-reader coverage, including on shallow CI checkouts."""
     raw = _frame().to_csv(index=False).encode()
     original = parse_csv(raw)
     session = store.create(raw)
@@ -239,6 +193,9 @@ def test_pr25_compatibility_harness_preserves_saved_full_membership(
     assert ref == "runs/run_t015_full_compat/split.json"
     monkeypatch.setattr(
         split_module, "split_dataset", lambda *a, **k: pytest.fail("Never replay split")
+    )
+    monkeypatch.setattr(
+        prepared_module, "split_dataset", lambda *a, **k: pytest.fail("Never replay split")
     )
     rows = artifacts.load_effective_rows(store, session.session_id, "run_t015_full_compat")
     outer = artifacts.load_validation_rows(store, session.session_id, "run_t015_full_compat")

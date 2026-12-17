@@ -2,12 +2,13 @@
 
 No session I/O, split generation, preprocessing fitting, model evaluation, feature
 selection, global caches or production wiring. A6's internal run_eda service exists;
-this core does not replace it or wire the still-unimplemented public EDA endpoint.
+the public EDA endpoint calls that service and currently releases no charts without
+an approved disclosure policy. This core owns neither the adapter nor its lifecycle.
 A3/A6 must verify source/run identity and supply authoritative original training positions;
 this core checks the analyzed frame and membership against that explicit context. It cannot
 establish source-subset identity without the original source or an authenticated artifact.
 
-Integration remains pending: stable pre-training cohort, shared provenance response fields,
+Integration remains pending: stable pre-training cohort and identity-aware lifecycle adoption,
 A5 privacy projection, A6 work/disclosure policies and production error/API handling.
 Results are not automatically safe for the cloud LLM. Neither whole-table suppression nor
 final JSON size limits bound peak process memory or repeated-query disclosure.

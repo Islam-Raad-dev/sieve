@@ -1,9 +1,9 @@
 """Plotly-compatible figures from released EDA aggregates, never raw observations.
 
-Uses existing ChartSpec unchanged; plotly is not required for computation. Production
-EdaReport adaptation remains pending: its optional provenance fields exist, but mandatory
-rate/distribution fields cannot represent withheld results. A6's internal run_eda service
-is implemented separately; the public EDA endpoint remains unwired (HTTP 501).
+Uses existing ChartSpec unchanged; plotly is not required for computation. A6's public
+EDA adapter supports nullable withheld results, but currently suppresses all chart data
+until a disclosure policy is approved. This builder consumes only released core aggregates;
+it does not authorize disclosure, configure the API or prepare a cohort.
 """
 
 from __future__ import annotations
