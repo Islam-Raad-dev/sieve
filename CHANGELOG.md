@@ -6,6 +6,22 @@
   sends only the status and a fixed "withheld" note (fail closed). Raw rows, provenance and job
   payloads were already excluded and still are.
 - Verified: A2 disclosure gate `tests/acceptance/eda_cloud_contract.py` 4 passed (3 failed before).
+
+## 2026-12-16: A2 reusable Full snapshot and identity handoff
+- Extract shared Full content and canonical binding without changing saved-run fields
+  or public contracts. Recover/materialize exact membership and return detached results
+  to A3 with explicit current-reference consistency checks; no active lifecycle authority.
+- Full backend: 2011 passed, 16 skipped, including 121 snapshot cases. Production locking,
+  operator policy, publication authority and cloud projection remain separate approvals.
+
+## 2026-12-16: A2 membership-based PreparedSplit materialization (T-017)
+- Share the existing constructor between preparation and an internal non-authoritative
+  restoration seam. Preserve exact saved outer/inner membership, class semantics and A3
+  contracts; detached input containers and clear construction-compatibility errors.
+- No split regeneration, saved-reader replacement, cohort locking, schema or API changes.
+- Fresh pinned verification: 1890 backend passed, 16 optional/environment skips; 98 new
+  materialization cases. Ruff, formatting, whitespace and OpenAPI parity passed.
+
 ## 2026-12-16: A2 inactive cohort UI and synthetic acceptance demonstration
 - Prepare bounded explicit-action/status UI and exact-reference EDA rendering behind an
   optional injected client; production routing/API and fail-closed disclosure unchanged.
@@ -23,6 +39,7 @@
 - Fresh backend: 1795 passed, 16 skipped; frontend: 99 passed. No dependency or API changes.
 - Conditional isolated PR #37/#40 reconciliation: 2101 backend passed, 21 skipped;
   110 frontend passed. This result does not publish or approve those integration changes.
+
 ## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
 
 - PR #37 merged the core Score and Explain implementation. The team accepted training,

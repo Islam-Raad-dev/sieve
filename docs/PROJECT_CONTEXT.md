@@ -10,6 +10,27 @@ frontend 126; conditional combined backend 2226/21. Manual A5 gate: 3 failed/1 p
 a release blocker for A5 adoption, not part of passing unit counts. T-017/T-018 remain
 IN_PROGRESS. See A2_SUBMISSION_READINESS.md for exact boundaries and owner decisions.
 
+### Independent A2 snapshot handoff (2026-12-16; PR #40)
+
+2026-12-16 independent A2 completion: PR #40 now also provides reusable Full content,
+shared canonical identity binding and a provisional read-only snapshot verifier with
+recover/prepared/split_result methods. It authenticates no active lifecycle and creates
+no files. Exact source/membership/identity checks and all saved/public contracts remain.
+See A2_PROVISIONAL_INTERFACES.md. PR #41 owns inactive UI ports/demo/cloud acceptance.
+T-017/T-018 remain IN_PROGRESS until owner approvals and actual production adoption.
+
+### Previous materialization handoff (2026-12-16; preserved)
+
+2026-12-16 A2 materialization follow-up: isolated branch
+`a2/prepared-split-materialization` starts from main `ef07fa8`, including merged PRs #38
+and #39. The existing preparation path now shares `_prepared_from_membership` with
+future A2 restoration callers. This helper is non-authoritative: it takes an already
+validated stable source/membership snapshot, performs construction-compatibility checks
+and produces the existing PreparedSplit without splitting or storage/lifecycle actions.
+Current post-training EDA/API behavior is unchanged; no pre-training lock is adopted.
+All prior integration work, branches, backups and both stashes remain preserved.
+T-017 remains IN_PROGRESS. Earlier publication notes below are historical snapshots.
+
 ### Previous submission-audit status (2026-12-16; preserved)
 
 2026-12-16 submission audit on current main `ef07fa8`: A2 preprocessing/Full splitting,
@@ -298,6 +319,51 @@ Mock-mode results are sample fixtures, not analysis of uploaded data. Task statu
 - **Next:** independently review PRs #40/#41; approve A3/A6 lifecycle/disclosure contracts;
   A5 fixes gate and A4 resolves #37 review/conflicts. Then joint production acceptance.
   T-017/T-018 remain IN_PROGRESS. Exact instructions in A2_SUBMISSION_READINESS.md.
+
+### Previous session (PR #40 snapshot handoff; preserved)
+- **Scope:** 2026-12-16 A2 independent completion in existing PR #40 branch.
+- **Done:** Extracted SplitArtifactContent, shared _bind_full_snapshot preserving PR #39,
+  added FullSnapshotReference/verify_full_snapshot with exact recovery, PreparedSplit
+  materialization and detached source-bound results for A3's existing saver.
+- **Authority:** Read-time consistency only. No manifest, allocation, active reference,
+  storage/API, operator policy, cloud transmission or training-orchestration adoption.
+- **Tests:** Frozen full backend 2011 passed, 16 skipped, no failures; includes 121 new
+  snapshot cases and all existing A2/A3/API/OpenAPI regressions. Earlier 1984 result
+  predates the completed split_result handoff and is historical. Ruff/format verified.
+- **Limits:** A6/A3 must authenticate current tokens, hold/recheck state locks and verify
+  dataset/config/revision before run publication. Source scans/copies do not bound RSS.
+- **Next:** Peer review this A2 interface; operator/lifecycle decisions remain with owners.
+
+### Previous session (materialization verification; preserved)
+- **Date / scope:** 2026-12-16, Azzahraa (A2), isolated membership materialization PR.
+- **Done:** Extracted `_prepared_from_membership(df, result, *, features, positive_label)`
+  returning `(PreparedSplit, original_result)`. Existing public signatures and constructor
+  fields remain; saved positional order, target alignment, inner partitions and outer-only
+  callers are preserved. Output feature/index containers are detached from caller inputs.
+- **Boundary:** No file I/O, hashing, splitter, lifecycle, policy or provenance authority.
+  The caller supplies a stable source verified by the existing splitter/reader. Full
+  source/membership/leakage/sufficiency validation remains there; local guards reject
+  incompatible construction inputs and conflicting saved positive-label semantics.
+- **Tests:** Fresh final candidate on the existing Python 3.11 environment: full backend
+  `pytest tests -q --tb=short -p no:cacheprovider` passed 1890 tests, 16 skipped, no failures
+  or deselections (98 new restoration cases, 51 API/tool cases and two OpenAPI checks
+  included). All 17 direct dependency pins match; no dependencies installed or changed.
+  Ruff across backend/scripts, changed-file formatting, whitespace, `pip check` and
+  generated OpenAPI parity passed. An independently exported main-ef07fa8 reference
+  matched all PreparedSplit fields, returned results and public signatures in 20 cases:
+  three strategies, both levels, three index layouts and supported scalar subclasses.
+  This one-off comparison is not a historical-Git dependency of the committed tests.
+  Compatibility probing caught overstrict scalar guards before publication; existing
+  string/integer subclass behavior is retained and covered by two regression cases.
+  Skips: 11 optional LangGraph, one absent UCI dataset, one Windows symlink permission
+  and three uncached TabPFN weight tests. Four third-party warnings; real uncached
+  TabPFN execution is not claimed. No full-source snapshot or validation is duplicated.
+- **Publication:** The owner explicitly authorized this isolated feature-branch exception.
+  General personal-branch rules, independent review, CI, merge commits and normal pushes
+  remain in force. Draft peer review by Islam verifies A3 compatibility before adoption.
+- **Next:** A3/A6 must separately agree/adopt the authoritative pre-training cohort
+  lifecycle and validated-reader boundary. No A3 orchestration, A6 state/schema/API, A5
+  cloud projection or frontend implementation is included. T-017 is not completed.
 
 ### Previous submission verification session (preserved)
 - **Scope / date:** 2026-12-16, A2 final submission audit and focused completion candidate,
