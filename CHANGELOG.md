@@ -6,6 +6,50 @@
   sends only the status and a fixed "withheld" note (fail closed). Raw rows, provenance and job
   payloads were already excluded and still are.
 - Verified: A2 disclosure gate `tests/acceptance/eda_cloud_contract.py` 4 passed (3 failed before).
+## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
+
+- PR #37 merged the core Score and Explain implementation. The team accepted training,
+  evaluation, scoring and ranking for Logistic Regression, Random Forest, XGBoost and TabPFN v2.
+  The first three support Global and Local SHAP and Score factors where available. TabPFN reports
+  explicit SHAP and factor unavailability.
+- Commit `a216234` adds a neutral TabPFN Explain state with a Models link and PriorLabs attribution
+  and license, plus the App test-harness compatibility fix. Chrome verified the state and Models
+  navigation, TabPFN scoring with a reused fitted artifact, and Logistic Regression Global and
+  Local SHAP. The browser check issued zero training or model-selection writes.
+- H7-B.5 passed 2,015 backend tests with 21 skips on `7327154`. H8-B.1 passed 113 frontend tests,
+  ESLint, Prettier and the production build on the exact lockfile before `a216234` was committed.
+- Historical TabPFN SHAP and KV-cache experiments and the native feature ablation study are
+  complete for this release. The team retained the native `fit_preprocessors` scoring path.
+  KV-cache and feature ablation stay outside production scope.
+- Native Full TabPFN with a naturally selected saved calibrator and ordinary Windows job polling
+  remain open. Cross-platform and live-agent verification remain limited. Exact duplicate
+  equality covers byte-identical dense transformed rows within one scoring operation. A2 and A6
+  integration and independent review of this documentation closure are separate gates.
+## 2026-12-16: Cohort training lifecycle review follow-up (T-048)
+
+- Training requests now return a queued Job before waiting on the shared heavy-operation lock;
+  cohort preparation and lifecycle transitions run in the background job.
+- Concurrent duplicate heavy jobs are reserved atomically, so a rejected request cannot roll
+  back the active cohort state.
+- Train requests without an explicit seed reuse the active locked cohort's seed and membership.
+- Queued Train jobs now bind to the expected cohort revision at submission time, reject explicit
+  conflicting seeds upfront, and reject stale revisions in the deferred worker without modifying
+  the active cohort.
+- Excluded `cohort_*` directories from legacy run resolution in `backend/app/scoring/loader.py`
+  so Explain, Score, and Dashboard return 422 `VALIDATION_ERROR` after locking a cohort before
+  training.
+
+## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
+
+- Added an explicit pre-training cohort lock with immutable split artifacts, manifest revisions,
+  atomic activation, restart recovery, and API-visible session states.
+- EDA can now run from the locked Full split before training; production training reloads and
+  verifies that same split rather than generating new memberships.
+- Kept chart and cell-aggregate release suppressed for real or unverified uploads. Added the
+  configurable synthetic-demo minimum of five; no user-provided flag can activate it.
+- Serialized direct EDA, cohort locking, Score, SHAP, and background training through the shared
+  process-wide heavy-operation lock.
+
 ## 2026-12-16: A4 release verification (T-025 through T-028)
 
 - Restored the isolated WBS dependency and completed a standalone local backend run

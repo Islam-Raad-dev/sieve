@@ -16,6 +16,8 @@ from app.core.state import AppState, get_state
 from app.data.upload import validate_filename
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.workflow import (
+    CohortLockRequest,
+    CohortManifestResponse,
     EdaReport,
     ExportReport,
     GlobalExplanation,
@@ -60,6 +62,23 @@ def get_quality(session_id: str, state: State) -> Any:
     return _call(state, "assess_quality", session_id)
 
 
+@router.post(
+    "/cohort/lock",
+    response_model=CohortManifestResponse,
+    responses=ERROR_RESPONSES,
+    summary="Persist and activate the Full cohort split before EDA or training",
+)
+def post_cohort_lock(
+    session_id: str, body: CohortLockRequest, state: State
+) -> CohortManifestResponse:
+    return _call(
+        state,
+        "lock_training_cohort",
+        session_id,
+        request=body.model_dump(),
+    )
+
+
 @router.get(
     "/eda", response_model=EdaReport, responses=ERROR_RESPONSES, summary="Exploratory data analysis"
 )
@@ -75,7 +94,7 @@ def get_eda(session_id: str, state: State) -> Any:
     summary="Start training (background job)",
 )
 def post_train(session_id: str, body: TrainRequest, state: State) -> Any:
-    return _call(state, "train_models", session_id, request=body.model_dump())
+    return _call(state, "train_models", session_id, request=body.model_dump(exclude_unset=True))
 
 
 @router.get(
