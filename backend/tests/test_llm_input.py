@@ -14,6 +14,7 @@ import pytest
 from app.agent.llm_input import (
     BLOCK_END,
     BLOCK_START,
+    EDA_WITHHELD_NOTE,
     EMAIL_PLACEHOLDER,
     MAX_DATA_TEXT_CHARS,
     MIN_GROUP_SIZE,
@@ -145,6 +146,7 @@ def test_small_group_counts_are_suppressed():
 def test_small_target_groups_are_suppressed():
     record = {
         "tool": "run_eda",
+        "analysis_status": "available",
         "conversion_rate": 0.02,
         "target_distribution": {"yes": 3, "no": 147},
         "charts": [{"id": "c", "title": "t", "plotly": {"data": []}}],
@@ -152,6 +154,60 @@ def test_small_target_groups_are_suppressed():
     result = _payload(build_llm_input("q", [record]))[0]["result"]
     assert result["target_distribution"] == {"yes": f"<{MIN_GROUP_SIZE}", "no": 147}
     assert "charts" not in result
+
+
+def _eda_record(status):
+    record = {
+        "tool": "run_eda",
+        "analysis_status": status,
+        "conversion_rate": 0.314159,
+        "target_distribution": {"no": 71, "yes": 29},
+        "insights": ["EDA_INSIGHT_CANARY"],
+        "limitations": ["EDA_LIMITATION_CANARY"],
+        "raw_rows": [{"email": "private@synthetic.invalid"}],
+        "provenance": {"identity_sha256": "PROVENANCE_CANARY"},
+        "summary": {"secret": "SUMMARY_CANARY"},
+        "cohort_job": {"result": "JOB_CANARY"},
+    }
+    if status is None:
+        record.pop("analysis_status")
+    return record
+
+
+def test_available_eda_releases_only_the_approved_summary():
+    messages = build_llm_input("q", [_eda_record("available")])
+    assert _payload(messages)[0]["result"] == {
+        "analysis_status": "available",
+        "conversion_rate": 0.3142,
+        "target_distribution": {"no": 71, "yes": 29},
+        "insights": ["EDA_INSIGHT_CANARY"],
+        "limitations": ["EDA_LIMITATION_CANARY"],
+    }
+    text = _text(messages)
+    for canary in ("synthetic.invalid", "PROVENANCE_CANARY", "SUMMARY_CANARY", "JOB_CANARY"):
+        assert canary not in text
+
+
+@pytest.mark.parametrize(
+    ("status", "shown"),
+    [
+        ("suppressed", "suppressed"),
+        ("unavailable", "unavailable"),
+        (None, "withheld"),
+        ("AVAILABLE", "withheld"),
+        ("available ", "withheld"),
+        (True, "withheld"),
+    ],
+)
+def test_withheld_missing_or_unknown_eda_status_releases_nothing(status, shown):
+    messages = build_llm_input("q", [_eda_record(status)])
+    assert _payload(messages)[0]["result"] == {
+        "analysis_status": shown,
+        "withheld": EDA_WITHHELD_NOTE,
+    }
+    text = _text(messages)
+    for canary in ("0.314", "71", "EDA_INSIGHT", "EDA_LIMITATION", "synthetic.invalid"):
+        assert canary not in text
 
 
 def test_local_explanation_keeps_contributions_but_not_the_leads_values():

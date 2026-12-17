@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17: Chat never receives withheld EDA results (T-030 follow-up)
+- Fixed: the chat LLM input now releases EDA numbers, insights and limitations only when the
+  analysis status is exactly `available`. Suppressed, unavailable, missing or unknown status
+  sends only the status and a fixed "withheld" note (fail closed). Raw rows, provenance and job
+  payloads were already excluded and still are.
+- Verified: A2 disclosure gate `tests/acceptance/eda_cloud_contract.py` 4 passed (3 failed before).
+
 ## 2026-12-16: A2 reusable Full snapshot and identity handoff
 - Extract shared Full content and canonical binding without changing saved-run fields
   or public contracts. Recover/materialize exact membership and return detached results
@@ -14,6 +21,24 @@
 - No split regeneration, saved-reader replacement, cohort locking, schema or API changes.
 - Fresh pinned verification: 1890 backend passed, 16 optional/environment skips; 98 new
   materialization cases. Ruff, formatting, whitespace and OpenAPI parity passed.
+
+## 2026-12-16: A2 inactive cohort UI and synthetic acceptance demonstration
+- Prepare bounded explicit-action/status UI and exact-reference EDA rendering behind an
+  optional injected client; production routing/API and fail-closed disclosure unchanged.
+- Add synthetic real-tool workflow/export CLI with standalone aggregate Plotly HTML.
+- Fresh backend 1799 passed/16 skipped; frontend 126 passed. Conditional combined backend
+  2226 passed/21 skipped. Explicit offline A5 release gate fails 3 cases, passes 1; A5
+  adoption is required before production disclosure. No provider requests are sent.
+- T-017/T-018 remain IN_PROGRESS; independent review/approved lifecycle still required.
+
+## 2026-12-16: A2 submission verification and EDA page release states
+- Hide unreleased EDA figures/insights and show explicit empty states; preserve actual
+  HTTP 422 and fail-closed production disclosure behavior.
+- Verify real upload-to-trained-Full-artifact, Train-only preprocessing and saved Train
+  EDA/Plotly composition across all strategies; document external lifecycle/A4 blockers.
+- Fresh backend: 1795 passed, 16 skipped; frontend: 99 passed. No dependency or API changes.
+- Conditional isolated PR #37/#40 reconciliation: 2101 backend passed, 21 skipped;
+  110 frontend passed. This result does not publish or approve those integration changes.
 
 ## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
 
