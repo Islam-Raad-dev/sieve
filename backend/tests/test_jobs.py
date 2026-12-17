@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import secrets
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app.config.thresholds import get_thresholds
 from app.core.errors import HeavyJobInProgress, InvalidJobId, JobNotFound
 from app.core.jobs import JobManager, JobRecord, JobStatus
 from app.core.session_store import atomic_write_json, now_utc
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
+from app.schemas.workflow import EdaReport
+from app.tools.builtin import build_registry
+from app.tools.registry import ToolContext
 
 
 def test_demo_job_succeeds_and_is_persisted(store, jobs):
@@ -137,12 +142,49 @@ def test_training_job_waits_for_direct_heavy_operation(store, jobs):
     assert jobs.get(session.session_id, record.job_id).status == JobStatus.FAILED
 
 
+def test_eda_tool_serializes_with_heavy_jobs(store, jobs, settings, monkeypatch):
+    session = store.create(b"a\n1\n")
+    eda_entered = threading.Event()
+    release_eda = threading.Event()
+    job_entered = threading.Event()
+
+    def blocked_eda(store, session_id):
+        eda_entered.set()
+        assert release_eda.wait(timeout=5)
+        return EdaReport(session_id=session_id, charts=[], insights=[])
+
+    def heavy_job(params, progress):
+        job_entered.set()
+        return None
+
+    monkeypatch.setattr("app.tools.builtin.run_eda", blocked_eda)
+    jobs.register_kind("heavy", heavy_job, heavy=True)
+    registry = build_registry()
+    context = ToolContext(store, jobs, get_thresholds(), settings)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        eda_future = executor.submit(
+            registry.dispatch, "run_eda", {"session_id": session.session_id}, context
+        )
+        assert eda_entered.wait(timeout=5)
+        record = jobs.submit(session.session_id, "heavy")
+        try:
+            assert not job_entered.wait(timeout=0.1)
+        finally:
+            release_eda.set()
+        assert eda_future.result(timeout=5).session_id == session.session_id
+
+    jobs.wait(record.job_id, timeout=5)
+    assert job_entered.is_set()
+    assert jobs.get(session.session_id, record.job_id).status == JobStatus.SUCCEEDED
+
+
 def test_duplicate_heavy_submission_is_rejected(store, jobs):
     session = store.create(b"a\n1\n")
 
     def heavy_job(params, progress):
         progress(0.5)
         import time
+
         time.sleep(0.2)
         return None
 
@@ -156,3 +198,37 @@ def test_duplicate_heavy_submission_is_rejected(store, jobs):
     replacement = jobs.submit(session.session_id, "heavy", {"seed": 42})
     jobs.wait(replacement.job_id, timeout=5)
     assert jobs.get(session.session_id, replacement.job_id).status == JobStatus.SUCCEEDED
+
+
+def test_concurrent_duplicate_heavy_submissions_reserve_only_one_job(store, jobs):
+    session = store.create(b"a\n1\n")
+    started = threading.Event()
+    release = threading.Event()
+    barrier = threading.Barrier(8)
+
+    def heavy_job(params, progress):
+        started.set()
+        assert release.wait(timeout=5)
+        return None
+
+    jobs.register_kind("heavy", heavy_job, heavy=True)
+
+    def submit():
+        barrier.wait(timeout=5)
+        try:
+            return jobs.submit(session.session_id, "heavy", {"seed": 42})
+        except HeavyJobInProgress:
+            return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(lambda _: submit(), range(8)))
+        accepted = [record for record in results if record is not None]
+        assert len(accepted) == 1
+        assert started.wait(timeout=5)
+        assert sum(result is None for result in results) == 7
+    finally:
+        release.set()
+
+    jobs.wait(accepted[0].job_id, timeout=5)
+    assert jobs.get(session.session_id, accepted[0].job_id).status == JobStatus.SUCCEEDED

@@ -439,4 +439,11 @@ def list_run_ids(store: SessionStore, session_id: str) -> list[str]:
     runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
     if not runs_dir.is_dir():
         return []
-    return sorted(p.name for p in runs_dir.iterdir() if p.is_dir() and RUN_ID_RE.fullmatch(p.name))
+    return sorted(
+        p.name
+        for p in runs_dir.iterdir()
+        if p.is_dir()
+        and RUN_ID_RE.fullmatch(p.name)
+        and not p.name.startswith("cohort_")
+        and ((p / EXPERIMENT_RECORD_FILENAME).is_file() or (p / SPLIT_FILENAME).is_file())
+    )

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-16: Cohort training lifecycle review follow-up (T-048)
+
+- Training requests now return a queued Job before waiting on the shared heavy-operation lock;
+  cohort preparation and lifecycle transitions run in the background job.
+- Concurrent duplicate heavy jobs are reserved atomically, so a rejected request cannot roll
+  back the active cohort state.
+- Train requests without an explicit seed reuse the active locked cohort's seed and membership.
+- Queued Train jobs now bind to the expected cohort revision at submission time, reject explicit
+  conflicting seeds upfront, and reject stale revisions in the deferred worker without modifying
+  the active cohort.
+- Excluded `cohort_*` directories from legacy run resolution in `backend/app/scoring/loader.py`
+  so Explain, Score, and Dashboard return 422 `VALIDATION_ERROR` after locking a cohort before
+  training.
+
+## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
+
+- Added an explicit pre-training cohort lock with immutable split artifacts, manifest revisions,
+  atomic activation, restart recovery, and API-visible session states.
+- EDA can now run from the locked Full split before training; production training reloads and
+  verifies that same split rather than generating new memberships.
+- Kept chart and cell-aggregate release suppressed for real or unverified uploads. Added the
+  configurable synthetic-demo minimum of five; no user-provided flag can activate it.
+- Serialized direct EDA, cohort locking, Score, SHAP, and background training through the shared
+  process-wide heavy-operation lock.
+
 ## 2026-12-16: A4 release verification (T-025 through T-028)
 
 - Restored the isolated WBS dependency and completed a standalone local backend run

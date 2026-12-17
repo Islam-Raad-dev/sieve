@@ -41,6 +41,8 @@ class Thresholds(BaseModel):
     min_split_groups: int = Field(default=5, ge=1)
     # [ASSUMPTION] Warn in ExperimentRecord when calibration split has fewer rows (D4, T-047).
     min_calibration_rows_warning: int = Field(default=1000, ge=1)
+    # Synthetic demo EDA only; uploaded datasets remain suppressed pending privacy approval.
+    eda_demo_min_cell_count: int = Field(default=5, ge=5)
     pii_email_match_fraction: float = Field(gt=0, le=1)
     pii_email_min_count: int = Field(ge=1)
     max_upload_mb: float = Field(gt=0)
