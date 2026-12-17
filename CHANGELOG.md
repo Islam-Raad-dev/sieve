@@ -17,6 +17,73 @@
 - Fresh backend: 1795 passed, 16 skipped; frontend: 99 passed. No dependency or API changes.
 - Conditional isolated PR #37/#40 reconciliation: 2101 backend passed, 21 skipped;
   110 frontend passed. This result does not publish or approve those integration changes.
+## 2026-12-16 — A4 release scope and documentation closure (T-025–T-028)
+
+- PR #37 merged the core Score and Explain implementation. The team accepted training,
+  evaluation, scoring and ranking for Logistic Regression, Random Forest, XGBoost and TabPFN v2.
+  The first three support Global and Local SHAP and Score factors where available. TabPFN reports
+  explicit SHAP and factor unavailability.
+- Commit `a216234` adds a neutral TabPFN Explain state with a Models link and PriorLabs attribution
+  and license, plus the App test-harness compatibility fix. Chrome verified the state and Models
+  navigation, TabPFN scoring with a reused fitted artifact, and Logistic Regression Global and
+  Local SHAP. The browser check issued zero training or model-selection writes.
+- H7-B.5 passed 2,015 backend tests with 21 skips on `7327154`. H8-B.1 passed 113 frontend tests,
+  ESLint, Prettier and the production build on the exact lockfile before `a216234` was committed.
+- Historical TabPFN SHAP and KV-cache experiments and the native feature ablation study are
+  complete for this release. The team retained the native `fit_preprocessors` scoring path.
+  KV-cache and feature ablation stay outside production scope.
+- Native Full TabPFN with a naturally selected saved calibrator and ordinary Windows job polling
+  remain open. Cross-platform and live-agent verification remain limited. Exact duplicate
+  equality covers byte-identical dense transformed rows within one scoring operation. A2 and A6
+  integration and independent review of this documentation closure are separate gates.
+## 2026-12-16: Cohort training lifecycle review follow-up (T-048)
+
+- Training requests now return a queued Job before waiting on the shared heavy-operation lock;
+  cohort preparation and lifecycle transitions run in the background job.
+- Concurrent duplicate heavy jobs are reserved atomically, so a rejected request cannot roll
+  back the active cohort state.
+- Train requests without an explicit seed reuse the active locked cohort's seed and membership.
+- Queued Train jobs now bind to the expected cohort revision at submission time, reject explicit
+  conflicting seeds upfront, and reject stale revisions in the deferred worker without modifying
+  the active cohort.
+- Excluded `cohort_*` directories from legacy run resolution in `backend/app/scoring/loader.py`
+  so Explain, Score, and Dashboard return 422 `VALIDATION_ERROR` after locking a cohort before
+  training.
+
+## 2026-12-16: Versioned cohort locking and heavy-operation guard (T-017/T-018, T-048)
+
+- Added an explicit pre-training cohort lock with immutable split artifacts, manifest revisions,
+  atomic activation, restart recovery, and API-visible session states.
+- EDA can now run from the locked Full split before training; production training reloads and
+  verifies that same split rather than generating new memberships.
+- Kept chart and cell-aggregate release suppressed for real or unverified uploads. Added the
+  configurable synthetic-demo minimum of five; no user-provided flag can activate it.
+- Serialized direct EDA, cohort locking, Score, SHAP, and background training through the shared
+  process-wide heavy-operation lock.
+
+## 2026-12-16: A4 release verification (T-025 through T-028)
+
+- Restored the isolated WBS dependency and completed a standalone local backend run
+  with 2,015 passed and 21 skipped. Ruff lint and OpenAPI parity passed.
+- Verified 104 frontend tests, ESLint, Prettier, and the production build on the lockfile.
+- Verified offline CPU TabPFN scoring and native relative-score reload. A6's Windows
+  job-store race reproduced with ordinary polling. Chrome completed the downstream
+  workflow after delaying the first status request.
+
+## 2026-12-16: A4 Explain and Score review fixes (T-025 through T-028)
+
+- Render unavailable local base-model output with the existing placeholder. Numeric zero keeps
+  its four decimal places.
+- Reject duplicate scoring DataFrame column names and preserve primary upload failures when
+  removing a temporary file fails.
+- Verify naturally selected calibration and exercise saved isotonic with a separate Full-run fixture.
+
+## 2026-12-16: A4 duplicate scoring and TabPFN test isolation (T-027)
+
+- Give byte-identical dense transformed rows equal raw and final scores within a batch.
+  Retain every uploaded lead and rank exact score ties in source-row order.
+- Run the all-skipped TabPFN selection cases with a dedicated empty checkpoint cache, including
+  on machines with genuine v2 weights available.
 
 ## 2026-12-15: A2 identity canonicalization review follow-up (T-017)
 - Normalize float signed zero and validated numeric negative-label aliases in identity
@@ -46,6 +113,28 @@
 - Verified with 17 exact dependency pins: full backend 1673 passed, 16 skipped; the A2/A3
   compatibility subset passed 755 cases and API/tool contracts passed 51. Ruff/format passed.
   T-017 remains IN_PROGRESS; production identity/lifecycle and disclosure adoption are pending.
+
+## 2026-12-13 — A4 production PR verification (T-025–T-028)
+
+- Reviewed four-model Score and three-model SHAP delivery against the merged A3 contract.
+  TabPFN Explain and SHAP factors remain unavailable. Native `fit_preprocessors` scoring is
+  supported, with TabPFN attribution and KV-cache evaluation planned separately.
+
+## 2026-12-13 — A4 production T-015 and Full provenance (T-025–T-028)
+
+- Score and historical Explain load the published A3 model through the matching fitted T-015
+  policy and lineage. The legacy ColumnTransformer and both LR replay families remain supported.
+- Declared Full runs require a consistent marker, complete split artifact, and matching dataset,
+  label and counts. Explain reuses verified outer validation rows in their saved order.
+- TabPFN Score accepts native fitted DataFrame inputs in `fit_preprocessors` mode. TabPFN
+  attribution and production KV-cache activation remain H6 work.
+
+## 2026-12-12 — A4 consumer foundations (T-025–T-028)
+
+- Historical Explain reconciles saved Full provenance with the fitted run while using the
+  original outer validation order.
+- Score and Explain share the training process lock. Shared inference validates fitted T-015
+  dense and native DataFrame output in isolated consumer tests. Production adoption awaits A3.
 
 ## 2026-12-13: Chat answers stream word by word (T-032)
 - Added: the chat answer appears piece by piece while the assistant writes it, in one answer
@@ -113,6 +202,26 @@
 - Fixed: widened `train_tabpfn_run` exception re-raise in `backend/app/ml/train.py` from `ValidationFailed` to `AppError` so `SessionCorrupted` and `SessionExpired` propagate instead of being swallowed as `TabPFNSkippedError`; added unit test coverage in `backend/tests/test_ml_tabpfn.py`.
 - Updated: refreshed stale status summary and A3 task rows in `TASKS.md` (recording PR #27, exact remaining PR #25/PR #26/joint A3-A4 compatibility checks, accurate `kareem.dev` A4 status and Legacy LR Replay retention of `temporary_prepare_split`, and `proposed: defer, pending team confirmation` notes on T-037/T-038) and refreshed the top `Current status` and `Last session` blocks in `docs/PROJECT_CONTEXT.md`.
 - Verified: backend `pytest` 749 passed, 12 skipped (`tests/test_ml_tabpfn.py` 14 passed); `ruff check . ../scripts` and `ruff format --check` clean; `scripts/export_openapi.py` zero diff (14 paths); frontend `npm run lint`, `npm test` (11 files, 82 passed), and `npm run build` passed.
+
+## 2026-12-11 — A4 synchronization (T-025 through T-028)
+
+- Integrated the merged export findings, training publication rollback, and Groq agent changes.
+- Score and historical Explain remain available through the UI. Their tools remain UI-only.
+
+## 2026-12-10 — A4 production split provenance (T-025 through T-028)
+
+- Score and Explain validate declared run-bound split references and reject unpublished marked
+  runs during implicit selection.
+- Historical Explain uses the saved outer validation order for marked runs. Eligible markerless
+  LR runs can still replay when their split file is absent. If LR factor recovery fails, Score
+  keeps the ranking and reports unavailable factors.
+
+## 2026-12-10 — A4 TabPFN v2 scoring (T-025 through T-028)
+
+- Score now ranks new leads using the published fitted TabPFN v2 run, its saved preprocessing,
+  and any run-bound Platt or isotonic calibration. Self-contained CPU artifacts can score offline.
+- The Score page displays TabPFN attribution and the unavailable-factor finding. Global and local
+  Explain return a clear unavailable response for a selected TabPFN run.
 
 ## 2026-12-10 – 2026-12-11: A3 publish-phase hardening and wrapped split-builder fix (T-019, T-020, T-024, T-046)
 - Fixed: replaced bare callable-identity detection (`split_builder is prepare_split`) in `backend/app/ml/train.py` with `_resolve_a2_split_builder`, unwrapping `functools.partial`, `__wrapped__` (`functools.wraps`), and `unittest.mock` `_mock_wraps` wrappers and forwarding compatible bound keyword arguments (such as `ratios`) to `prepare_run_split` so wrapped A2 split builders persist `runs/<run_id>/split.json` and record `split_artifact_ref`.
@@ -303,8 +412,29 @@
   Logistic Regression with per-model unscaled numeric preprocessing, plus test-split baseline
   metrics and `selection_basis` / `selected_for_test` / `test_evaluation_count` fields on
   `ExperimentRecord`.
-## Unreleased — Local A4 scoring and explanations (T-025, T-027)
+## Unreleased — Local A4 scoring and explanations (T-025 through T-028)
 
+- Added session-local staging for unlabeled scoring CSVs. Scoring refuses saved models that use
+  a column now marked as personal data.
+- Updated the Score page to show the selected run, source data row numbers, relative scores or
+  calibrated probabilities, base-model SHAP factors, and scoring findings. Replaced uploads and
+  changed sessions clear prior results. The multipart Score endpoint now uses the UI-only scoring
+  tool and returns the existing result contract (T-027, T-028).
+- Scoring and explanations resolve published v1 winners under either `validation` or
+  `validation_selection` when the selected experiment record matches the published basis.
+  Sessions without an evaluation file can use a single saved run implicitly.
+- Restored deterministic outer split replay for eligible legacy stratified Logistic Regression
+  runs used by historical explanations and optional scoring factors.
+- Local scoring supports LR, XGBoost and Random Forest v1.0 relative runs and saved Platt or
+  isotonic calibration. Calibrated runs require a valid run-bound calibrator, and exact ties in
+  emitted scores use input order, including ties introduced by isotonic calibration.
+- Optional factors use grouped SHAP for the final top-ranked leads. LR and XGBoost explain
+  base-model log-odds, and Random Forest explains base class-1 probability. Tree factors use
+  fitted tree paths without historical rows. LR factors prefer verified saved validation rows,
+  with eligible stratified replay only when the artifact is absent. `factor_rows=0` skips attribution.
+- Connected the Explain page to UI-only global and local SHAP endpoints. Historical tree
+  explanations require a verified v2 split artifact. Eligible LR runs can use stratified
+  replay when the artifact is absent. Calibrated outputs are displayed separately from SHAP.
 - Added local Logistic Regression v1.0 artifact validation for the saved model, fitted
   pipeline, metadata, and experiment record. Checks cover transformed feature order and
   groups, target and positive-label consistency, and the dataset fingerprint and temporary

@@ -78,6 +78,35 @@ class SessionConfigResponse(SessionConfigRequest):
     updated_at: datetime
 
 
+class CohortLockRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = Field(default=42, ge=0, lt=2**32, strict=True)
+
+
+class CohortManifestResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1]
+    algorithm_version: Literal["cohort-lock-v1"]
+    revision: int = Field(ge=1)
+    session_id: str
+    status: Literal["LOCKED", "TRAINING", "TRAINED", "FAILED"]
+    seed: int = Field(ge=0, lt=2**32)
+    dataset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dataset_rows: int = Field(ge=1)
+    dataset_columns: int = Field(ge=1)
+    split_artifact_ref: str
+    split_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    split_algorithm_version: str
+    disclosure_policy_version: str
+    demo_min_cell_count: int = Field(ge=5)
+    charts_available: Literal[False] = False
+    disclosure_status: Literal["suppressed_until_privacy_approval"]
+    created_at: datetime
+    selected_run_id: str | None = None
+
+
 # --- quality (T-012, T-013) ----------------------------------------------------------
 class QualityReport(BaseModel):
     session_id: str
@@ -226,6 +255,17 @@ class FeatureImportance(BaseModel):
     mean_abs_contribution: float
 
 
+AttributionUnit = Literal["log_odds", "class_1_probability"]
+
+
+class ExplanationContext(BaseModel):
+    run_id: str
+    attribution_unit: AttributionUnit
+    score_kind: Literal["relative_score", "calibrated_probability"]
+    validation_row_count: int = Field(ge=1, description="Size of the full validation partition.")
+    provenance: Literal["persisted", "stratified_replay"]
+
+
 class GlobalExplanation(BaseModel):
     session_id: str
     model_name: ModelName
@@ -233,12 +273,16 @@ class GlobalExplanation(BaseModel):
     features: list[FeatureImportance]
     plot: dict[str, Any] | None = None
     disclaimer: str = CAUSAL_DISCLAIMER
+    context: ExplanationContext | None = None
+    explained_row_count: int | None = Field(default=None, ge=1)
 
 
 class LocalExplanationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    row_index: int = Field(ge=0, description="Row in the scored or validation set.")
+    row_index: int = Field(
+        ge=0, strict=True, description="Zero-based position in validation order."
+    )
 
 
 class FeatureContribution(BaseModel):
@@ -251,10 +295,13 @@ class LocalExplanation(BaseModel):
     session_id: str
     model_name: ModelName
     row_index: int
-    score: float
+    score: float = Field(description="Raw base-estimator class-1 score, before calibration.")
     base_value: float
     contributions: list[FeatureContribution]
     disclaimer: str = CAUSAL_DISCLAIMER
+    context: ExplanationContext | None = None
+    base_model_output: float | None = Field(default=None, description="Output in SHAP units.")
+    calibrated_probability: float | None = Field(default=None, ge=0, le=1)
 
 
 # --- scoring (T-027) -----------------------------------------------------------------

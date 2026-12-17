@@ -9,11 +9,15 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from app.core.errors import NotImplementedFeature
+from app.api.v1.sessions import _read_limited
 from app.core.state import AppState, get_state
+from app.data.upload import validate_filename
 from app.schemas.common import ERROR_RESPONSES
 from app.schemas.workflow import (
+    CohortLockRequest,
+    CohortManifestResponse,
     EdaReport,
     ExportReport,
     GlobalExplanation,
@@ -27,6 +31,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.uploads import stage_new_leads
 
 router = APIRouter(prefix="/sessions/{session_id}", tags=["workflow"])
 State = Annotated[AppState, Depends(get_state)]
@@ -57,6 +62,23 @@ def get_quality(session_id: str, state: State) -> Any:
     return _call(state, "assess_quality", session_id)
 
 
+@router.post(
+    "/cohort/lock",
+    response_model=CohortManifestResponse,
+    responses=ERROR_RESPONSES,
+    summary="Persist and activate the Full cohort split before EDA or training",
+)
+def post_cohort_lock(
+    session_id: str, body: CohortLockRequest, state: State
+) -> CohortManifestResponse:
+    return _call(
+        state,
+        "lock_training_cohort",
+        session_id,
+        request=body.model_dump(),
+    )
+
+
 @router.get(
     "/eda", response_model=EdaReport, responses=ERROR_RESPONSES, summary="Exploratory data analysis"
 )
@@ -72,7 +94,7 @@ def get_eda(session_id: str, state: State) -> Any:
     summary="Start training (background job)",
 )
 def post_train(session_id: str, body: TrainRequest, state: State) -> Any:
-    return _call(state, "train_models", session_id, request=body.model_dump())
+    return _call(state, "train_models", session_id, request=body.model_dump(exclude_unset=True))
 
 
 @router.get(
@@ -102,6 +124,7 @@ def get_models(session_id: str, state: State) -> Any:
     summary="Global feature importance",
 )
 def get_explain_global(session_id: str, state: State) -> Any:
+    # FastAPI dispatches synchronous routes to its worker pool for SHAP computation.
     return _call(state, "explain_global", session_id)
 
 
@@ -126,10 +149,14 @@ async def post_score(
     file: Annotated[UploadFile, File(description="New leads CSV with the training features.")],
     state: State,
 ) -> Any:
-    state.store.load(session_id)
-    # TODO(T-027): validate and store the file in the session, then dispatch "score_leads"
-    # with its upload_id.
-    raise NotImplementedFeature("T-027")
+    await run_in_threadpool(state.store.load, session_id)
+    validate_filename(file.filename)
+    limit = state.thresholds.max_upload_bytes
+    data = await _read_limited(file, limit)
+    upload_id = await run_in_threadpool(
+        stage_new_leads, state.store, session_id, file.filename, data, limit
+    )
+    return await run_in_threadpool(_call, state, "score_leads", session_id, upload_id=upload_id)
 
 
 @router.get(

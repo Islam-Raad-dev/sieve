@@ -1,6 +1,4 @@
-"""Tool definitions. Implemented tools are registered first; the rest are stubs registered
-with the backlog task that will implement them.
-"""
+"""Built-in tool definitions for the UI and agent."""
 
 from __future__ import annotations
 
@@ -15,17 +13,25 @@ from app.core.errors import QualityBlocked, ValidationFailed, WarningsNotAcknowl
 from app.core.export import build_report
 from app.core.session_store import SESSION_ID_RE
 from app.data import finding_codes as codes
+from app.data.cohort_manifest import (
+    cohort_session_lock,
+    load_active_manifest,
+    lock_cohort,
+)
 from app.data.eda import run_eda
 from app.data.inspection import inspect_dataframe
 from app.data.leakage import detect_leakage
 from app.data.pii import detect_pii
 from app.data.quality import assess_quality, load_csv, load_findings, sort_findings
 from app.data.upload import check_session_bytes, read_session_csv
+from app.explain.shap_explain import explain_global, explain_local
 from app.ml.compare import compare_models
 from app.ml.train import TRAIN_JOB_KIND, register_train_job
 from app.schemas.common import Finding, Severity
 from app.schemas.session import DatasetInspection
 from app.schemas.workflow import (
+    CohortLockRequest,
+    CohortManifestResponse,
     EdaReport,
     ExportReport,
     GlobalExplanation,
@@ -38,6 +44,7 @@ from app.schemas.workflow import (
     SessionConfigResponse,
     TrainRequest,
 )
+from app.scoring.score import score_uploaded_leads
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 
 SessionIdField = Field(pattern=SESSION_ID_RE.pattern, description="Server-generated session ID.")
@@ -52,6 +59,10 @@ class ConfigInput(SessionInput):
     config: SessionConfigRequest
 
 
+class CohortLockInput(SessionInput):
+    request: CohortLockRequest
+
+
 class TrainInput(SessionInput):
     request: TrainRequest
 
@@ -61,7 +72,7 @@ class JobInput(SessionInput):
 
 
 class LocalExplainInput(SessionInput):
-    row_index: int = Field(ge=0)
+    row_index: int = Field(ge=0, strict=True)
 
 
 class ScoreInput(SessionInput):
@@ -191,15 +202,24 @@ def _set_session_config(ctx: ToolContext, inp: ConfigInput) -> SessionConfigResp
         session_id=inp.session_id,
         updated_at=datetime.now(UTC),
     )
-    metadata = ctx.store.load(inp.session_id)
-    ctx.store.save_metadata(
-        metadata.model_copy(
-            update={
-                "config": response.model_dump(mode="json"),
-                "active_eda_cohort": None,
-            }
+    with cohort_session_lock(ctx.store, inp.session_id):
+        metadata = ctx.store.load(inp.session_id)
+        active_manifest = (
+            load_active_manifest(ctx.store, inp.session_id)
+            if metadata.cohort_manifest is not None
+            else None
         )
-    )
+        if active_manifest is not None and active_manifest.status == "TRAINING":
+            raise ValidationFailed("Session configuration cannot change during training.")
+        ctx.store.save_metadata(
+            metadata.model_copy(
+                update={
+                    "config": response.model_dump(mode="json"),
+                    "active_eda_cohort": None,
+                    "cohort_manifest": None,
+                }
+            )
+        )
     return response
 
 
@@ -299,6 +319,17 @@ def _check_training_allowed(
     return warnings
 
 
+def _lock_training_cohort(ctx: ToolContext, inp: CohortLockInput) -> CohortManifestResponse:
+    with ctx.jobs.heavy_operation():
+        manifest = lock_cohort(
+            ctx.store,
+            inp.session_id,
+            seed=inp.request.seed,
+            thresholds=ctx.thresholds,
+        )
+    return manifest.public()
+
+
 def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
     metadata = ctx.store.load(inp.session_id)
     if metadata.config is None:
@@ -310,6 +341,24 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
         raise ValidationFailed("The request is invalid: models must include at least one model.")
 
     user_overrides = _check_training_allowed(ctx, inp.session_id, config)
+    seed = inp.request.seed
+    cohort_revision: int | None = None
+    with cohort_session_lock(ctx.store, inp.session_id):
+        latest = ctx.store.load(inp.session_id)
+        if latest.config is None or latest.config != metadata.config:
+            raise ValidationFailed(
+                "Session configuration changed before training started. Start training again."
+            )
+        expected_cohort_revision = latest.cohort_revision
+        if latest.cohort_manifest is not None:
+            active = load_active_manifest(ctx.store, inp.session_id)
+            if "seed" not in inp.request.model_fields_set:
+                seed = active.seed
+            elif seed != active.seed:
+                raise ValidationFailed("The training seed must match the locked cohort split.")
+            cohort_revision = active.revision
+            expected_cohort_revision = active.revision
+
     register_train_job(ctx.jobs, ctx.store, thresholds=ctx.thresholds)
     record = ctx.jobs.submit(
         inp.session_id,
@@ -317,8 +366,11 @@ def _train_models(ctx: ToolContext, inp: TrainInput) -> JobResponse:
         {
             "session_id": inp.session_id,
             "models": list(inp.request.models),
-            "seed": inp.request.seed,
+            "seed": seed,
             "user_overrides": user_overrides,
+            "config_updated_at": config.updated_at.isoformat(),
+            "cohort_revision": cohort_revision,
+            "expected_cohort_revision": expected_cohort_revision,
         },
     )
     return JobResponse.model_validate(record.model_dump())
@@ -328,13 +380,24 @@ def _compare_models(ctx: ToolContext, inp: SessionInput) -> ModelComparison:
     return compare_models(ctx.store, inp.session_id)
 
 
+def _score_leads(ctx: ToolContext, inp: ScoreInput) -> ScoringResult:
+    with ctx.jobs.heavy_operation():
+        return score_uploaded_leads(ctx.store, inp.session_id, inp.upload_id)
+
+
+def _explain_global(ctx: ToolContext, inp: SessionInput) -> GlobalExplanation:
+    with ctx.jobs.heavy_operation():
+        return explain_global(ctx.store, inp.session_id)
+
+
+def _explain_local(ctx: ToolContext, inp: LocalExplainInput) -> LocalExplanation:
+    with ctx.jobs.heavy_operation():
+        return explain_local(ctx.store, inp.session_id, inp.row_index)
+
+
 def _run_eda(ctx: ToolContext, inp: SessionInput) -> EdaReport:
-    return run_eda(ctx.store, inp.session_id)
-
-
-# --- stubs ---------------------------------------------------------------------------
-def _not_implemented(ctx: ToolContext, inp: BaseModel) -> BaseModel:
-    raise NotImplementedError
+    with ctx.jobs.heavy_operation():
+        return run_eda(ctx.store, inp.session_id)
 
 
 def build_registry() -> ToolRegistry:
@@ -369,6 +432,16 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "lock_training_cohort",
+            "Create or restore the immutable Full split used by both EDA and training.",
+            CohortLockInput,
+            CohortManifestResponse,
+            _lock_training_cohort,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "assess_quality",
             "Data-quality, leakage, and personal-data findings (BLOCKER/WARNING/INFO) and "
             "whether the workflow can continue.",
@@ -397,6 +470,36 @@ def build_registry() -> ToolRegistry:
     )
     reg.register(
         ToolSpec(
+            "score_leads",
+            "Score and rank a new-leads file.",
+            ScoreInput,
+            ScoringResult,
+            _score_leads,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "explain_global",
+            "Which features the selected model relies on overall.",
+            SessionInput,
+            GlobalExplanation,
+            _explain_global,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            "explain_local",
+            "Why the model scored one lead the way it did.",
+            LocalExplainInput,
+            LocalExplanation,
+            _explain_local,
+            llm_allowed=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
             "export_report",
             "Build the exportable report from local session artifacts.",
             SessionInput,
@@ -415,32 +518,4 @@ def build_registry() -> ToolRegistry:
             llm_allowed=True,
         )
     )
-    stubs: list[tuple[str, str, type[BaseModel], type[BaseModel], str, bool]] = [
-        (
-            "explain_global",
-            "Which features the selected model relies on overall.",
-            SessionInput,
-            GlobalExplanation,
-            "T-025",
-            True,
-        ),
-        (
-            "explain_local",
-            "Why the model scored one lead the way it did.",
-            LocalExplainInput,
-            LocalExplanation,
-            "T-025",
-            True,
-        ),
-        (
-            "score_leads",
-            "Score and rank a new-leads file.",
-            ScoreInput,
-            ScoringResult,
-            "T-027",
-            False,
-        ),
-    ]
-    for name, desc, inp, out, task, llm_ok in stubs:
-        reg.register(ToolSpec(name, desc, inp, out, _not_implemented, task, llm_ok))
     return reg

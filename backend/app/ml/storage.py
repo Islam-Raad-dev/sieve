@@ -22,7 +22,7 @@ import secrets
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import joblib
 from pydantic import ValidationError
@@ -33,6 +33,9 @@ from app.ml.calibration import CALIBRATOR_SCHEMA_VERSION, ProbabilityCalibrator
 from app.ml.contracts import RUN_METADATA_SCHEMA_VERSION, RunMetadata, SplitLevel
 from app.schemas.experiment import ExperimentRecord
 from app.schemas.workflow import ModelName
+
+if TYPE_CHECKING:
+    from app.data.split_artifacts import SplitArtifact
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +268,7 @@ def verify_run_split_level(
     *,
     metadata: RunMetadata | None = None,
     record: ExperimentRecord | None = None,
+    artifact: SplitArtifact | None = None,
 ) -> SplitLevel | None:
     """Verify split_level consistency across metadata.json, experiment_record.json, and split.json.
 
@@ -272,6 +276,8 @@ def verify_run_split_level(
     - Any disagreement between ``metadata.json`` and ``experiment_record.json`` is rejected.
     - A run declared ``split_level == "full"`` MUST carry Full-level split fields and is
       never silently downgraded to a historical outer-only run.
+
+    A caller that already verified a split snapshot can pass its artifact to reuse that read.
     """
     validate_run_id(run_id)
     store.load(session_id)
@@ -334,11 +340,13 @@ def verify_run_split_level(
                 "split_class_balance is missing Full-level partitions (calibration/selection)."
             )
 
-    from app.data.split_artifacts import load_split_artifact
+    if artifact is None:
+        from app.data.split_artifacts import load_split_artifact
 
-    artifact = load_split_artifact(store, session_id, run_id)
+        artifact = load_split_artifact(store, session_id, run_id)
     has_full_fields = (
-        artifact.schema_version == 2
+        artifact.run_id == run_id
+        and artifact.schema_version == 2
         and artifact.calibration is not None
         and artifact.selection is not None
         and artifact.positive_label is not None
@@ -431,4 +439,11 @@ def list_run_ids(store: SessionStore, session_id: str) -> list[str]:
     runs_dir = store.resolve_in_session(session_id, RUNS_DIRNAME)
     if not runs_dir.is_dir():
         return []
-    return sorted(p.name for p in runs_dir.iterdir() if p.is_dir() and RUN_ID_RE.fullmatch(p.name))
+    return sorted(
+        p.name
+        for p in runs_dir.iterdir()
+        if p.is_dir()
+        and RUN_ID_RE.fullmatch(p.name)
+        and not p.name.startswith("cohort_")
+        and ((p / EXPERIMENT_RECORD_FILENAME).is_file() or (p / SPLIT_FILENAME).is_file())
+    )
