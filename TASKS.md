@@ -5,16 +5,17 @@ Priorities: `MUST / SHOULD / COULD` (see docs/BRD.md). Points: 1, 2, 3, 5, 8.
 Edit ONLY your own task row, inside the PR that does the work (AGENTS.md §7).
 
 ## Status Summary
-Updated 2026-12-12.
+Updated 2026-12-17.
 - M0 foundation is merged into `main` and verified (T-010).
-- PR #28 (project map refresh) is merged; its CI passed 5/5. Latest local backend verification after T-048: `pytest` 751 passed, 15 skipped; Ruff passed. Frontend lint, 82 tests, and build passed on the current UI.
-- Status counts (48 tasks): 20 COMPLETED, 8 NEEDS_REVIEW, 5 IN_PROGRESS, 9 NOT_STARTED, 6 BLOCKED.
+- `main` at PR #40 (`78556ab`): backend `pytest` 2274 passed, 11 skipped; Ruff passed;
+  frontend `npm test` 149 passed; lint and build passed.
+- Status counts (48 tasks): 24 COMPLETED, 12 NEEDS_REVIEW, 3 IN_PROGRESS, 3 NOT_STARTED, 6 BLOCKED.
 - Area roles (Action Plan, capstone report Table 2): A1 Heba (team leader), A2 Azzahraa,
   A3 Islam, A4 Kareem, A5 Nataly, A6 Kefah. Task owners are in the table below.
-- Open PRs on GitHub: #25 (`codex/a2-t016-full-level`), #26 (`codex/a2-t015-preprocessing`),
-  and #29 (`azzahraa.dev`, T-017 EDA). PR #28 is merged.
-- T-002 and T-007 remain `NEEDS_REVIEW`; their rows now include current test evidence.
-- T-040 is complete on `kefah.dev`; T-048's manager guard is implemented, with SHAP caller adoption pending.
+- Open PRs on GitHub: none. PRs #37 (A4 scoring, ranking, SHAP), #40 and #41 (A2), #42
+  (T-048) and #43, #44 are merged.
+- The Score page (T-028) is on `main` (PR #37). The rows for T-036, T-039 and T-042 still name
+  it as their blocker; their owners should update them.
 
 ## Current Milestone
 `[PROPOSED]` milestones:
@@ -122,3 +123,4 @@ final compatibility checks + TabPFN re-benchmark.
 | 2026-12-11 | Status summary and A3 rows refreshed through PR #27 (`8cecff5`) and PR #22 (`9faca2a`); TabPFN `AppError` re-raise fix verified; T-037/T-038 marked proposed: defer pending team confirmation. |
 | 2026-12-11 | Team leader decisions: T-021 COMPLETED; T-024 MUST (team changed BRD FR-012); T-037 and T-038 deferred after 17 Dec; four A3 thresholds added to BRD §8. |
 | 2026-12-12 | PR #28 merged; A6 status and open-PR list refreshed. Added T-048 for the heavy-operation guard; blocked T-036/T-039/T-042 and shared T-043–T-045 on their actual dependencies/evidence. |
+| 2026-12-17 | Status summary refreshed on `main` at PR #40: counts, test results and open PRs (none). |
