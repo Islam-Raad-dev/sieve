@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17: Chat never receives withheld EDA results (T-030 follow-up)
+- Fixed: the chat LLM input now releases EDA numbers, insights and limitations only when the
+  analysis status is exactly `available`. Suppressed, unavailable, missing or unknown status
+  sends only the status and a fixed "withheld" note (fail closed). Raw rows, provenance and job
+  payloads were already excluded and still are.
+- Verified: A2 disclosure gate `tests/acceptance/eda_cloud_contract.py` 4 passed (3 failed before).
 ## 2026-12-16: A2 inactive cohort UI and synthetic acceptance demonstration
 - Prepare bounded explicit-action/status UI and exact-reference EDA rendering behind an
   optional injected client; production routing/API and fail-closed disclosure unchanged.

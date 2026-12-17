@@ -231,6 +231,32 @@ def _label_counts(value: Any) -> dict[str, Any] | None:
     return out
 
 
+# EDA disclosure gate (A2 disclosure policy). Only an analysis whose status is exactly
+# "available" may release cells or narrative; a withheld, missing or unknown status releases
+# nothing but the status itself (fail closed).
+EDA_RELEASED_STATUS = "available"
+EDA_WITHHELD_STATUSES = ("suppressed", "unavailable")
+EDA_WITHHELD_NOTE = "EDA results are withheld by the disclosure policy."
+
+_EDA_AVAILABLE = _sub(
+    {
+        "analysis_status": fixed_text,
+        "conversion_rate": number,
+        "target_distribution": _label_counts,
+        "insights": _list_of(fixed_text),
+        "limitations": _list_of(fixed_text),
+    }
+)
+
+
+def _eda_summary(src: Mapping[str, Any]) -> dict[str, Any] | None:
+    status = src.get("analysis_status")
+    if status == EDA_RELEASED_STATUS:
+        return _EDA_AVAILABLE(src)
+    shown = status if status in EDA_WITHHELD_STATUSES else "withheld"
+    return {"analysis_status": shown, "withheld": EDA_WITHHELD_NOTE}
+
+
 # --- per-tool allowlist ------------------------------------------------------------------
 # Deliberately left out: sample_records (raw rows), plot/chart JSON, job `result` payloads,
 # per-lead feature values in local explanations, and per-lead top_factors in scoring.
@@ -279,15 +305,7 @@ TOOL_FILTERS: dict[str, ToolFilter] = {
             "limitations": _list_of(fixed_text),
         }
     ),
-    "run_eda": _sub(
-        {
-            "analysis_status": fixed_text,
-            "conversion_rate": number,
-            "target_distribution": _label_counts,
-            "insights": _list_of(fixed_text),
-            "limitations": _list_of(fixed_text),
-        }
-    ),
+    "run_eda": _eda_summary,
     "explain_global": _sub(
         {
             "model_name": fixed_text,
