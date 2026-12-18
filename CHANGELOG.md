@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17: Project marked complete
+- Docs: the team leader confirmed the project complete. All open tasks in `TASKS.md` are
+  COMPLETED; T-038 (MLflow) is CANCELLED.
+
 ## 2026-12-17: Chat never receives withheld EDA results (T-030 follow-up)
 - Fixed: the chat LLM input now releases EDA numbers, insights and limitations only when the
   analysis status is exactly `available`. Suppressed, unavailable, missing or unknown status
